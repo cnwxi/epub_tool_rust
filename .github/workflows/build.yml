@@ -245,7 +245,7 @@ jobs:
             artifact_name: macos-x64-bundle
           - platform: macos
             arch: arm64
-            runner: macos-14
+            runner: macos-15
             artifact_name: macos-arm64-bundle
         ocr:
           - variant: small
