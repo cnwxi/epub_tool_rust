@@ -9,7 +9,11 @@ use std::{
 use zip::ZipArchive;
 
 const ORT_VERSION: &str = "1.24.3";
-const MACOS_URL: &str = "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.24.3.zip";
+const MACOS_URLS: &[&str] = &[
+    "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.24.3.zip",
+    // Project-owned backup of the unmodified upstream archive; verify the same pinned hash.
+    "https://github.com/cnwxi/epub_tool_rust/releases/download/deps-onnxruntime-c-1.24.3/pod-archive-onnxruntime-c-1.24.3.zip",
+];
 const MACOS_SHA256: &str = "b7eedc45932bac758ffd057cac0feb3f682269e47750b159e4c865145cbf0a8e";
 const DEFAULT_OCR_MODEL: &str = "PP-OCRv6_small_rec";
 
@@ -182,7 +186,7 @@ fn prepare_macos_ort_framework() -> Result<PathBuf, String> {
         .join(format!("onnxruntime-c-{ORT_VERSION}.zip"));
     let archive = verified_archive(
         "EPUB_TOOL_ORT_MACOS_ARCHIVE",
-        MACOS_URL,
+        MACOS_URLS,
         MACOS_SHA256,
         &archive,
     )?;
@@ -246,7 +250,11 @@ fn prepare_macos_ort() -> Result<PathBuf, String> {
     Ok(destination)
 }
 
-fn download_verified(url: &str, expected_sha256: &str, destination: &Path) -> Result<(), String> {
+fn download_verified(
+    urls: &[&str],
+    expected_sha256: &str,
+    destination: &Path,
+) -> Result<(), String> {
     if destination.is_file() && sha256(destination)? == expected_sha256 {
         return Ok(());
     }
@@ -255,33 +263,77 @@ fn download_verified(url: &str, expected_sha256: &str, destination: &Path) -> Re
         .ok_or_else(|| format!("归档路径无父目录: {}", destination.display()))?;
     fs::create_dir_all(parent)
         .map_err(|error| format!("创建归档目录失败 {}: {error}", parent.display()))?;
-    let temporary = destination.with_extension("download");
+    let temporary = destination.with_extension(format!("download-{}", std::process::id()));
+    let mut errors = Vec::new();
+    for url in urls {
+        match fetch_verified(url, expected_sha256, &temporary) {
+            Ok(()) => {
+                let saved = fs::rename(&temporary, destination).map_err(|error| {
+                    format!(
+                        "保存 ONNX Runtime 归档失败 {}: {error}",
+                        destination.display()
+                    )
+                });
+                if saved.is_err() {
+                    let _ = fs::remove_file(&temporary);
+                }
+                return saved;
+            }
+            Err(error) => {
+                let _ = fs::remove_file(&temporary);
+                let message = format!("{url}: {error}");
+                eprintln!("ONNX Runtime 下载源失败: {message}");
+                errors.push(message);
+            }
+        }
+    }
+    Err(format!(
+        "ONNX Runtime 的所有下载源均不可用。也可使用 EPUB_TOOL_ORT_MACOS_ARCHIVE 指定经校验的本地归档。\n{}",
+        errors.join("\n")
+    ))
+}
+
+fn fetch_verified(url: &str, expected_sha256: &str, temporary: &Path) -> Result<(), String> {
     let status = Command::new("curl")
-        .args(["-fL", "--retry", "3", "--output"])
-        .arg(&temporary)
+        .args([
+            "--disable",
+            "--fail",
+            "--location",
+            "--silent",
+            "--show-error",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "180",
+            "--retry",
+            "2",
+            "--retry-max-time",
+            "180",
+            "--output",
+        ])
+        .arg(temporary)
         .arg(url)
         .status()
         .map_err(|error| format!("启动 curl 失败: {error}"))?;
     if !status.success() {
-        return Err(format!("下载 ONNX Runtime 失败: {url}"));
+        return Err(format!("curl 下载失败 ({status})"));
     }
-    let actual = sha256(&temporary)?;
+    let actual = sha256(temporary)?;
     if actual != expected_sha256 {
         return Err(format!(
             "ONNX Runtime SHA-256 不匹配: {actual} != {expected_sha256}"
         ));
     }
-    fs::rename(&temporary, destination).map_err(|error| {
-        format!(
-            "保存 ONNX Runtime 归档失败 {}: {error}",
-            destination.display()
-        )
-    })
+    Ok(())
 }
 
 fn verified_archive(
     environment_name: &str,
-    url: &str,
+    urls: &[&str],
     expected_sha256: &str,
     cache_path: &Path,
 ) -> Result<PathBuf, String> {
@@ -297,7 +349,7 @@ fn verified_archive(
             return Ok(path);
         }
     }
-    download_verified(url, expected_sha256, cache_path)?;
+    download_verified(urls, expected_sha256, cache_path)?;
     Ok(cache_path.to_path_buf())
 }
 

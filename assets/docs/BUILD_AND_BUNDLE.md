@@ -38,6 +38,8 @@ npm run tauri:build
 
 macOS 使用官方 ONNX Runtime `1.24.3` xcframework 的 `macos-arm64_x86_64` 切片。`xtask` 会校验归档 SHA-256（`b7eedc45932bac758ffd057cac0feb3f682269e47750b159e4c865145cbf0a8e`），提取 macOS framework，并生成供 `ort-sys` 使用的静态库目录。缓存位于已忽略的 `src-tauri/.desktop-runtime/`，离线时可用 `EPUB_TOOL_ORT_MACOS_ARCHIVE` 指向同一归档。
 
+如果官方 CDN 不可用（包括 TLS 证书主机名不匹配），下载会回退到本项目的[依赖 Release `deps-onnxruntime-c-1.24.3`](https://github.com/cnwxi/epub_tool_rust/releases/tag/deps-onnxruntime-c-1.24.3) 中备份的同一归档。该 Release 标为预发布，不作为应用的 Latest Release。两个下载源均要求 HTTPS 证书验证，只有匹配上述固定 SHA-256 的文件才会进入缓存；本地归档也须通过同一校验。
+
 ## 质量门槛
 
 提交前应执行以下检查（发布 workflow 的打包成功不替代这些检查）：
