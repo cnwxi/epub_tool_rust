@@ -1,0 +1,619 @@
+use epub_tool_core::{
+    run, supports, ChineseConversionDirection, EngineConfig, EngineError, ImageTaskOptions,
+    ReplaceCoverOptions, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskType,
+};
+use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{Cursor, Read, Write},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+
+static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+struct TestDirectory(PathBuf);
+
+impl TestDirectory {
+    fn new(label: &str) -> Self {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let sequence = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "epub-tool-{label}-{}-{nonce}-{sequence}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).expect("create test directory");
+        Self(path)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn task_engine_preserves_suffix_skip_events_and_epub_round_trip() {
+    let directory = TestDirectory::new("core-regression");
+    let input = directory.path().join("book.epub");
+    write_test_epub(&input);
+
+    let (encrypted, encrypt_events) = run_task(
+        directory.path(),
+        "encrypt",
+        TaskType::EncryptEpub,
+        input.clone(),
+        TaskOptions::Empty,
+    );
+    assert_eq!(encrypted.status, "success");
+    assert_eq!(encrypted.summary.success, 1);
+    assert_event_contract(&encrypt_events, "encrypt");
+    let encrypted_path = directory.path().join("book_encrypt_epub.epub");
+    assert_eq!(encrypted.outputs, [encrypted_path.to_string_lossy()]);
+    let encrypted_members = archive_members(&encrypted_path);
+    assert!(encrypted_members.contains(&"OEBPS/content.opf".to_string()));
+    assert!(!encrypted_members.contains(&"OEBPS/Text/chapter.xhtml".to_string()));
+
+    let (decrypted, decrypt_events) = run_task(
+        directory.path(),
+        "decrypt",
+        TaskType::DecryptEpub,
+        encrypted_path,
+        TaskOptions::Empty,
+    );
+    assert_eq!(decrypted.status, "success");
+    assert_event_contract(&decrypt_events, "decrypt");
+    let decrypted_path = directory.path().join("book_encrypt_epub_decrypt_epub.epub");
+    let decrypted_members = archive_members(&decrypted_path);
+    assert!(decrypted_members.contains(&"OEBPS/Text/chapter.xhtml".to_string()));
+    assert!(archive_text(&decrypted_path, "OEBPS/Text/chapter.xhtml").contains("汉语发展"));
+
+    let already_formatted = directory.path().join("sample_reformat_epub.epub");
+    fs::copy(&input, &already_formatted).unwrap();
+    let (skipped, skip_events) = run_task(
+        directory.path(),
+        "skip",
+        TaskType::ReformatEpub,
+        already_formatted,
+        TaskOptions::Empty,
+    );
+    assert!(skipped.ok);
+    assert_eq!(skipped.status, "partial");
+    assert_eq!(skipped.summary.skipped, 1);
+    assert!(skipped.outputs.is_empty());
+    assert_eq!(skip_events.last().unwrap().result.as_ref(), Some(&skipped));
+}
+
+#[test]
+fn epub_rewrites_keep_unreferenced_members_by_path_and_bytes() {
+    let directory = TestDirectory::new("opaque-members");
+    let input = directory.path().join("book.epub");
+    let marker = "f1b54ac8-9f29-45c5-98a1-1b941a3c5170-3-downloaded";
+    let extras: &[(&str, &[u8])] = &[
+        (marker, b""),
+        ("OPS/private/标记.bin", b"\0\xff\x01"),
+        ("META-INF/custom-marker.txt", b"user marker\r\n"),
+    ];
+    write_test_epub_with(
+        &input,
+        extras,
+        Some((
+            "OPS/Styles/book.css",
+            r#"/* url('../../f1b54ac8-9f29-45c5-98a1-1b941a3c5170-3-downloaded') */
+            .body { content: '../private/标记.bin'; }"#,
+        )),
+    );
+
+    let mut source = input.clone();
+    for (task_id, task_type) in [
+        ("reformat", TaskType::ReformatEpub),
+        ("encrypt", TaskType::EncryptEpub),
+        ("decrypt", TaskType::DecryptEpub),
+    ] {
+        let (result, events) = run_task(
+            directory.path(),
+            task_id,
+            task_type,
+            source,
+            TaskOptions::Empty,
+        );
+        assert_eq!(result.summary.success, 1, "{result:?}");
+        source = PathBuf::from(&result.outputs[0]);
+        for (name, bytes) in extras {
+            assert_eq!(archive_bytes(&source, name), *bytes);
+        }
+        let opf = archive_text(&source, "OEBPS/content.opf");
+        assert!(!opf.contains(marker));
+        assert!(!opf.contains("custom-marker.txt"));
+        assert!(events
+            .iter()
+            .any(|event| event.message.contains("保留 3 个未登记文件")));
+    }
+}
+
+#[test]
+fn epub_rewrite_rejects_referenced_members_and_output_collisions() {
+    let directory = TestDirectory::new("opaque-member-errors");
+    for (label, extra, replacement, error) in [
+        (
+            "html",
+            "OPS/private/mark&1.bin",
+            Some((
+                "OPS/Text/chapter.xhtml",
+                r#"<html><body><img src='../private/mark&amp;1.bin?x=1#y'/></body></html>"#,
+            )),
+            "存在被引用的未登记资源",
+        ),
+        (
+            "srcset",
+            "OPS/private/mark.png",
+            Some((
+                "OPS/Text/chapter.xhtml",
+                r#"<html><body><img srcset='data:image/png;base64,iVBOR 1x, ../private/mark.png 2x'/></body></html>"#,
+            )),
+            "存在被引用的未登记资源",
+        ),
+        (
+            "root-relative",
+            "OPS/private/mark.png",
+            Some((
+                "OPS/Text/chapter.xhtml",
+                r#"<html><body><img src='/OPS/private/mark.png'/></body></html>"#,
+            )),
+            "存在被引用的未登记资源",
+        ),
+        (
+            "style-element",
+            "OPS/private/mark.bin",
+            Some((
+                "OPS/Text/chapter.xhtml",
+                r#"<html><head><style><![CDATA[.mark { background: url('../private/mark.bin') }]]></style></head></html>"#,
+            )),
+            "存在被引用的未登记资源",
+        ),
+        (
+            "css",
+            "OPS/private/mark.bin",
+            Some((
+                "OPS/Styles/book.css",
+                r#"@media all { .mark { background: url('../private/\6d ark.bin') } }"#,
+            )),
+            "存在被引用的未登记资源",
+        ),
+        (
+            "css-import",
+            "OPS/private/mark.css",
+            Some(("OPS/Styles/book.css", r#"@import '../private/mark.css';"#)),
+            "存在被引用的未登记资源",
+        ),
+        (
+            "ncx",
+            "OPS/private/mark.bin",
+            Some((
+                "OPS/toc.ncx",
+                r#"<ncx><navMap><navPoint><content src='private/mark.bin'/></navPoint></navMap></ncx>"#,
+            )),
+            "存在被引用的未登记资源",
+        ),
+        (
+            "collision",
+            "OEBPS/content.opf",
+            None,
+            "未登记文件与 EPUB 重建路径冲突",
+        ),
+        (
+            "ancestor",
+            "OEBPS/Text",
+            None,
+            "未登记文件与 EPUB 重建路径冲突",
+        ),
+        (
+            "descendant",
+            "OEBPS/Text/chapter.xhtml/marker",
+            None,
+            "未登记文件与 EPUB 重建路径冲突",
+        ),
+    ] {
+        let input = directory.path().join(format!("{label}.epub"));
+        write_test_epub_with(&input, &[(extra, b"marker")], replacement);
+        let request = TaskSpec {
+            task_id: label.into(),
+            task_type: TaskType::ReformatEpub,
+            input_files: vec![input.clone()],
+            output_dir: Some(directory.path().to_path_buf()),
+            options: TaskOptions::Empty,
+        };
+        assert!(!supports(&request), "{label}");
+        let result = run(
+            request,
+            EngineConfig::new(directory.path().join("errors.log")),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(result.summary.failed, 1, "{result:?}");
+        assert!(result.outputs.is_empty());
+        assert!(result.errors[0].message.contains(error), "{result:?}");
+        assert!(result.errors[0].message.contains(extra), "{result:?}");
+        assert_eq!(archive_bytes(&input, extra), b"marker");
+    }
+}
+
+#[test]
+fn chinese_conversion_uses_stable_direction_suffix_and_rust_resources() {
+    let directory = TestDirectory::new("chinese-regression");
+    let input = directory.path().join("book.epub");
+    write_test_epub(&input);
+    let (result, events) = run_task(
+        directory.path(),
+        "chinese",
+        TaskType::ChineseConvert,
+        input,
+        TaskOptions::ChineseConvert {
+            direction: Some(ChineseConversionDirection::SimplifiedToTraditional),
+        },
+    );
+
+    let output = directory.path().join("book_chinese_convert_tc.epub");
+    assert_eq!(result.outputs, [output.to_string_lossy()]);
+    assert!(archive_text(&output, "OPS/Text/chapter.xhtml").contains("漢語發展"));
+    assert_event_contract(&events, "chinese");
+}
+
+#[test]
+fn remaining_epub_tasks_run_through_the_unified_core() {
+    let directory = TestDirectory::new("all-task-regression");
+    let input = directory.path().join("book.epub");
+    write_test_epub(&input);
+
+    let (reformatted, reformat_events) = run_task(
+        directory.path(),
+        "reformat",
+        TaskType::ReformatEpub,
+        input.clone(),
+        TaskOptions::Empty,
+    );
+    assert_eq!(reformatted.summary.success, 1);
+    assert_event_contract(&reformat_events, "reformat");
+    assert!(
+        archive_members(&directory.path().join("book_reformat_epub.epub"))
+            .contains(&"OEBPS/content.opf".to_string())
+    );
+
+    let image_options = TaskOptions::Image(ImageTaskOptions {
+        quality: Some(75),
+        jpeg_quality: Some(75),
+        webp_quality: Some(75),
+        png_to_jpg: Some(false),
+        png_quantize: Some(false),
+    });
+    let (to_webp, to_webp_events) = run_task(
+        directory.path(),
+        "to-webp",
+        TaskType::ImageToWebp,
+        input.clone(),
+        image_options.clone(),
+    );
+    assert_eq!(to_webp.summary.success, 1);
+    assert_event_contract(&to_webp_events, "to-webp");
+    let webp_path = directory.path().join("book_image_to_webp.epub");
+    assert!(archive_members(&webp_path).contains(&"OPS/Images/sample.webp".to_string()));
+    assert!(archive_text(&webp_path, "OPS/Text/chapter.xhtml").contains("sample.webp"));
+    assert!(archive_text(&webp_path, "OPS/package.opf").contains("image/webp"));
+
+    let (from_webp, from_webp_events) = run_task(
+        directory.path(),
+        "from-webp",
+        TaskType::WebpToImg,
+        webp_path,
+        image_options.clone(),
+    );
+    assert_eq!(from_webp.summary.success, 1);
+    assert_event_contract(&from_webp_events, "from-webp");
+    let image_path = directory.path().join("book_image_to_webp_webp_to_img.epub");
+    assert!(archive_members(&image_path).contains(&"OPS/Images/sample.jpg".to_string()));
+    assert!(archive_text(&image_path, "OPS/Text/chapter.xhtml").contains("sample.jpg"));
+
+    let (compressed, compress_events) = run_task(
+        directory.path(),
+        "compress",
+        TaskType::ImageCompress,
+        input.clone(),
+        image_options,
+    );
+    assert_eq!(compressed.summary.success, 1);
+    assert_event_contract(&compress_events, "compress");
+    assert!(directory.path().join("book_image_compress.epub").is_file());
+
+    let cover_path = directory.path().join("replacement.png");
+    let cover_data = fixture_png(48, 64);
+    fs::write(&cover_path, &cover_data).unwrap();
+    let (replaced, replace_events) = run_task(
+        directory.path(),
+        "replace-cover",
+        TaskType::ReplaceCover,
+        input.clone(),
+        TaskOptions::ReplaceCover(ReplaceCoverOptions {
+            cover_path_by_file: BTreeMap::from([(
+                input.to_string_lossy().into_owned(),
+                cover_path.to_string_lossy().into_owned(),
+            )]),
+        }),
+    );
+    assert_eq!(replaced.summary.success, 1);
+    assert_event_contract(&replace_events, "replace-cover");
+    let replaced_path = directory.path().join("book_replace_cover.epub");
+    assert_eq!(
+        archive_bytes(&replaced_path, "OPS/Images/cover.png"),
+        cover_data
+    );
+    let replaced_opf = archive_text(&replaced_path, "OPS/package.opf");
+    assert!(replaced_opf.contains("cover-image"));
+    assert!(replaced_opf.contains("Images/cover.png"));
+}
+
+#[test]
+fn encrypts_epub_with_percent_encoded_cjk_font_and_unflagged_utf8_zip_name() {
+    let directory = TestDirectory::new("cjk-zip-utf8");
+    let input = directory.path().join("book.epub");
+    write_unflagged_cjk_font_epub(&input);
+
+    let (encrypted, encrypt_events) = run_task(
+        directory.path(),
+        "encrypt-cjk",
+        TaskType::EncryptEpub,
+        input,
+        TaskOptions::Empty,
+    );
+    assert_eq!(encrypted.status, "success");
+    assert_eq!(encrypted.summary.success, 1);
+    assert_event_contract(&encrypt_events, "encrypt-cjk");
+
+    let encrypted_path = directory.path().join("book_encrypt_epub.epub");
+    let (decrypted, decrypt_events) = run_task(
+        directory.path(),
+        "decrypt-cjk",
+        TaskType::DecryptEpub,
+        encrypted_path,
+        TaskOptions::Empty,
+    );
+    assert_eq!(decrypted.status, "success");
+    assert_event_contract(&decrypt_events, "decrypt-cjk");
+}
+
+fn run_task(
+    directory: &Path,
+    task_id: &str,
+    task_type: TaskType,
+    input: PathBuf,
+    options: TaskOptions,
+) -> (TaskResult, Vec<TaskEvent>) {
+    let request = TaskSpec {
+        task_id: task_id.to_string(),
+        task_type,
+        input_files: vec![input],
+        output_dir: Some(directory.to_path_buf()),
+        options,
+    };
+    assert!(supports(&request));
+    let mut events = Vec::new();
+    let config = EngineConfig::new(directory.join(format!("{task_id}.log")))
+        .with_opencc_dir(opencc_fixture_dir());
+    let result = run(request, config, &mut |event| {
+        events.push(event);
+        Ok::<_, EngineError>(())
+    })
+    .unwrap();
+    (result, events)
+}
+
+fn opencc_fixture_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/opencc")
+}
+
+fn assert_event_contract(events: &[TaskEvent], task_id: &str) {
+    assert_eq!(events.first().unwrap().event, "task.started");
+    assert_eq!(events.last().unwrap().event, "task.finished");
+    assert_eq!(events.last().unwrap().progress, 100.0);
+    assert!(events.last().unwrap().result.is_some());
+    assert!(events.iter().all(|event| event.task_id == task_id));
+    assert!(events
+        .iter()
+        .all(|event| !event.status.is_empty() && !event.message.is_empty()));
+}
+
+fn archive_text(path: &Path, member: &str) -> String {
+    let mut archive = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    let mut text = String::new();
+    archive
+        .by_name(member)
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
+fn archive_bytes(path: &Path, member: &str) -> Vec<u8> {
+    let mut archive = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    let mut bytes = Vec::new();
+    archive
+        .by_name(member)
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    bytes
+}
+
+fn archive_members(path: &Path) -> Vec<String> {
+    let mut archive = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    (0..archive.len())
+        .map(|index| archive.by_index(index).unwrap().name().to_string())
+        .collect()
+}
+
+fn write_unflagged_cjk_font_epub(path: &Path) {
+    write_test_epub(path);
+    let mut archive = ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    let mut members = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).unwrap();
+        let name = String::from_utf8(entry.name_raw().to_vec())
+            .unwrap_or_else(|_| entry.name().to_string());
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        members.push((name, data));
+    }
+    drop(archive);
+
+    let font_href = "Fonts/%E5%8D%8E%E6%96%87%E9%9A%B6%E4%B9%A6.ttf";
+    let mut rebuilt = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in &members {
+        let compression = if name == "mimetype" {
+            CompressionMethod::Stored
+        } else {
+            CompressionMethod::Deflated
+        };
+        rebuilt
+            .start_file::<_, ()>(
+                name,
+                SimpleFileOptions::default().compression_method(compression),
+            )
+            .unwrap();
+        if name.ends_with("package.opf") {
+            let opf = String::from_utf8(data.clone()).unwrap().replace(
+                r#"<item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/>"#,
+                &format!(
+                    r#"<item id="font" href="{font_href}" media-type="application/x-font-ttf"/><item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/>"#
+                ),
+            );
+            rebuilt.write_all(opf.as_bytes()).unwrap();
+        } else {
+            rebuilt.write_all(data).unwrap();
+        }
+    }
+    rebuilt
+        .start_file::<_, ()>(
+            "OPS/Fonts/华文隶书.ttf",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .unwrap();
+    rebuilt.write_all(b"font-bytes").unwrap();
+    let mut data = rebuilt.finish().unwrap().into_inner();
+    clear_zip_language_encoding_flag(&mut data, "OPS/Fonts/华文隶书.ttf");
+    fs::write(path, data).unwrap();
+}
+
+fn clear_zip_language_encoding_flag(data: &mut [u8], file_name: &str) {
+    let file_name = file_name.as_bytes();
+    patch_zip_flag(data, b"PK\x03\x04", 30, 6, file_name);
+    patch_zip_flag(data, b"PK\x01\x02", 46, 8, file_name);
+}
+
+fn patch_zip_flag(
+    data: &mut [u8],
+    signature: &[u8],
+    file_name_offset: usize,
+    flags_offset: usize,
+    file_name: &[u8],
+) {
+    let mut search = 0;
+    while search + signature.len() <= data.len() {
+        if data[search..].starts_with(signature) {
+            let name_at = search + file_name_offset;
+            if data.get(name_at..name_at + file_name.len()) == Some(file_name) {
+                let flags_at = search + flags_offset;
+                let flags = u16::from_le_bytes([data[flags_at], data[flags_at + 1]]);
+                data[flags_at..flags_at + 2].copy_from_slice(&(flags & !(1 << 11)).to_le_bytes());
+            }
+        }
+        search += 1;
+    }
+}
+
+fn write_test_epub(path: &Path) {
+    write_test_epub_with(path, &[], None);
+}
+
+fn write_test_epub_with(path: &Path, extras: &[(&str, &[u8])], replacement: Option<(&str, &str)>) {
+    let file = fs::File::create(path).unwrap();
+    let mut archive = ZipWriter::new(file);
+    archive
+        .start_file::<_, ()>(
+            "mimetype",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .unwrap();
+    archive.write_all(b"application/epub+zip").unwrap();
+    for (name, content) in [
+        (
+            "META-INF/container.xml",
+            r#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
+        ),
+        (
+            "OPS/package.opf",
+            r#"<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="book-id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">fixture</dc:identifier><dc:title>Fixture</dc:title><dc:language>zh</dc:language></metadata><manifest><item id="chapter" href="Text/chapter.xhtml" media-type="application/xhtml+xml"/><item id="style" href="Styles/book.css" media-type="text/css"/><item id="image" href="Images/sample.png" media-type="image/png"/><item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest><spine toc="toc"><itemref idref="chapter"/></spine></package>"#,
+        ),
+        (
+            "OPS/Text/chapter.xhtml",
+            r#"<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>汉语</title><link rel="stylesheet" href="../Styles/book.css"/></head><body><p class="body">汉语发展</p><img src="../Images/sample.png" alt="fixture"/></body></html>"#,
+        ),
+        (
+            "OPS/Styles/book.css",
+            ".body { color: #222; font-family: serif; }",
+        ),
+        (
+            "OPS/toc.ncx",
+            r#"<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap><navPoint id="chapter"><navLabel><text>汉语</text></navLabel><content src="Text/chapter.xhtml"/></navPoint></navMap></ncx>"#,
+        ),
+    ] {
+        archive
+            .start_file::<_, ()>(
+                name,
+                SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+            )
+            .unwrap();
+        let content = replacement
+            .filter(|(member, _)| *member == name)
+            .map_or(content, |(_, value)| value);
+        archive.write_all(content.as_bytes()).unwrap();
+    }
+    archive
+        .start_file::<_, ()>(
+            "OPS/Images/sample.png",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+        )
+        .unwrap();
+    archive.write_all(&fixture_png(32, 32)).unwrap();
+    for (name, bytes) in extras {
+        archive
+            .start_file::<_, ()>(*name, SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(bytes).unwrap();
+    }
+    archive.finish().unwrap();
+}
+
+fn fixture_png(width: u32, height: u32) -> Vec<u8> {
+    let image = RgbImage::from_fn(width, height, |x, y| {
+        Rgb([
+            ((x * 17 + y * 3) % 255) as u8,
+            ((x * 5 + y * 19) % 255) as u8,
+            ((x * 11 + y * 7) % 255) as u8,
+        ])
+    });
+    let mut output = Cursor::new(Vec::new());
+    DynamicImage::ImageRgb8(image)
+        .write_to(&mut output, ImageFormat::Png)
+        .unwrap();
+    output.into_inner()
+}

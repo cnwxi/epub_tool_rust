@@ -5,6 +5,7 @@
 应用由 Vue 前端、Tauri 壳层、统一 Rust EPUB 核心和运行资源组成：
 
 - Windows、macOS、Linux、Android 都将同一 Rust 核心链接进应用进程；
+- 核心源码随应用仓库检出，由 Cargo `path` 依赖接入，无需核心仓库或发布 tag；
 - 桌面携带 `PP-OCRv6_small_rec_onnx` 与 OpenCC 词典；Android 仅携带 OpenCC；
 - Protobuf 只用于 Tauri IPC，业务核心使用类型化 `TaskSpec`、`TaskOptions`、`TaskEvent`、`TaskResult`。
 
@@ -43,8 +44,11 @@ macOS 使用官方 ONNX Runtime `1.24.3` xcframework 的 `macos-arm64_x86_64` �
 
 ```bash
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo fmt --manifest-path epub_tool_core/Cargo.toml -- --check
 cargo fmt --manifest-path xtask/Cargo.toml -- --check
 cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path epub_tool_core/Cargo.toml
+cargo test --locked --manifest-path epub_tool_core/Cargo.toml --no-default-features
 cargo test --locked --manifest-path xtask/Cargo.toml
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo clippy --locked --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
