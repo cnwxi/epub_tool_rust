@@ -24,11 +24,6 @@
   </tr>
 </table>
 
-## 相关仓库
-
-- [Epub Tool 桌面与 Android 应用](https://github.com/cnwxi/epub_tool_rust)
-- [epub_tool_core 共享 Rust 核心](https://github.com/cnwxi/epub_tool_core)
-
 ## 支持的处理能力：
 
 - `reformat_epub`：重构 EPUB 目录结构、OPF 清单与资源引用，标准化文件布局
@@ -118,7 +113,7 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 
 - `frontend/`：Vue 3 跨平台前端
 - `src-tauri/`：Tauri 壳层、平台运行时、ONNX/OpenCC 资源与打包配置
-- `epub_tool_core`：固定 Git tag 的共享 Rust EPUB 核心；本地联调通过 Cargo `[patch]` 覆盖
+- [`epub_tool_core/`](./epub_tool_core/)：同仓库的共享 Rust EPUB 核心 crate，应用通过 Cargo `path` 直接依赖
 - `xtask/`：Android 构建与图标生成、OCR 模型校验、macOS ONNX Runtime 准备、桌面构建和发布维护工具
 - `proto/`：Tauri IPC Protobuf wire contract
 - `assets/docs/`：架构、构建、协议与发布说明

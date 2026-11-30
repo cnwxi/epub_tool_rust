@@ -2,6 +2,8 @@
 
 应用由 Vue 前端、Tauri 壳层、统一 Rust EPUB 核心和 Rust `xtask` 维护工具组成。日常开发、测试、构建与打包只需要 Node.js、Rust 及目标平台工具链。
 
+核心源码位于本仓库的 `epub_tool_core/`，应用通过 Cargo `path` 依赖直接使用当前检出的源码。核心和应用的配套改动可在同一个分支验证和提交。
+
 ## 前置依赖
 
 | 依赖 | 用途 | 验证命令 |
@@ -81,10 +83,13 @@ npm run dev
 ```bash
 # 格式
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo fmt --manifest-path epub_tool_core/Cargo.toml -- --check
 cargo fmt --manifest-path xtask/Cargo.toml -- --check
 
 # 单元和集成测试
 cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path epub_tool_core/Cargo.toml
+cargo test --locked --manifest-path epub_tool_core/Cargo.toml --no-default-features
 cargo test --locked --manifest-path xtask/Cargo.toml
 
 # 静态检查
@@ -99,7 +104,7 @@ npm run build
 npm run build:verify-ocr-model
 ```
 
-独立 `epub_tool_core` 仓库的 `tests/core_regression.rs` 使用运行时生成的稳定 EPUB fixture 覆盖输出后缀、跳过行为、加密/解密往返、简繁转换和任务事件/结果。
+`epub_tool_core/tests/core_regression.rs` 使用运行时生成的 EPUB 测试样本覆盖输出后缀、跳过行为、文件名加解密往返、未登记文件保留、简繁转换和任务事件/结果。
 
 ## 桌面构建
 

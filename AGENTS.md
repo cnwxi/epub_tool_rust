@@ -35,6 +35,10 @@ npm run dev
 # 应用 Rust 单元与适配回归测试
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 
+# 共享核心：桌面及无字体配置
+cargo test --locked --manifest-path epub_tool_core/Cargo.toml
+cargo test --locked --manifest-path epub_tool_core/Cargo.toml --no-default-features
+
 # Rust 维护工具测试
 cargo test --locked --manifest-path xtask/Cargo.toml
 
@@ -75,7 +79,7 @@ Vue / generated TypeScript protobuf types
 
 - `frontend/`：Vue 单页应用、任务队列、设置、历史记录和生成的 TypeScript 协议类型。
 - `proto/epub_tool/v1/engine.proto`：Tauri IPC wire contract 的唯一来源。
-- `epub_tool_core`：固定到 Git tag 的共享 Rust crate，提供类型化任务 contract 与 EPUB 核心。
+- `epub_tool_core/`：同仓库的共享 Rust crate，由应用通过 Cargo `path` 依赖，提供类型化任务 contract 与 EPUB 核心。
 - `src-tauri/src/runtime/`：全平台进程内运行时、平台能力、路径与核心资源配置。
 - `xtask/`：Android 构建与图标生成、OCR 模型校验、macOS ONNX Runtime 准备、桌面构建和发布维护工具。
 - `src-tauri/bundle-resources/`：OCR 模型与 OpenCC 运行资源。
@@ -141,8 +145,11 @@ Vue / generated TypeScript protobuf types
 
 ```bash
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo fmt --manifest-path epub_tool_core/Cargo.toml -- --check
 cargo fmt --manifest-path xtask/Cargo.toml -- --check
 cargo test --locked --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path epub_tool_core/Cargo.toml
+cargo test --locked --manifest-path epub_tool_core/Cargo.toml --no-default-features
 cargo test --locked --manifest-path xtask/Cargo.toml
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo clippy --locked --manifest-path xtask/Cargo.toml --all-targets -- -D warnings
@@ -154,7 +161,7 @@ npm run build:verify-ocr-model
 
 桌面安装包仍需在目标系统上做启动、任务执行、输出、日志和真实 EPUB 回归；代码签名、公证和商店发布未执行时必须明确说明。
 
-测试中的 `runtime/files/staging` 在宿主机执行 Android 使用的实际流暂存函数；不需要伪造 `cfg(mobile)`。核心集成回归位于独立 core 仓库的 `tests/core_regression.rs`。本轮已验证范围与环境限制见 `assets/docs/ANDROID_MERGE_VALIDATION.md`。
+测试中的 `runtime/files/staging` 在宿主机执行 Android 使用的实际流暂存函数；不需要伪造 `cfg(mobile)`。核心集成回归位于 `epub_tool_core/tests/core_regression.rs`。Android 合并时的验证记录见 `assets/docs/ANDROID_MERGE_VALIDATION.md`。
 
 ## Codex 执行规范
 

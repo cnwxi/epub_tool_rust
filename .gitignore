@@ -15,6 +15,7 @@ frontend/dist/
 frontend/node_modules/
 node_modules/
 src-tauri/target/
+epub_tool_core/target/
 src-tauri/gen/
 src-tauri/.desktop-runtime/
 src-tauri/.icon-build/
@@ -50,6 +51,7 @@ app-state.json
 .AppleDouble
 .LSOverride
 fixtures/
+!/epub_tool_core/tests/fixtures/
 
 # 编辑器配置
 .vscode/
