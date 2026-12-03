@@ -18,9 +18,13 @@ pub const ORT_ANDROID_VERSION: &str = "1.24.3";
 pub const ORT_ANDROID_SHA256: &str =
     "67397e4a970e75617f765d2015ceaf911917e1d822276cfb5792744e8085cbce";
 
+pub const ORT_ANDROID_RELEASE_TAG: &str = "deps-onnxruntime-android-1.24.3";
+pub const ORT_ANDROID_ASSET_NAME: &str = "onnxruntime-android-1.24.3.aar";
+
+// 依赖文件只从项目自己的 GitHub prerelease 下载，避免 Maven Central 对
+// CI 共享出口 IP 的 429 限流。预发布 tag 与资产名必须和上面的常量一致。
 pub const ORT_ANDROID_URLS: &[&str] = &[
-    "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.24.3/onnxruntime-android-1.24.3.aar",
-    "https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.24.3/onnxruntime-android-1.24.3.aar",
+    "https://github.com/cnwxi/epub_tool_rust/releases/download/deps-onnxruntime-android-1.24.3/onnxruntime-android-1.24.3.aar",
 ];
 
 // (Rust target triple, Android ABI, Tauri CLI target)

@@ -14,9 +14,9 @@ mod ort_android {
 }
 
 const ORT_VERSION: &str = "1.24.3";
+// 依赖归档只从项目自己的 GitHub prerelease 读取；构建链路不访问上游 CDN。
+// 归档由 `.github/workflows/publish-deps.yml` 校验并发布。
 const MACOS_URLS: &[&str] = &[
-    "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.24.3.zip",
-    // Project-owned backup of the unmodified upstream archive; verify the same pinned hash.
     "https://github.com/cnwxi/epub_tool_rust/releases/download/deps-onnxruntime-c-1.24.3/pod-archive-onnxruntime-c-1.24.3.zip",
 ];
 const MACOS_SHA256: &str = "b7eedc45932bac758ffd057cac0feb3f682269e47750b159e4c865145cbf0a8e";
@@ -136,7 +136,14 @@ fn prepare_android_ort(abis: &[&'static str]) -> Result<Vec<PathBuf>, String> {
         ort_android::ORT_ANDROID_URLS,
         ort_android::ORT_ANDROID_SHA256,
         &archive,
-    )?;
+    )
+    .map_err(|error| {
+        format!(
+            "{error}\n请确认 GitHub 预发布 {} 已创建并上传 {}。",
+            ort_android::ORT_ANDROID_RELEASE_TAG,
+            ort_android::ORT_ANDROID_ASSET_NAME
+        )
+    })?;
     let mut libraries = Vec::with_capacity(abis.len());
     for abi in abis {
         let destination = root.join(ort_android::android_ort_lib_relative_path(abi));
@@ -414,7 +421,7 @@ fn download_verified(
         }
     }
     Err(format!(
-        "ONNX Runtime 的所有下载源均不可用。也可使用 EPUB_TOOL_ORT_MACOS_ARCHIVE 指定经校验的本地归档。\n{}",
+        "ONNX Runtime 的所有下载源均不可用:\n{}",
         errors.join("\n")
     ))
 }
@@ -475,7 +482,8 @@ fn verified_archive(
             return Ok(path);
         }
     }
-    download_verified(urls, expected_sha256, cache_path)?;
+    download_verified(urls, expected_sha256, cache_path)
+        .map_err(|error| format!("{error}\n也可使用 {environment_name} 指定经校验的本地归档。"))?;
     Ok(cache_path.to_path_buf())
 }
 

@@ -122,7 +122,7 @@ Vue / generated TypeScript protobuf types
 - `npm run tauri:android:init` 初始化原生工程；`npm run tauri:android:dev` 开发，`npm run tauri:android:build -- aarch64 --apk --ci` 构建。工具链配置见 `assets/docs/LOCAL_DEVELOPMENT.md`。
 - `PlatformFiles` 负责 Android URI 暂存与导出、桌面路径与目录操作；核心不接收 URI 或 Tauri 类型。
 - Android 启用 core 的 `font` feature，打包 `PP-OCRv6_small_rec_int8_onnx`；首次运行将模型与 OpenCC 资源解包到应用数据目录，OCR 会话优先尝试 NNAPI、其次 XNNPACK，失败时回退 CPU。界面根据能力隐藏目录扫描和路径打开入口。
-- Android 的 ONNX Runtime 使用官方 `com.microsoft.onnxruntime:onnxruntime-android:1.24.3` AAR 中四个 ABI 的 `libonnxruntime.so`：`xtask` 下载并校验到 `src-tauri/.android-runtime/`，`src-tauri/build.rs` 按 `TARGET` 输出链接参数并同步到 `jniLibs`；`mobile-build`/`mobile-dev` 会自动准备，也可运行 `npm run tauri:android:prepare`。不要恢复 `ort-sys` 的 Android 预编译下载（只覆盖 `aarch64-linux-android`）。
+- Android 的 ONNX Runtime 使用项目依赖预发布 `deps-onnxruntime-android-1.24.3` 中官方 `onnxruntime-android:1.24.3` AAR 的四个 ABI `libonnxruntime.so`：`xtask` 只从该 prerelease 下载并校验到 `src-tauri/.android-runtime/`，`src-tauri/build.rs` 按 `TARGET` 输出链接参数并同步到 `jniLibs`；`mobile-build`/`mobile-dev` 会自动准备，也可运行 `npm run tauri:android:prepare`。Android 归档由 `.github/workflows/publish-deps.yml` 从 Maven Central 镜像校验后发布，构建链路不访问 Maven Central；不要恢复 `ort-sys` 的 Android 预编译下载（只覆盖 `aarch64-linux-android`）。
 - 生成目录 `src-tauri/gen/android/` 不提交，构建不依赖原 Android 仓库。
 - `src-tauri/tauri.conf.json` 的 `version` 必须与 `src-tauri/Cargo.toml` 的版本一致；Android 不使用 Cargo 版本回退，缺少该字段会生成 `versionName=1.0`。
 

@@ -36,9 +36,7 @@ npm run tauri:build
 
 ## macOS ONNX Runtime
 
-macOS 使用官方 ONNX Runtime `1.24.3` xcframework 的 `macos-arm64_x86_64` 切片。`xtask` 会校验归档 SHA-256（`b7eedc45932bac758ffd057cac0feb3f682269e47750b159e4c865145cbf0a8e`），提取 macOS framework，并生成供 `ort-sys` 使用的静态库目录。缓存位于已忽略的 `src-tauri/.desktop-runtime/`，离线时可用 `EPUB_TOOL_ORT_MACOS_ARCHIVE` 指向同一归档。
-
-如果官方 CDN 不可用（包括 TLS 证书主机名不匹配），下载会回退到本项目的[依赖 Release `deps-onnxruntime-c-1.24.3`](https://github.com/cnwxi/epub_tool_rust/releases/tag/deps-onnxruntime-c-1.24.3) 中备份的同一归档。该 Release 标为预发布，不作为应用的 Latest Release。两个下载源均要求 HTTPS 证书验证，只有匹配上述固定 SHA-256 的文件才会进入缓存；本地归档也须通过同一校验。
+macOS 使用官方 ONNX Runtime `1.24.3` xcframework 的 `macos-arm64_x86_64` 切片。归档由项目的依赖预发布 [`deps-onnxruntime-c-1.24.3`](https://github.com/cnwxi/epub_tool_rust/releases/tag/deps-onnxruntime-c-1.24.3) 托管：该 Release 保存未修改的上游文件，标为预发布，不作为应用的 Latest Release。`xtask` 只从该预发布下载，校验 SHA-256（`b7eedc45932bac758ffd057cac0feb3f682269e47750b159e4c865145cbf0a8e`），提取 macOS framework，并生成供 `ort-sys` 使用的静态库目录。缓存位于已忽略的 `src-tauri/.desktop-runtime/`；离线时可用 `EPUB_TOOL_ORT_MACOS_ARCHIVE` 指向同一归档，本地归档也须通过同一校验。
 
 ## Android ONNX Runtime
 
@@ -51,7 +49,18 @@ npm run tauri:android:prepare
 cargo run --locked --manifest-path xtask/Cargo.toml -- prepare-android-ort armv7 x86_64
 ```
 
-`xtask` 会校验 AAR 的 SHA-256（`67397e4a970e75617f765d2015ceaf911917e1d822276cfb5792744e8085cbce`），按 ABI 提取到已忽略的 `src-tauri/.android-runtime/`；离线时可用 `EPUB_TOOL_ORT_ANDROID_ARCHIVE` 指向同一归档。`src-tauri/build.rs` 根据 Cargo 的 `TARGET` 输出 `-lonnxruntime` 链接参数，并把运行库同步到 `gen/android/app/src/main/jniLibs/<abi>/`。该 AAR 带 NNAPI 与 XNNPACK、静态链接 libc++，且满足 16KB 页对齐。
+`xtask` 只从项目的依赖预发布 [`deps-onnxruntime-android-1.24.3`](https://github.com/cnwxi/epub_tool_rust/releases/tag/deps-onnxruntime-android-1.24.3) 下载 AAR，校验 SHA-256（`67397e4a970e75617f765d2015ceaf911917e1d822276cfb5792744e8085cbce`），再按 ABI 提取到已忽略的 `src-tauri/.android-runtime/`；离线时可用 `EPUB_TOOL_ORT_ANDROID_ARCHIVE` 指向同一归档，同样必须通过 SHA-256 校验。`src-tauri/build.rs` 根据 Cargo 的 `TARGET` 输出 `-lonnxruntime` 链接参数，并把运行库同步到 `gen/android/app/src/main/jniLibs/<abi>/`。该 AAR 带 NNAPI 与 XNNPACK、静态链接 libc++，且满足 16KB 页对齐。
+
+### 依赖归档发布
+
+macOS 与 Android 的 ONNX Runtime 归档都托管在本项目的 prerelease，构建链路只读这些预发布，不再访问上游 CDN 或 Maven Central。macOS 归档已经发布在 `deps-onnxruntime-c-1.24.3`；Android 归档由 `.github/workflows/publish-deps.yml` 发布（`workflow_dispatch`，需要 `contents: write`）：从 Maven Central 镜像下载**未修改**的 AAR、校验固定 SHA-256，再创建或更新 `deps-onnxruntime-android-1.24.3` 的 prerelease 资产。
+
+| Release tag | 资产 | 用途 |
+| --- | --- | --- |
+| `deps-onnxruntime-c-1.24.3` | `pod-archive-onnxruntime-c-1.24.3.zip` | macOS 静态链接 |
+| `deps-onnxruntime-android-1.24.3` | `onnxruntime-android-1.24.3.aar` | Android 四个 ABI |
+
+首次创建 Android 预发布前，`npm run tauri:android:prepare` 会因 GitHub 资产不存在而失败；先手动触发该 workflow（或手动上传本地 `src-tauri/.android-runtime/archives/onnxruntime-android-1.24.3.aar`）。更新依赖版本时，需要同时更新 `xtask` 中的 URL、SHA-256 与 workflow 中的 tag/资产名。
 
 ## 质量门槛
 
