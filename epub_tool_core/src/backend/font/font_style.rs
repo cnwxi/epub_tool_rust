@@ -6,7 +6,7 @@ use blitz_html::HtmlDocument;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use dom_query::Document as QueryDocument;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     hash::{Hash, Hasher},
     sync::Arc,
 };
@@ -160,6 +160,10 @@ pub(crate) fn normalize_font_family(value: &str) -> String {
 #[derive(Debug, Default, Clone)]
 pub struct ComputedFontMap {
     by_marker: BTreeMap<usize, Arc<FontRequest>>,
+    /// Elements inside a `display: none` subtree. Stylo clears descendant style
+    /// data for those nodes, so they have no computed font request and their
+    /// text is never rendered.
+    suppressed: BTreeSet<usize>,
 }
 
 impl ComputedFontMap {
@@ -170,6 +174,10 @@ impl ComputedFontMap {
 
     pub(crate) fn get_shared(&self, marker: usize) -> Option<Arc<FontRequest>> {
         self.by_marker.get(&marker).cloned()
+    }
+
+    pub(crate) fn is_suppressed(&self, marker: usize) -> bool {
+        self.suppressed.contains(&marker)
     }
 
     #[cfg(test)]
@@ -247,8 +255,9 @@ fn compute_document_font_styles(
     document.resolve_stylist(0.0);
 
     let mut by_marker = BTreeMap::new();
+    let mut suppressed = BTreeSet::new();
     let mut interned: HashMap<u64, Vec<Arc<FontRequest>>> = HashMap::new();
-    for (_, node) in document.tree().iter() {
+    for (node_id, node) in document.tree().iter() {
         let Some(marker) = node.attrs().and_then(|attributes| {
             attributes
                 .iter()
@@ -258,8 +267,18 @@ fn compute_document_font_styles(
             continue;
         };
         let Some(styles) = node.primary_styles() else {
+            // Stylo drops style data for descendants of a `display: none`
+            // element. Record them so the XHTML rewriter leaves their text
+            // untouched instead of treating the missing style as a failure.
+            if has_display_none_ancestor(&document, node_id) {
+                suppressed.insert(marker);
+            }
             continue;
         };
+        if styles.get_box().clone_display().is_none() {
+            suppressed.insert(marker);
+            continue;
+        }
         let font = styles.get_font();
         let family = font.clone_font_family();
         let families = family
@@ -293,9 +312,27 @@ fn compute_document_font_styles(
     }
     let faces = active_font_faces(&mut document)?;
     Ok(ComputedFontDocument {
-        styles: ComputedFontMap { by_marker },
+        styles: ComputedFontMap {
+            by_marker,
+            suppressed,
+        },
         faces,
     })
+}
+
+fn has_display_none_ancestor(document: &HtmlDocument, node_id: usize) -> bool {
+    let tree = document.tree();
+    let mut current = tree.get(node_id);
+    while let Some(node) = current {
+        if node
+            .primary_styles()
+            .is_some_and(|styles| styles.get_box().clone_display().is_none())
+        {
+            return true;
+        }
+        current = node.parent.and_then(|parent| tree.get(parent));
+    }
+    false
 }
 
 fn font_request_hash(request: &FontRequest) -> u64 {
@@ -762,6 +799,23 @@ mod tests {
         assert_eq!(strong.weight, 900.0);
         assert_eq!(strong.style, FontStyle::Italic);
         assert_eq!(strong.stretch, 1.25);
+    }
+
+    #[test]
+    fn marks_hidden_and_display_none_subtrees_as_suppressed() {
+        let xhtml = r#"<html><head><title>Title</title></head><body><nav hidden=""><h1>hidden</h1></nav><div class="off"><p>off</p></div><p>visible</p></body></html>"#;
+        let css = r#".off { display: none; } p { font-family: Visible; }"#;
+        let map = compute_font_map(xhtml, &[css]).expect("Stylo styles");
+
+        assert!(map.is_suppressed(4), "hidden nav");
+        assert!(map.is_suppressed(5), "h1 inside hidden nav");
+        assert!(map.is_suppressed(6), "display:none div");
+        assert!(map.is_suppressed(7), "p inside display:none div");
+        assert!(!map.is_suppressed(8), "visible paragraph");
+        assert_eq!(
+            map.get(8).expect("visible paragraph").families[0],
+            "Visible"
+        );
     }
 
     #[test]

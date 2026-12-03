@@ -239,7 +239,8 @@ impl FontEncryptionPlan {
                             .push_str(text);
                     }
                 },
-            )?;
+            )
+            .map_err(|error| format!("{member}: {error}"))?;
         }
         Ok(text_by_font)
     }
@@ -263,7 +264,8 @@ impl FontEncryptionPlan {
                         families.insert(family.to_string());
                     }
                 },
-            )?;
+            )
+            .map_err(|error| format!("{member}: {error}"))?;
         }
         Ok(families)
     }
@@ -295,6 +297,7 @@ impl FontEncryptionPlan {
             None,
             |_, _, _| {},
         )
+        .map_err(|error| format!("{member}: {error}"))
     }
 
     pub(crate) fn rewrite_xhtml_with_ocr_failures(
@@ -313,6 +316,7 @@ impl FontEncryptionPlan {
             Some(failure_markup),
             |_, _, _| {},
         )
+        .map_err(|error| format!("{member}: {error}"))
     }
 
     fn computed_font_map(&self, member: &str) -> Result<&ComputedFontMap, String> {
@@ -474,8 +478,9 @@ fn transform_xhtml(
         marker += 1;
         if !empty {
             let font_request = computed_fonts.get_shared(current_marker);
+            let suppressed = computed_fonts.is_suppressed(current_marker);
             stack.push(ElementContext {
-                rewrites_text: !is_non_rendered_text_element(&name),
+                rewrites_text: !suppressed && !is_non_rendered_text_element(&name),
                 name,
                 font_request,
             });
@@ -771,6 +776,41 @@ mod tests {
         assert_eq!(
             rewritten,
             r#"<html><head><title>Title</title></head><body><p>乙</p></body></html>"#
+        );
+    }
+
+    #[test]
+    fn stylo_rewrite_skips_hidden_subtrees_without_failing() {
+        let xhtml =
+            r#"<html><head></head><body><nav hidden=""><h1>甲</h1></nav><p>甲</p></body></html>"#;
+        let css = r#"
+            @font-face { font-family: Target; src: url(../Fonts/target.ttf); }
+            h1, p { font-family: Target; }
+        "#;
+        let computed = compute_font_map(xhtml, &[css]).expect("Stylo styles");
+        assert!(computed.is_suppressed(3));
+        assert!(computed.is_suppressed(4));
+        let resolver = FontFaceResolver::new(
+            parse_font_faces(css, "OPS/Styles/style.css", 0).expect("font faces"),
+        );
+        let path = "OPS/Fonts/target.ttf".to_string();
+        let available = BTreeSet::from([path.clone()]);
+        let replacements = BTreeMap::from([(path, BTreeMap::from([('甲', '乙')]))]);
+
+        let rewritten = transform_xhtml(
+            xhtml,
+            &computed,
+            &resolver,
+            &available,
+            &replacements,
+            None,
+            |_, _, _| {},
+        )
+        .expect("display:none subtrees have no rendered text to rewrite");
+
+        assert_eq!(
+            rewritten,
+            r#"<html><head></head><body><nav hidden=""><h1>甲</h1></nav><p>乙</p></body></html>"#
         );
     }
 

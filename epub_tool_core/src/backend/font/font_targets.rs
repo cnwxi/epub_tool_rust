@@ -63,6 +63,23 @@ mod tests {
     }
 
     #[test]
+    fn ignores_font_families_used_only_by_hidden_content() {
+        let workspace = workspace([
+            (
+                "OPS/chapter.xhtml",
+                r#"<html><head><style>@font-face { font-family: Hidden; src: url("Fonts/hidden.ttf"); } @font-face { font-family: Visible; src: url("Fonts/visible.ttf"); } nav[hidden] { font-family: Hidden; } p { font-family: Visible; }</style></head><body><nav hidden=""><h1>hidden</h1></nav><p>visible</p></body></html>"#,
+            ),
+            ("OPS/Fonts/hidden.ttf", "font"),
+            ("OPS/Fonts/visible.ttf", "font"),
+        ]);
+
+        assert_eq!(
+            list_workspace_font_targets(&workspace).unwrap(),
+            ["Visible"]
+        );
+    }
+
+    #[test]
     fn includes_inline_font_faces_and_ignores_missing_sources() {
         let workspace = workspace([
             (
