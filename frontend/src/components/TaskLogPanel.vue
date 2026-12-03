@@ -20,7 +20,6 @@ const visibleLogs = computed(() => [...props.logs].reverse());
   <article class="panel panel-console content-animated-block">
     <div class="panel-head">
       <div>
-        <p class="eyebrow">过程</p>
         <h2>处理日志</h2>
       </div>
       <div class="panel-actions">

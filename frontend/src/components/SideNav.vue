@@ -1,15 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import brandEasterIconUrl from "../../../assets/img/icon.png";
 
 import type { EngineStatus, SectionKey } from "../types";
 
 const props = defineProps<{
   active: SectionKey;
   items: Array<{ key: SectionKey; label: string; description: string }>;
-  brandEasterActive: boolean;
-  handleBrandEasterClick: () => void;
-  triggerBrandEasterAnimation: () => void;
   engineStatus: EngineStatus;
   engineStatusLabel: string;
 }>();
@@ -120,6 +116,7 @@ watch(
     <div class="compact-nav-bar">
       <button class="compact-brand-button" type="button" @click="selectSection('overview')">
         <span class="compact-brand-name">Epub Tool</span>
+        <span class="brand-author">BY CNWXI</span>
       </button>
       <button ref="compactMenuToggle" class="compact-nav-menu-toggle" type="button" aria-label="切换导航菜单" aria-controls="compact-navigation"
         :aria-expanded="compactMenuOpen" @click="compactMenuOpen = !compactMenuOpen">
@@ -130,23 +127,11 @@ watch(
     </div>
 
     <section class="nav-group nav-group-brand nav-animated-block">
-      <div class="brand-block" :class="{ 'brand-block-easter-active': props.brandEasterActive }" role="button"
-        aria-label="Epub Tool · E-Book Thor 彩蛋" tabindex="0" title="7连击召唤Thor" @click="props.handleBrandEasterClick"
-        @keydown.enter.prevent="props.triggerBrandEasterAnimation"
-        @keydown.space.prevent="props.triggerBrandEasterAnimation">
-        <div class="brand-content">
-          <div class="brand-title">
-            <span class="brand-title-main">Epub Tool</span>
-            <span class="brand-title-alias">E-Book Thor</span>
-          </div>
-        </div>
-        <div class="brand-easter-stage" aria-hidden="true">
-          <div class="brand-easter-emblem">
-            <span class="brand-easter-glow"></span>
-            <img class="brand-easter-icon" :src="brandEasterIconUrl" alt="" />
-          </div>
-          <span class="brand-easter-caption">E-BOOK THOR</span>
-          <span class="brand-easter-author">BY CNWXI</span>
+      <div class="brand-block">
+        <div class="brand-title">
+          <span class="brand-title-main">Epub Tool</span>
+          <span class="brand-title-alias">E-Book Thor</span>
+          <span class="brand-author">BY CNWXI</span>
         </div>
       </div>
     </section>

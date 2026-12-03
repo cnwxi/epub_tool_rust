@@ -255,12 +255,6 @@ const defaultTaskAggregateStats: TaskAggregateStats = {
   failed: 0,
   skipped: 0,
 };
-const brandEasterActive = ref(false);
-const brandEasterClickCount = ref(0);
-const brandEasterLastClickAt = ref(0);
-let brandEasterResetTimer = 0;
-let brandEasterHideTimer = 0;
-
 const {
   collectEpubFiles,
   exportLog,
@@ -294,45 +288,6 @@ function supportsTask(task: SectionKey) {
 }
 const availableSections = computed(() => sectionItems.filter((item) => supportsTask(item.key)));
 const availableTaskCount = computed(() => taskSections.filter(supportsTask).length);
-
-const hideBrandEasterAnimation = () => {
-  brandEasterActive.value = false;
-};
-
-const triggerBrandEasterAnimation = () => {
-  if (typeof window !== "undefined") {
-    if (brandEasterHideTimer) {
-      window.clearTimeout(brandEasterHideTimer);
-    }
-    brandEasterHideTimer = window.setTimeout(hideBrandEasterAnimation, 4600);
-  }
-  brandEasterActive.value = false;
-  void nextTick(() => {
-    brandEasterActive.value = true;
-  });
-};
-
-const handleBrandEasterClick = () => {
-  const now = Date.now();
-  if (now - brandEasterLastClickAt.value > 1800) {
-    brandEasterClickCount.value = 0;
-  }
-  brandEasterLastClickAt.value = now;
-  brandEasterClickCount.value += 1;
-  if (typeof window !== "undefined") {
-    if (brandEasterResetTimer) {
-      window.clearTimeout(brandEasterResetTimer);
-    }
-    brandEasterResetTimer = window.setTimeout(() => {
-      brandEasterClickCount.value = 0;
-    }, 1800);
-  }
-  if (brandEasterClickCount.value < 7) {
-    return;
-  }
-  brandEasterClickCount.value = 0;
-  triggerBrandEasterAnimation();
-};
 
 const normalizeSectionKey = (value: unknown): SectionKey => {
   if (typeof value !== "string") {
@@ -1089,9 +1044,9 @@ const aboutChartStyle = computed(() => {
 
   return {
     background: `conic-gradient(
-      var(--success) 0deg ${successDeg}deg,
-      var(--warning) ${successDeg}deg ${successDeg + skippedDeg}deg,
-      var(--danger) ${successDeg + skippedDeg}deg ${successDeg + skippedDeg + failedDeg}deg,
+      var(--chart-success) 0deg ${successDeg}deg,
+      var(--chart-warning) ${successDeg}deg ${successDeg + skippedDeg}deg,
+      var(--chart-danger) ${successDeg + skippedDeg}deg ${successDeg + skippedDeg + failedDeg}deg,
       var(--surface-track) ${successDeg + skippedDeg + failedDeg}deg 360deg
     )`,
   };
@@ -2719,12 +2674,6 @@ onBeforeUnmount(() => {
   customScrollbarResizeObserver = null;
   unlistenDrop?.();
   unlistenOpened?.();
-  if (brandEasterResetTimer && typeof window !== "undefined") {
-    window.clearTimeout(brandEasterResetTimer);
-  }
-  if (brandEasterHideTimer && typeof window !== "undefined") {
-    window.clearTimeout(brandEasterHideTimer);
-  }
 });
 
 activeSection.value = normalizeSectionKey(activeSection.value);
@@ -2732,12 +2681,11 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
 <template>
   <div class="app-shell">
+    <a class="skip-link" href="#main-content">跳转到主内容</a>
     <div class="side-nav-frame">
       <div ref="sideNavShellRef" class="side-nav-shell">
         <div ref="sideNavContentRef">
-          <SideNav :active="activeSection" :items="availableSections" :brand-easter-active="brandEasterActive"
-            :handle-brand-easter-click="handleBrandEasterClick"
-            :trigger-brand-easter-animation="triggerBrandEasterAnimation" :engine-status="engineStatus"
+          <SideNav :active="activeSection" :items="availableSections" :engine-status="engineStatus"
             :engine-status-label="engineStatusLabel" @select="activeSection = $event" />
         </div>
       </div>
@@ -2751,7 +2699,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
     </div>
 
     <div class="workspace-frame">
-      <main ref="workspaceRef" class="workspace-shell" aria-labelledby="workspace-title" tabindex="0">
+      <main id="main-content" ref="workspaceRef" class="workspace-shell" aria-labelledby="workspace-title" tabindex="0">
         <div ref="workspaceContentRef" class="workspace">
           <section v-if="updateNoticeVisible && updateStatus === 'available'"
             class="update-toast workspace-animated-block">
@@ -2902,7 +2850,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         <p class="eyebrow">字体范围</p>
                         <h2>文件级选择</h2>
                         <p class="muted">
-                          {{ selectedFile ? `当前聚焦：${selectedFile.name}` : "先从右侧队列选择一本 EPUB。" }}
+                          {{ selectedFile ? `当前聚焦：${selectedFile.name}` : "请从文件队列中选择一本 EPUB。" }}
                         </p>
                       </div>
                       <div class="panel-actions">
@@ -2974,7 +2922,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     :class="{ 'task-panel-menu-open': chineseDirectionMenuOpen }">
                     <div class="panel-head">
                       <div>
-                        <p class="eyebrow">任务配置</p>
                         <h2>输出与执行</h2>
                       </div>
                     </div>
@@ -3132,7 +3079,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       <span class="engine-status-dot" aria-hidden="true"></span>
                       {{ engineStatusLabel }}
                     </span>
-                    <p>{{ engineStatus.message }}</p>
                   </div>
                 </article>
                 <div class="settings-log-card">

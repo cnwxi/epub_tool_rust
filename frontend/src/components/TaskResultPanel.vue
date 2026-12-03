@@ -38,7 +38,6 @@ const detailGroups = computed<DetailGroup[]>(() => {
   <article class="panel panel-result content-animated-block">
     <div class="panel-head">
       <div>
-        <p class="eyebrow">结果</p>
         <h2>最近一次执行摘要</h2>
       </div>
     </div>

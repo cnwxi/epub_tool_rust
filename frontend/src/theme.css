@@ -30,6 +30,11 @@
   --danger: #982f3c;
   --danger-soft: #faecee;
 
+  /* Muted fills for the overview chart and its legend */
+  --chart-success: #add2c1;
+  --chart-warning: #ead5a9;
+  --chart-danger: #e2b6bd;
+
   --shadow-subtle: 0 1px 2px rgb(24 44 54 / 0.05);
   --shadow-raised: 0 8px 22px rgb(24 44 54 / 0.11);
 }

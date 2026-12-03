@@ -57,13 +57,13 @@ const handleDrop = (event: DragEvent) => {
       </div>
     </div>
     <div class="dropzone-actions">
-      <button class="secondary-btn dropzone-pick" type="button" @click="emit('pick-files')">
+      <button class="secondary-btn" type="button" @click="emit('pick-files')">
         选择文件
       </button>
-      <button v-if="supportsDirectoryScan" class="ghost-btn" type="button" @click="emit('scan-directory')">
+      <button v-if="supportsDirectoryScan" class="secondary-btn" type="button" @click="emit('scan-directory')">
         扫描目录
       </button>
-      <button class="ghost-btn" type="button" :disabled="fileCount === 0" @click="emit('clear')">
+      <button class="secondary-btn" type="button" :disabled="fileCount === 0" @click="emit('clear')">
         清空队列
       </button>
     </div>
