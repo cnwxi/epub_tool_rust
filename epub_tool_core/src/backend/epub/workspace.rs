@@ -15,6 +15,7 @@ const MIMETYPE: &[u8] = b"application/epub+zip";
 const MAX_MEMBER_SIZE: u64 = 128 * 1024 * 1024;
 const MAX_TOTAL_SIZE: u64 = 768 * 1024 * 1024;
 const MAX_COMPRESSION_RATIO: u64 = 1000;
+const MAX_RESIDENT_MEMBER: u64 = 2 * 1024 * 1024;
 const MEMBER_COPY_BUFFER: usize = 64 * 1024;
 static NEXT_WORKSPACE_ID: AtomicU64 = AtomicU64::new(0);
 const URL_PATH_ENCODE_SET: &AsciiSet = &CONTROLS
@@ -28,11 +29,12 @@ const URL_PATH_ENCODE_SET: &AsciiSet = &CONTROLS
 
 /// Storage backing one EPUB member.
 ///
-/// CSS and HTML stay in memory because nearly every task reads and rewrites
-/// them. Other resources remain compressed in the input ZIP until a task asks
-/// for their bytes, or are appended to one workspace spool file when a task
-/// produces new data. This keeps image-heavy EPUBs from holding every asset in
-/// RAM while still allowing random access and byte-exact round trips.
+/// CSS, HTML and small structured XML stay in memory because nearly every task
+/// reads and rewrites them: XHTML/HTML, CSS, OPF, NCX, container/encryption XML
+/// and SVG. Everything else remains compressed in the input ZIP until a task
+/// asks for its bytes, or is appended to one workspace spool file when a task
+/// produces new data. A size cap keeps malformed or unexpectedly large XML
+/// residents from defeating this policy.
 #[derive(Debug, Clone)]
 pub(crate) enum MemberStorage {
     Memory(Vec<u8>),
@@ -126,7 +128,7 @@ impl EpubWorkspace {
             {
                 return Err(format!("EPUB 成员压缩比异常: {name}"));
             }
-            let storage = if is_in_memory_member(&name) {
+            let storage = if is_in_memory_member(&name, entry.size()) {
                 let mut data = Vec::with_capacity(entry.size() as usize);
                 entry
                     .read_to_end(&mut data)
@@ -212,7 +214,7 @@ impl EpubWorkspace {
     }
 
     pub fn insert_member(&mut self, name: String, data: Vec<u8>) -> Result<(), String> {
-        let storage = if is_in_memory_member(&name) {
+        let storage = if is_in_memory_member(&name, data.len() as u64) {
             MemberStorage::Memory(data)
         } else {
             self.spill_member(&data)?
@@ -421,11 +423,16 @@ impl EpubWorkspace {
     }
 }
 
-fn is_in_memory_member(name: &str) -> bool {
+fn is_in_memory_member(name: &str, size: u64) -> bool {
+    if size > MAX_RESIDENT_MEMBER {
+        return false;
+    }
     let lower = name.to_ascii_lowercase();
-    [".xhtml", ".html", ".htm", ".css"]
-        .iter()
-        .any(|extension| lower.ends_with(extension))
+    [
+        ".xhtml", ".html", ".htm", ".css", ".svg", ".opf", ".ncx", ".xml",
+    ]
+    .iter()
+    .any(|extension| lower.ends_with(extension))
 }
 
 fn workspace_directory(base: Option<&Path>) -> PathBuf {
@@ -649,7 +656,7 @@ fn temporary_output_path(output_path: &Path) -> PathBuf {
 mod tests {
     use super::{
         add_tool_metadata, decode_zip_member_name, normalize_member_path, relative_member_path,
-        resolve_reference, EpubWorkspace, MemberStorage,
+        resolve_reference, EpubWorkspace, MemberStorage, MAX_RESIDENT_MEMBER,
     };
     use std::{
         fs,
@@ -690,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_only_css_and_html_in_memory_and_streams_assets() {
+    fn keeps_structured_text_in_memory_and_streams_assets() {
         let path = std::env::temp_dir().join(format!(
             "epub-tool-stream-{}-{}",
             std::process::id(),
@@ -764,11 +771,11 @@ mod tests {
             workspace.members.get("OEBPS/Styles/book.css"),
             Some(MemberStorage::Memory(_))
         ));
-        for lazy in [
-            "OEBPS/content.opf",
-            "OEBPS/Images/large.bin",
-            "OEBPS/Fonts/book.ttf",
-        ] {
+        assert!(matches!(
+            workspace.members.get("OEBPS/content.opf"),
+            Some(MemberStorage::Memory(_))
+        ));
+        for lazy in ["OEBPS/Images/large.bin", "OEBPS/Fonts/book.ttf"] {
             assert!(
                 matches!(workspace.members.get(lazy), Some(MemberStorage::Zip { .. })),
                 "{lazy} should stay compressed until read"
@@ -821,6 +828,96 @@ mod tests {
                 .starts_with(".epub-tool-workspace-")),
             "workspace spool directory should be removed on drop"
         );
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn keeps_small_structured_text_resident_and_large_text_lazy() {
+        let path = std::env::temp_dir().join(format!(
+            "epub-tool-resident-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        let epub_path = path.join("book.epub");
+        let big_xhtml = (0..MAX_RESIDENT_MEMBER as usize + 1)
+            .map(|index: usize| (index.wrapping_mul(2654435761) % 251) as u8)
+            .collect::<Vec<_>>();
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        archive
+            .start_file::<_, ()>(
+                "mimetype",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+            )
+            .unwrap();
+        archive.write_all(b"application/epub+zip").unwrap();
+        for (name, content) in [
+            (
+                "META-INF/container.xml",
+                br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.as_slice(),
+            ),
+            (
+                "OEBPS/content.opf",
+                br#"<package><manifest><item id="ch" href="text/ch1.xhtml" media-type="application/xhtml+xml"/><item id="css" href="style.css" media-type="text/css"/><item id="svg" href="pic.svg" media-type="image/svg+xml"/></manifest></package>"#.as_slice(),
+            ),
+            (
+                "OEBPS/toc.ncx",
+                br#"<ncx><navMap/></ncx>"#.as_slice(),
+            ),
+            ("OEBPS/style.css", b"body { color: #000; }".as_slice()),
+            (
+                "OEBPS/text/ch1.xhtml",
+                br#"<html><body><p>text</p></body></html>"#.as_slice(),
+            ),
+            (
+                "OEBPS/pic.svg",
+                br#"<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>"#.as_slice(),
+            ),
+            ("OEBPS/img/cover.jpg", b"jpg".as_slice()),
+            ("OEBPS/fonts/a.ttf", b"font".as_slice()),
+            ("OEBPS/text/big.xhtml", big_xhtml.as_slice()),
+        ] {
+            archive
+                .start_file::<_, ()>(
+                    name,
+                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+                )
+                .unwrap();
+            archive.write_all(content).unwrap();
+        }
+        fs::write(&epub_path, archive.finish().unwrap().into_inner()).unwrap();
+
+        let workspace = EpubWorkspace::load(&epub_path, Some(&path), |_| {}).unwrap();
+        for resident in [
+            "OEBPS/content.opf",
+            "OEBPS/toc.ncx",
+            "OEBPS/style.css",
+            "OEBPS/text/ch1.xhtml",
+            "OEBPS/pic.svg",
+            "META-INF/container.xml",
+        ] {
+            assert!(
+                matches!(
+                    workspace.members.get(resident),
+                    Some(MemberStorage::Memory(_))
+                ),
+                "{resident} should be resident"
+            );
+        }
+        for lazy in [
+            "OEBPS/img/cover.jpg",
+            "OEBPS/fonts/a.ttf",
+            "OEBPS/text/big.xhtml",
+        ] {
+            assert!(
+                matches!(workspace.members.get(lazy), Some(MemberStorage::Zip { .. })),
+                "{lazy} should stay lazy"
+            );
+        }
+        drop(workspace);
         fs::remove_dir_all(path).unwrap();
     }
 
