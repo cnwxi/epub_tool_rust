@@ -10,6 +10,7 @@ export function usePersistentState<T>(
   key: string,
   fallback: T,
   normalize?: (value: unknown) => T,
+  onReady?: () => void,
 ): Ref<T> {
   const normalizeValue = (value: unknown): T =>
     normalize ? normalize(value) : (value as T);
@@ -37,6 +38,13 @@ export function usePersistentState<T>(
     }
   }
 
+  const notifyReady = () => {
+    if (!onReady) {
+      return;
+    }
+    Promise.resolve().then(onReady);
+  };
+
   if (typeof window !== "undefined" && isTauriRuntime()) {
     void loadPersistedState<T>(key)
       .then(({ found, value }) => {
@@ -59,7 +67,10 @@ export function usePersistentState<T>(
             .then(() => savePersistedState(key, state.value))
             .catch(() => undefined);
         }
-      });
+      })
+      .finally(notifyReady);
+  } else {
+    notifyReady();
   }
 
   const flushPendingSave = () => {

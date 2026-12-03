@@ -71,8 +71,8 @@ impl ImageTask {
         let png_quantize = options.png_quantize.unwrap_or(false);
 
         let mut replacements = Vec::new();
-        let mut existing: BTreeSet<String> = workspace.members.keys().cloned().collect();
-        let member_names: Vec<String> = workspace.members.keys().cloned().collect();
+        let mut existing: BTreeSet<String> = workspace.member_names().into_iter().collect();
+        let member_names: Vec<String> = workspace.member_names();
         let mut candidates = 0_u32;
         let mut processed = 0_u32;
         let mut kept = 0_u32;
@@ -92,11 +92,7 @@ impl ImageTask {
                 kept += 1;
                 continue;
             }
-            let original = workspace
-                .members
-                .get(&source)
-                .cloned()
-                .ok_or_else(|| format!("EPUB 图片成员丢失: {source}"))?;
+            let original = workspace.read_member(&source)?;
             let converted = match convert_image(
                 &original,
                 &extension,
@@ -124,11 +120,11 @@ impl ImageTask {
                 existing.remove(&source);
                 existing.insert(target.clone());
                 replacements.push((source.clone(), target.clone()));
-                workspace.members.remove(&source);
+                let _ = workspace.take_member_storage(&source);
                 target
             };
             saved += original.len() as i64 - converted.bytes.len() as i64;
-            workspace.members.insert(target, converted.bytes);
+            workspace.insert_member(target, converted.bytes)?;
             processed += 1;
         }
 
@@ -374,42 +370,35 @@ pub(super) fn rewrite_references(
     replacements: &[(String, String)],
 ) -> Result<(), String> {
     let document_names: Vec<String> = workspace
-        .members
-        .keys()
+        .member_names()
+        .into_iter()
         .filter(|name| {
             matches!(
                 extension_of(name).as_str(),
                 "xhtml" | "html" | "htm" | "css" | "svg" | "ncx"
             )
         })
-        .cloned()
         .collect();
     for name in document_names {
-        let data = workspace
-            .members
-            .get(&name)
-            .ok_or_else(|| format!("EPUB 文档成员丢失: {name}"))?;
+        let data = workspace.read_member(&name)?;
         let kind = text_kind_for_path(&name);
-        let text = decode_epub_text(data, kind, &name)?;
-        workspace.members.insert(
+        let text = decode_epub_text(&data, kind, &name)?;
+        workspace.insert_member(
             name.clone(),
             encode_epub_text(&rewrite_document(&text, &name, replacements), kind),
-        );
+        )?;
     }
-    let opf = workspace
-        .members
-        .get(&workspace.opf_path)
-        .ok_or_else(|| format!("EPUB 缺少 OPF 文件: {}", workspace.opf_path))?;
-    let opf_text = decode_epub_text(opf, TextKind::Xml, &workspace.opf_path)?;
+    let opf = workspace.read_member(&workspace.opf_path)?;
+    let opf_text = decode_epub_text(&opf, TextKind::Xml, &workspace.opf_path)?;
     let opf_with_manifest = rewrite_opf_manifest(&opf_text, &workspace.opf_path, replacements);
     let opf_path = workspace.opf_path.clone();
-    workspace.members.insert(
+    workspace.insert_member(
         opf_path.clone(),
         encode_epub_text(
             &rewrite_document(&opf_with_manifest, &opf_path, replacements),
             TextKind::Xml,
         ),
-    );
+    )?;
     Ok(())
 }
 
@@ -570,10 +559,7 @@ mod tests {
             "OPS/Images/cover.webp".to_string(),
             image_bytes.into_inner(),
         );
-        let mut workspace = EpubWorkspace {
-            members,
-            opf_path: "OPS/package.opf".to_string(),
-        };
+        let mut workspace = EpubWorkspace::from_members(members, "OPS/package.opf".to_string());
 
         let outcome = ImageTask::new(ImageMode::WebpToImage)
             .process(
@@ -587,14 +573,18 @@ mod tests {
             .unwrap();
 
         assert!(matches!(outcome, ImageProcessOutcome::Success));
-        assert!(workspace.members.contains_key("OPS/Images/cover.png"));
-        assert!(!workspace.members.contains_key("OPS/Images/cover.webp"));
-        assert!(std::str::from_utf8(&workspace.members["OPS/package.opf"])
-            .unwrap()
-            .contains("media-type=\"image/png\""));
-        assert!(std::str::from_utf8(&workspace.members["OPS/chapter.xhtml"])
-            .unwrap()
-            .contains("Images/cover.png?rev=1#hero"));
+        assert!(workspace.contains_member("OPS/Images/cover.png"));
+        assert!(!workspace.contains_member("OPS/Images/cover.webp"));
+        assert!(
+            std::str::from_utf8(&workspace.read_member("OPS/package.opf").unwrap())
+                .unwrap()
+                .contains("media-type=\"image/png\"")
+        );
+        assert!(
+            std::str::from_utf8(&workspace.read_member("OPS/chapter.xhtml").unwrap())
+                .unwrap()
+                .contains("Images/cover.png?rev=1#hero")
+        );
     }
 
     #[test]

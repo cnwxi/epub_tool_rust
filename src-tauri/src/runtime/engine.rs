@@ -67,6 +67,9 @@ impl InProcessRuntime {
         if let Some(directory) = &self.resources.ocr_model_dir {
             config = config.with_ocr_model_dir(directory.clone());
         }
+        if let Some(directory) = &self.resources.temp_dir {
+            config = config.with_temp_dir(directory.clone());
+        }
         config
     }
 
@@ -138,6 +141,7 @@ mod tests {
         let status = create(RuntimeResources {
             opencc_dir: None,
             ocr_model_dir: None,
+            temp_dir: None,
         })
         .status()
         .unwrap();

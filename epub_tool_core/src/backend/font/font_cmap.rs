@@ -9,8 +9,19 @@ pub fn unicode_cmap(data: &[u8]) -> Result<BTreeMap<u32, u16>, String> {
     unicode_cmap_sfnt(&decoded.sfnt)
 }
 
+#[cfg(test)]
 pub fn sfnt_data(data: &[u8]) -> Result<Vec<u8>, String> {
     decode_font_container(data).map(|decoded| decoded.sfnt)
+}
+
+/// Consumes font bytes and returns sfnt data, reusing the allocation for
+/// already-uncompressed fonts.
+pub fn sfnt_data_owned(data: Vec<u8>) -> Result<Vec<u8>, String> {
+    if data.get(..4) == Some(b"wOFF") || data.get(..4) == Some(b"wOF2") {
+        decode_font_container(&data).map(|decoded| decoded.sfnt)
+    } else {
+        Ok(data)
+    }
 }
 
 fn unicode_cmap_sfnt(data: &[u8]) -> Result<BTreeMap<u32, u16>, String> {
@@ -147,7 +158,9 @@ mod tests {
             .filter(|byte| !byte.is_ascii_whitespace())
             .collect::<Vec<_>>();
         assert_eq!(hex.len() % 2, 0, "TrueType fixture hex must be even");
-        hex.chunks_exact(2)
+        hex.as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| {
                 let pair = std::str::from_utf8(pair).expect("ASCII hex fixture");
                 u8::from_str_radix(pair, 16).expect("valid TrueType fixture hex")

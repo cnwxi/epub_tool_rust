@@ -41,11 +41,8 @@ impl EpubTask for ReplaceCoverTask {
             .map_err(|error| format!("读取封面文件失败 {}: {error}", cover_path.display()))?;
         let extension = cover_extension(&raw_cover)?;
         let opf_path = workspace.opf_path.clone();
-        let original_opf = workspace
-            .members
-            .get(&opf_path)
-            .ok_or_else(|| format!("EPUB 缺少 OPF 文件: {opf_path}"))?;
-        let opf = decode_epub_text(original_opf, TextKind::Xml, &opf_path)?;
+        let original_opf = workspace.read_member(&opf_path)?;
+        let opf = decode_epub_text(&original_opf, TextKind::Xml, &opf_path)?;
         let existing_cover = find_cover_item(&opf, &opf_path)?;
         let old_path = existing_cover
             .as_ref()
@@ -80,14 +77,14 @@ impl EpubTask for ReplaceCoverTask {
             )
         };
         let updated_opf = ensure_cover_metadata(&updated_opf, &cover_id)?;
-        workspace.members.insert(
+        workspace.insert_member(
             opf_path.clone(),
             encode_epub_text(&updated_opf, TextKind::Xml),
-        );
+        )?;
         if let Some(old_path) = old_path.filter(|old_path| old_path != &new_path) {
             rewrite_references(workspace, &[(old_path, new_path.clone())])?;
         }
-        workspace.members.insert(new_path.clone(), raw_cover);
+        workspace.insert_member(new_path.clone(), raw_cover)?;
         update(TaskUpdate::message(format!("封面已更换为 {new_path}")));
         Ok(TaskOutcome::Success)
     }
@@ -326,14 +323,14 @@ fn relative_path(from_directory: &str, target: &str) -> String {
 }
 
 fn unique_path(preferred: &str, workspace: &EpubWorkspace, current: Option<&str>) -> String {
-    if current == Some(preferred) || !workspace.members.contains_key(preferred) {
+    if current == Some(preferred) || !workspace.contains_member(preferred) {
         return preferred.to_string();
     }
     let (base, extension) = preferred.rsplit_once('.').unwrap_or((preferred, ""));
     let mut index = 2;
     loop {
         let candidate = format!("{base}-{index}.{extension}");
-        if !workspace.members.contains_key(&candidate) {
+        if !workspace.contains_member(&candidate) {
             return candidate;
         }
         index += 1;

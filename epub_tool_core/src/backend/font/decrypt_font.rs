@@ -13,7 +13,7 @@ use std::{
 
 use super::{
     encrypt_font::FontEncryptionPlan,
-    font_cmap::{sfnt_data, unicode_cmap},
+    font_cmap::{sfnt_data_owned, unicode_cmap},
     font_obfuscation::split_obfuscation_text,
 };
 use crate::{
@@ -62,6 +62,13 @@ struct OcrReplacementPlan {
     failure_images: BTreeMap<String, Vec<u8>>,
 }
 
+struct PreparedOcrFont {
+    font_path: String,
+    font_data: Vec<u8>,
+    cmap: BTreeMap<u32, u16>,
+    candidates: String,
+}
+
 pub struct DecryptFontTask;
 
 impl EpubTask for DecryptFontTask {
@@ -89,19 +96,6 @@ impl EpubTask for DecryptFontTask {
         if plan.target_fonts().is_empty() {
             return Ok(TaskOutcome::Skip);
         }
-        let resources = ocr_resources(config)?;
-        let font_data_by_path = plan
-            .target_fonts()
-            .iter()
-            .map(|path| {
-                workspace
-                    .members
-                    .get(path)
-                    .cloned()
-                    .map(|data| (path.clone(), data))
-                    .ok_or_else(|| format!("EPUB 缺少目标字体: {path}"))
-            })
-            .collect::<Result<BTreeMap<_, _>, _>>()?;
         let text_by_font = plan.collect_target_text(workspace)?;
         let minimum_confidence = options
             .font()
@@ -112,18 +106,31 @@ impl EpubTask for DecryptFontTask {
             .font()
             .and_then(|options| options.ocr_char_policy)
             .unwrap_or(OcrCharPolicy::Strict);
+        // Move only the encrypted fonts that actually need OCR out of the
+        // workspace. Selected fonts without candidate characters stay in the
+        // EPUB so their file, CSS and manifest entries remain consistent.
+        // The renderer owns the moved bytes, so copying them only raised peak
+        // memory.
+        let prepared_fonts =
+            take_fonts_for_ocr(workspace, plan.target_fonts(), &text_by_font, char_policy)?;
+        if prepared_fonts.is_empty() {
+            return Ok(TaskOutcome::Skip);
+        }
+        let prepared_paths = prepared_fonts
+            .iter()
+            .map(|font| font.font_path.clone())
+            .collect::<BTreeSet<_>>();
+        let resources = ocr_resources(config)?;
         let ocr_plan = build_ocr_replacement_plan(
-            &font_data_by_path,
-            &text_by_font,
+            prepared_fonts,
             &resources,
             minimum_confidence,
-            char_policy,
             &workspace.opf_path,
             update,
         )?;
-        let processed_fonts: BTreeSet<_> = font_data_by_path
+        let processed_fonts: BTreeSet<_> = prepared_paths
             .iter()
-            .filter(|(path, _)| {
+            .filter(|path| {
                 ocr_plan
                     .replacements
                     .get(*path)
@@ -133,54 +140,59 @@ impl EpubTask for DecryptFontTask {
                         .get(*path)
                         .is_some_and(|table| !table.is_empty())
             })
-            .map(|(path, _)| path.clone())
+            .cloned()
             .collect();
-        if processed_fonts.is_empty() {
-            return Ok(TaskOutcome::Skip);
+        let unprocessed_fonts = prepared_paths
+            .difference(&processed_fonts)
+            .cloned()
+            .collect::<Vec<_>>();
+        if !unprocessed_fonts.is_empty() {
+            return Err(format!(
+                "OCR 未处理已移出的字体，无法保证输出完整: {}",
+                unprocessed_fonts.join(", ")
+            ));
         }
+        let processed_families = plan.families_for_fonts(&processed_fonts);
 
+        let mut failure_markup_by_directory = BTreeMap::new();
         for member in plan.xhtml_members() {
-            let source = decode_epub_text(
-                workspace
-                    .members
-                    .get(member)
-                    .ok_or_else(|| format!("EPUB 缺少 XHTML 文件: {member}"))?,
-                text_kind_for_path(member),
-                member,
-            )?;
-            let failure_markup = ocr_failure_markup(&ocr_plan.failures, member);
+            let data = workspace.read_member(member)?;
+            let source = decode_epub_text(&data, text_kind_for_path(member), member)?;
+            let directory = member
+                .rsplit_once('/')
+                .map_or("", |(directory, _)| directory)
+                .to_string();
+            let failure_markup = failure_markup_by_directory
+                .entry(directory.clone())
+                .or_insert_with(|| ocr_failure_markup(&ocr_plan.failures, &directory));
             let rewritten = plan.rewrite_xhtml_with_ocr_failures(
                 member,
                 &source,
                 &ocr_plan.replacements,
-                &failure_markup,
+                failure_markup,
             )?;
-            workspace.members.insert(
+            workspace.insert_member(
                 member.clone(),
                 encode_epub_text(
                     &ensure_ocr_failure_style(rewritten),
                     text_kind_for_path(member),
                 ),
-            );
+            )?;
         }
-        for (member, data) in workspace.members.clone() {
-            if member.to_ascii_lowercase().ends_with(".css") {
-                let css = decode_epub_text(&data, TextKind::Css, &member)?;
-                let cleaned = clean_decrypted_css_font_references(&css, plan.target_families())?;
-                workspace
-                    .members
-                    .insert(member, encode_epub_text(&cleaned, TextKind::Css));
-            }
+        let css_members = workspace
+            .member_names()
+            .into_iter()
+            .filter(|member| member.to_ascii_lowercase().ends_with(".css"))
+            .collect::<Vec<_>>();
+        for member in css_members {
+            let data = workspace.read_member(&member)?;
+            let css = decode_epub_text(&data, TextKind::Css, &member)?;
+            let cleaned = clean_decrypted_css_font_references(&css, &processed_families)?;
+            workspace.insert_member(member, encode_epub_text(&cleaned, TextKind::Css))?;
         }
         let opf_path = workspace.opf_path.clone();
-        let opf = decode_epub_text(
-            workspace
-                .members
-                .get(&opf_path)
-                .ok_or_else(|| format!("EPUB 缺少 OPF 文件: {opf_path}"))?,
-            TextKind::Xml,
-            &opf_path,
-        )?;
+        let opf_data = workspace.read_member(&opf_path)?;
+        let opf = decode_epub_text(&opf_data, TextKind::Xml, &opf_path)?;
         let updated_opf = add_ocr_failure_images_to_manifest(
             &clean_decrypted_opf_font_manifest(
                 &opf,
@@ -189,14 +201,15 @@ impl EpubTask for DecryptFontTask {
             &ocr_plan.failure_images,
             &opf_path,
         );
-        workspace.members.insert(
+        workspace.insert_member(
             opf_path.clone(),
             encode_epub_text(&updated_opf, TextKind::Xml),
-        );
-        for font_path in &processed_fonts {
-            workspace.members.remove(font_path);
+        )?;
+        // `take_fonts_for_ocr` already moved every processed font out of the
+        // workspace, so only the OCR failure images need to be added back.
+        for (path, data) in ocr_plan.failure_images {
+            workspace.insert_member(path, data)?;
         }
-        workspace.members.extend(ocr_plan.failure_images);
         update(TaskUpdate::message(format!(
             "Rust 字体 OCR 解密完成：处理 {} 个字体、{} 个 XHTML 文件。",
             processed_fonts.len(),
@@ -245,11 +258,8 @@ fn ocr_failure_image_path(
 
 fn ocr_failure_markup(
     failures: &BTreeMap<String, BTreeMap<char, OcrFailure>>,
-    html_path: &str,
+    html_directory: &str,
 ) -> BTreeMap<String, BTreeMap<char, String>> {
-    let html_directory = html_path
-        .rsplit_once('/')
-        .map_or("", |(directory, _)| directory);
     failures
         .iter()
         .map(|(font_path, table)| {
@@ -464,8 +474,12 @@ pub struct OnnxGlyphOcrBackend {
 /// task supports embedded TrueType and CFF OpenType fonts, and returns a task
 /// error for unsupported outlines rather than emitting a visually different
 /// EPUB.
+///
+/// Glyph outlines are parsed on demand. Loading a CJK font used to expand
+/// every glyph in the file eagerly, which cost hundreds of megabytes for a
+/// coverage-limited font and made OCR unusable on memory-constrained devices.
 pub struct FontGlyphRenderer {
-    font: fontdue::Font,
+    font: ab_glyph::FontVec,
     font_size: f32,
     padding: u32,
     small_glyph_font_size: f32,
@@ -474,9 +488,11 @@ pub struct FontGlyphRenderer {
 }
 
 impl FontGlyphRenderer {
-    pub fn new(font_bytes: &[u8]) -> Result<Self, String> {
-        let sfnt = sfnt_data(font_bytes)?;
-        let font = fontdue::Font::from_bytes(sfnt, fontdue::FontSettings::default())
+    /// Takes ownership of the sfnt bytes so encrypted fonts can be moved out of
+    /// the EPUB workspace instead of copied while OCR runs.
+    pub fn new_owned(font_bytes: Vec<u8>) -> Result<Self, String> {
+        let sfnt = sfnt_data_owned(font_bytes)?;
+        let font = ab_glyph::FontVec::try_from_vec(sfnt)
             .map_err(|error| format!("Rust OCR 暂不支持该字体: {error}"))?;
         Ok(Self {
             font,
@@ -488,37 +504,48 @@ impl FontGlyphRenderer {
         })
     }
 
-    pub fn render(&self, character: char) -> Result<DynamicImage, String> {
-        let metrics = self.font.metrics(character, self.font_size);
-        let threshold = self.font_size * self.small_glyph_threshold;
-        let use_large_glyph =
-            metrics.width as f32 <= threshold || metrics.height as f32 <= threshold;
-        let (font_size, padding) = if use_large_glyph {
-            (self.small_glyph_font_size, self.small_glyph_padding)
-        } else {
-            (self.font_size, self.padding)
-        };
-        let (metrics, coverage) = self.font.rasterize(character, font_size);
-        if metrics.width == 0 || metrics.height == 0 {
+    fn outline(&self, character: char, font_size: f32) -> Result<ab_glyph::OutlinedGlyph, String> {
+        use ab_glyph::{Font, ScaleFont};
+        let scaled = self.font.as_scaled(font_size);
+        if scaled.glyph_id(character).0 == 0 {
             return Err(format!("字体没有可渲染的字形: U+{:04X}", character as u32));
         }
-        let width = u32::try_from(metrics.width)
-            .map_err(|_| "字体字形宽度超出范围".to_string())?
+        let glyph = scaled.scaled_glyph(character);
+        self.font
+            .outline_glyph(glyph)
+            .ok_or_else(|| format!("字体没有可渲染的字形: U+{:04X}", character as u32))
+    }
+
+    pub fn render(&self, character: char) -> Result<DynamicImage, String> {
+        let mut outline = self.outline(character, self.font_size)?;
+        let bounds = outline.px_bounds();
+        let threshold = self.font_size * self.small_glyph_threshold;
+        let use_large_glyph = bounds.width() <= threshold || bounds.height() <= threshold;
+        let padding = if use_large_glyph {
+            outline = self.outline(character, self.small_glyph_font_size)?;
+            self.small_glyph_padding
+        } else {
+            self.padding
+        };
+        let bounds = outline.px_bounds();
+        let glyph_width = bounds.width().round().max(0.0) as u32;
+        let glyph_height = bounds.height().round().max(0.0) as u32;
+        if glyph_width == 0 || glyph_height == 0 {
+            return Err(format!("字体没有可渲染的字形: U+{:04X}", character as u32));
+        }
+        let width = glyph_width
             .checked_add(padding.saturating_mul(2))
             .ok_or_else(|| "字体字形宽度超出范围".to_string())?;
-        let height = u32::try_from(metrics.height)
-            .map_err(|_| "字体字形高度超出范围".to_string())?
+        let height = glyph_height
             .checked_add(padding.saturating_mul(2))
             .ok_or_else(|| "字体字形高度超出范围".to_string())?;
         let mut image = RgbImage::from_pixel(width, height, Rgb([255, 255, 255]));
-        for (index, alpha) in coverage.iter().copied().enumerate() {
-            let x = u32::try_from(index % metrics.width)
-                .map_err(|_| "字体字形像素坐标超出范围".to_string())?;
-            let y = u32::try_from(index / metrics.width)
-                .map_err(|_| "字体字形像素坐标超出范围".to_string())?;
-            let value = 255_u8.saturating_sub(alpha);
-            image.put_pixel(x + padding, y + padding, Rgb([value, value, value]));
-        }
+        outline.draw(|x, y, coverage| {
+            let value = 255_u8.saturating_sub((coverage.clamp(0.0, 1.0) * 255.0) as u8);
+            if x < glyph_width && y < glyph_height {
+                image.put_pixel(x + padding, y + padding, Rgb([value, value, value]));
+            }
+        });
         Ok(DynamicImage::ImageRgb8(image))
     }
 }
@@ -556,12 +583,42 @@ pub fn is_period_like_image(image: &DynamicImage) -> bool {
 /// Low-confidence characters are never guessed. The affected text is replaced
 /// with a visible glyph image and its diagnostic metadata is retained, allowing
 /// the rest of the EPUB to remain readable and the glyph to be reviewed.
-fn build_ocr_replacement_plan(
-    font_data_by_path: &BTreeMap<String, Vec<u8>>,
+fn take_fonts_for_ocr(
+    workspace: &mut EpubWorkspace,
+    target_fonts: &BTreeSet<String>,
     text_by_font: &BTreeMap<String, String>,
+    char_policy: OcrCharPolicy,
+) -> Result<Vec<PreparedOcrFont>, String> {
+    let mut prepared = Vec::new();
+    for font_path in target_fonts {
+        let font_data = workspace.read_member(font_path)?;
+        let cmap = unicode_cmap(&font_data)
+            .map_err(|error| format!("读取待解密字体 cmap 失败 {font_path}: {error}"))?;
+        let text = text_by_font.get(font_path).map_or("", String::as_str);
+        let candidates = ocr_candidate_text(text, char_policy);
+        if !candidates
+            .chars()
+            .any(|character| cmap.contains_key(&(character as u32)))
+        {
+            continue;
+        }
+        workspace
+            .take_member_storage(font_path)
+            .ok_or_else(|| format!("EPUB 缺少目标字体: {font_path}"))?;
+        prepared.push(PreparedOcrFont {
+            font_path: font_path.clone(),
+            font_data,
+            cmap,
+            candidates,
+        });
+    }
+    Ok(prepared)
+}
+
+fn build_ocr_replacement_plan(
+    prepared_fonts: Vec<PreparedOcrFont>,
     resources: &OcrResourcePaths,
     minimum_confidence: f32,
-    char_policy: OcrCharPolicy,
     opf_path: &str,
     update: &mut dyn FnMut(TaskUpdate),
 ) -> Result<OcrReplacementPlan, String> {
@@ -571,22 +628,12 @@ fn build_ocr_replacement_plan(
     let mut backend =
         OnnxGlyphOcrBackend::from_model_dir(&resources.model_dir, DEFAULT_OCR_MAX_IMAGE_WIDTH)?;
     let mut plan = OcrReplacementPlan::default();
-    let prepared_fonts = font_data_by_path
-        .iter()
-        .map(|(font_path, font_data)| {
-            let cmap = unicode_cmap(font_data)
-                .map_err(|error| format!("读取待解密字体 cmap 失败 {font_path}: {error}"))?;
-            let text = text_by_font.get(font_path).map_or("", String::as_str);
-            let candidates = ocr_candidate_text(text, char_policy);
-            Ok((font_path, font_data, cmap, candidates))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
     let total_characters = prepared_fonts
         .iter()
-        .map(|(_, _, cmap, candidates)| {
-            candidates
+        .map(|font| {
+            font.candidates
                 .chars()
-                .filter(|character| cmap.contains_key(&(*character as u32)))
+                .filter(|character| font.cmap.contains_key(&(*character as u32)))
                 .count()
         })
         .sum::<usize>();
@@ -595,11 +642,17 @@ fn build_ocr_replacement_plan(
         0.0,
     ));
     let mut processed_characters = 0_usize;
-    for (font_path, font_data, cmap, candidates) in prepared_fonts {
-        let renderer = FontGlyphRenderer::new(font_data)?;
+    for PreparedOcrFont {
+        font_path,
+        font_data,
+        cmap,
+        candidates,
+    } in prepared_fonts
+    {
+        let font_hash = format!("{:x}", Sha1::digest(&font_data));
+        let renderer = FontGlyphRenderer::new_owned(font_data)?;
         let mut replacements = BTreeMap::new();
         let mut failures = BTreeMap::new();
-        let font_hash = format!("{:x}", Sha1::digest(font_data));
         for character in candidates.chars() {
             if !cmap.contains_key(&(character as u32)) {
                 continue;
@@ -642,7 +695,7 @@ fn build_ocr_replacement_plan(
                             character,
                             "OCR_EXCEPTION",
                             format!("OCR 异常: {error}，字体 {font_path}"),
-                            font_path,
+                            &font_path,
                             opf_path,
                             &font_hash,
                             &image,
@@ -655,17 +708,24 @@ fn build_ocr_replacement_plan(
             };
             let normalized =
                 normalize_ocr_text(&result.text, Some(character), is_period_like_image(&image));
-            let mut decoded = normalized.chars();
-            let Some(replacement) = decoded.next().filter(|_| decoded.next().is_none()) else {
-                let status_code = if normalized.is_empty() {
-                    "OCR_EMPTY"
+            let Some(replacement) =
+                single_ocr_character(&normalized, result.confidence, minimum_confidence)
+            else {
+                let (status_code, reason) = if normalized.is_empty() {
+                    ("OCR_EMPTY", format!("OCR 为空，字体 {font_path}"))
+                } else if normalized.chars().count() != 1 {
+                    (
+                        "OCR_MULTI_CHAR",
+                        format!("OCR 结果不是单字: {normalized}，字体 {font_path}"),
+                    )
                 } else {
-                    "OCR_MULTI_CHAR"
-                };
-                let reason = if normalized.is_empty() {
-                    format!("OCR 为空，字体 {font_path}")
-                } else {
-                    format!("OCR 结果不是单字: {normalized}，字体 {font_path}")
+                    (
+                        "OCR_LOW_CONF",
+                        format!(
+                            "OCR 置信度过低: {:.4} < {:.4}，字体 {font_path}",
+                            result.confidence, minimum_confidence
+                        ),
+                    )
                 };
                 failures.insert(
                     character,
@@ -673,7 +733,7 @@ fn build_ocr_replacement_plan(
                         character,
                         status_code,
                         reason,
-                        font_path,
+                        &font_path,
                         opf_path,
                         &font_hash,
                         &image,
@@ -683,26 +743,6 @@ fn build_ocr_replacement_plan(
                 );
                 continue;
             };
-            if result.confidence < minimum_confidence {
-                failures.insert(
-                    character,
-                    ocr_failure(
-                        character,
-                        "OCR_LOW_CONF",
-                        format!(
-                            "OCR 置信度过低: {:.4} < {:.4}，字体 {font_path}",
-                            result.confidence, minimum_confidence
-                        ),
-                        font_path,
-                        opf_path,
-                        &font_hash,
-                        &image,
-                        Some(&result),
-                        &mut plan.failure_images,
-                    )?,
-                );
-                continue;
-            }
             replacements.insert(character, replacement);
         }
         plan.replacements.insert(font_path.clone(), replacements);
@@ -844,10 +884,7 @@ impl OnnxGlyphOcrBackend {
             return Err("OCR 最大图像宽度必须大于零".to_string());
         }
         initialize_onnx_runtime()?;
-        let session = Session::builder()
-            .map_err(|error| format!("创建 ONNX OCR Session 失败: {error}"))?
-            .commit_from_file(model_path)
-            .map_err(|error| format!("加载 ONNX OCR 模型失败 {}: {error}", model_path.display()))?;
+        let session = create_ocr_session(model_path)?;
         Ok(Self {
             session,
             config,
@@ -1004,6 +1041,102 @@ fn initialize_onnx_runtime() -> Result<(), String> {
     Ok(())
 }
 
+fn ocr_thread_count() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .clamp(1, 4)
+}
+
+/// CPU session shared by desktop and as the Android fallback. Glyph inference
+/// is tiny and latency-sensitive, so more than four intra-op threads only adds
+/// synchronization and arena overhead.
+fn cpu_session_builder() -> Result<ort::session::builder::SessionBuilder, String> {
+    let threads = ocr_thread_count();
+    Session::builder()
+        .map_err(|error| format!("创建 ONNX OCR Session 失败: {error}"))?
+        .with_intra_threads(threads)
+        .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
+        .with_inter_threads(1)
+        .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
+        .with_parallel_execution(false)
+        .map_err(|error| format!("配置 ONNX OCR 执行模式失败: {error}"))
+}
+
+/// Attempts the Android execution-provider chain. Kept outside a `cfg` block
+/// so the provider wiring is still type-checked on desktop builds, where both
+/// registrations simply report that their feature is unavailable.
+///
+/// `ort` silently ignores execution-provider registration failures by default;
+/// without `error_on_failure` a failed NNAPI registration still returns an Ok
+/// builder that commits a CPU session, so XNNPACK would never be attempted and
+/// the log would misreport NNAPI.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn build_android_session(model_path: &Path) -> Result<Session, String> {
+    match cpu_session_builder()?.with_execution_providers([ort::ep::NNAPI::default()
+        .with_disable_cpu(true)
+        .build()
+        .error_on_failure()])
+    {
+        Ok(mut builder) => match builder.commit_from_file(model_path) {
+            Ok(session) => {
+                eprintln!("OCR 使用 NNAPI 执行提供程序");
+                return Ok(session);
+            }
+            Err(error) => eprintln!("NNAPI OCR Session 初始化失败，尝试 XNNPACK: {error}"),
+        },
+        Err(error) => eprintln!("NNAPI OCR 注册失败，尝试 XNNPACK: {error}"),
+    }
+    let threads = std::num::NonZeroUsize::new(ocr_thread_count());
+    let builder = Session::builder()
+        .map_err(|error| format!("创建 ONNX OCR Session 失败: {error}"))?
+        .with_intra_op_spinning(false)
+        .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
+        .with_intra_threads(1)
+        .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
+        .with_inter_threads(1)
+        .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
+        .with_parallel_execution(false)
+        .map_err(|error| format!("配置 ONNX OCR 执行模式失败: {error}"))?;
+    let xnnpack = match threads {
+        Some(threads) => ort::ep::XNNPACK::default()
+            .with_intra_op_num_threads(threads)
+            .build()
+            .error_on_failure(),
+        None => ort::ep::XNNPACK::default().build().error_on_failure(),
+    };
+    match builder.with_execution_providers([xnnpack]) {
+        Ok(mut builder) => match builder.commit_from_file(model_path) {
+            Ok(session) => {
+                eprintln!("OCR 使用 XNNPACK 执行提供程序");
+                Ok(session)
+            }
+            Err(error) => Err(format!(
+                "加载 XNNPACK OCR 模型失败 {}: {error}",
+                model_path.display()
+            )),
+        },
+        Err(error) => Err(format!("注册 XNNPACK OCR 失败: {error}")),
+    }
+}
+
+/// Builds the OCR session. Android tries NNAPI, then XNNPACK, and always keeps
+/// CPU as the final fallback so a device or model/EP combination that cannot
+/// initialize still runs OCR.
+fn create_ocr_session(model_path: &Path) -> Result<Session, String> {
+    #[cfg(target_os = "android")]
+    if std::env::var_os("EPUB_TOOL_OCR_DISABLE_EP").is_none() {
+        match build_android_session(model_path) {
+            Ok(session) => return Ok(session),
+            Err(error) => {
+                eprintln!("Android OCR 执行提供程序不可用，回退 CPU: {error}");
+            }
+        }
+    }
+    cpu_session_builder()?
+        .commit_from_file(model_path)
+        .map_err(|error| format!("加载 ONNX OCR 模型失败 {}: {error}", model_path.display()))
+}
+
 /// Runs one OCR tensor through the ONNX Runtime linked with the Rust binary.
 pub fn infer_onnx_ctc(
     model_path: &Path,
@@ -1021,13 +1154,13 @@ fn run_onnx_ctc_session(
     session: &mut Session,
     tensor: &OcrImageTensor,
 ) -> Result<OcrCtcPrediction, String> {
-    let input = ndarray::Array4::from_shape_vec(
+    let input = ndarray::ArrayView4::from_shape(
         (1, tensor.channels, tensor.height, tensor.width),
-        tensor.data.clone(),
+        &tensor.data,
     )
     .map_err(|error| format!("构建 OCR 输入张量失败: {error}"))?;
     let output = session
-        .run(ort::inputs![TensorRef::from_array_view(&input).map_err(
+        .run(ort::inputs![TensorRef::from_array_view(input).map_err(
             |error| format!("创建 ONNX OCR 输入失败: {error}")
         )?])
         .map_err(|error| format!("运行 ONNX OCR 推理失败: {error}"))?;
@@ -1069,13 +1202,22 @@ fn run_onnx_ctc_session(
 
 fn top_k_token_candidates(scores: &[f32], limit: usize) -> Vec<OcrTokenCandidate> {
     let limit = limit.min(scores.len());
+    if limit == 0 {
+        return Vec::new();
+    }
     let mut ranked = Vec::with_capacity(limit);
     for (token_id, score) in scores.iter().copied().enumerate() {
         let candidate = OcrTokenCandidate { token_id, score };
+        // The vocabulary is large and most tokens cannot enter the top-k. A
+        // single comparison against the current worst entry avoids a binary
+        // search, shift and truncate for every one of them.
+        if ranked.len() == limit && !token_candidate_order(&candidate, &ranked[limit - 1]).is_lt() {
+            continue;
+        }
         let insertion_index =
             ranked.partition_point(|existing| token_candidate_order(existing, &candidate).is_lt());
-        if insertion_index < limit {
-            ranked.insert(insertion_index, candidate);
+        ranked.insert(insertion_index, candidate);
+        if ranked.len() > limit {
             ranked.truncate(limit);
         }
     }
@@ -1211,12 +1353,51 @@ fn collect_ocr_candidates(
 /// Produces NCHW data for a batch of one without requiring ONNX Runtime. RGB
 /// pixels are normalized by `(pixel / 255 - 0.5) / 0.5` and right-padded with
 /// zeros.
+///
+/// The recognition model was trained on text lines, so its configured width
+/// (`image_shape[2]`, usually 320) is not a per-glyph requirement. Glyphs keep
+/// their natural aspect ratio and are only widened to at least one square
+/// (`target_height`), which leaves a little zero context on the right for
+/// narrow glyphs. Padding every glyph out to the full configured width
+/// multiplied inference time and activation memory by roughly the width ratio
+/// without improving recognized text.
 pub fn preprocess_ocr_image(
     image: &DynamicImage,
     image_shape: [usize; 3],
     image_mode: &str,
     max_image_width: usize,
 ) -> Result<OcrImageTensor, String> {
+    let (channels, target_height, configured_width) =
+        validated_ocr_shape(image_shape, max_image_width)?;
+    let rgb = image.to_rgb8();
+    let (width, height) = rgb.dimensions();
+    if width == 0 || height == 0 {
+        return Err(format!("OCR 输入图像尺寸无效: {width}x{height}"));
+    }
+    let ratio = width as f64 / height as f64;
+    // Keep half of the trained text-line width as a floor. This preserves
+    // enough trailing zero context for narrow glyphs and keeps recognition
+    // quality at the full-width baseline while still halving inference cost.
+    // See the OCR pipeline benchmark for the width/accuracy measurements.
+    let floor_width = (configured_width / 2)
+        .max(target_height)
+        .min(max_image_width);
+    let target_width = round_half_even(target_height as f64 * ratio)
+        .max(floor_width)
+        .min(max_image_width);
+    Ok(preprocess_ocr_rgb(
+        &rgb,
+        channels,
+        target_height,
+        target_width,
+        image_mode,
+    ))
+}
+
+fn validated_ocr_shape(
+    image_shape: [usize; 3],
+    max_image_width: usize,
+) -> Result<(usize, usize, usize), String> {
     let [channels, target_height, configured_width] = image_shape;
     if channels != 3 {
         return Err(format!("暂不支持非 3 通道 OCR 输入: {image_shape:?}"));
@@ -1224,19 +1405,23 @@ pub fn preprocess_ocr_image(
     if target_height == 0 || configured_width == 0 || max_image_width == 0 {
         return Err(format!("OCR 输入形状无效: {image_shape:?}"));
     }
-    let rgb = image.to_rgb8();
+    Ok((channels, target_height, configured_width))
+}
+
+fn preprocess_ocr_rgb(
+    rgb: &RgbImage,
+    channels: usize,
+    target_height: usize,
+    target_width: usize,
+    image_mode: &str,
+) -> OcrImageTensor {
     let (width, height) = rgb.dimensions();
-    if width == 0 || height == 0 {
-        return Err(format!("OCR 输入图像尺寸无效: {width}x{height}"));
-    }
     let ratio = width as f64 / height as f64;
-    let max_wh_ratio = (configured_width as f64 / target_height as f64).max(ratio);
-    let target_width = ((target_height as f64 * max_wh_ratio) as usize).min(max_image_width);
     let resized_width = round_half_even(target_height as f64 * ratio)
         .max(1)
         .min(target_width);
     let resized = image::imageops::resize(
-        &rgb,
+        rgb,
         resized_width as u32,
         target_height as u32,
         FilterType::Triangle,
@@ -1253,12 +1438,12 @@ pub fn preprocess_ocr_image(
             }
         }
     }
-    Ok(OcrImageTensor {
+    OcrImageTensor {
         data,
         channels,
         height: target_height,
         width: target_width,
-    })
+    }
 }
 
 fn round_half_even(value: f64) -> usize {
@@ -1349,6 +1534,20 @@ pub fn normalize_ocr_text(text: &str, hint_char: Option<char>, period_like_glyph
     }
 }
 
+/// Returns the replacement character only when the decoded text is exactly one
+/// character and its confidence clears the task threshold.
+fn single_ocr_character(
+    normalized: &str,
+    confidence: f32,
+    minimum_confidence: f32,
+) -> Option<char> {
+    if confidence < minimum_confidence {
+        return None;
+    }
+    let mut decoded = normalized.chars();
+    decoded.next().filter(|_| decoded.next().is_none())
+}
+
 #[cfg(test)]
 pub fn filter_text_by_cmap(text: &str, cmap: Option<&BTreeMap<u32, u16>>) -> String {
     let Some(cmap) = cmap else {
@@ -1370,14 +1569,32 @@ mod tests {
         clean_decrypted_css_font_references, clean_decrypted_opf_font_manifest,
         decode_ctc_prediction, filter_text_by_cmap, format_ocr_failure_placeholder,
         format_ocr_progress, is_ocr_obfuscation_hint_char, is_period_like_image,
-        normalize_ocr_text, ocr_candidate_text, ocr_task_progress, parse_ocr_model_config,
-        preprocess_ocr_image, should_report_ocr_progress, token_candidate_order,
-        top_k_token_candidates, OcrTokenCandidate,
+        normalize_ocr_text, ocr_candidate_text, ocr_task_progress, opf_target_hrefs,
+        parse_ocr_model_config, preprocess_ocr_image, should_report_ocr_progress,
+        take_fonts_for_ocr, token_candidate_order, top_k_token_candidates, OcrTokenCandidate,
     };
+    use crate::backend::epub::EpubWorkspace;
+    use crate::backend::font::font_cmap::unicode_cmap;
     use crate::task::OcrCharPolicy;
     use image::{DynamicImage, Rgb, RgbImage};
     use std::collections::BTreeMap;
     use std::collections::BTreeSet;
+
+    fn true_type_fixture() -> Vec<u8> {
+        let hex = include_str!("../../../tests/data/ttf-parser-demo.ttf.hex")
+            .bytes()
+            .filter(|byte| !byte.is_ascii_whitespace())
+            .collect::<Vec<_>>();
+        assert_eq!(hex.len() % 2, 0, "TrueType fixture hex must be even");
+        hex.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| {
+                let pair = std::str::from_utf8(pair).expect("ASCII hex fixture");
+                u8::from_str_radix(pair, 16).expect("valid TrueType fixture hex")
+            })
+            .collect()
+    }
 
     #[test]
     fn normalizes_period_aliases_only_for_obfuscated_hints() {
@@ -1513,6 +1730,80 @@ mod tests {
     }
 
     #[test]
+    fn keeps_selected_fonts_without_ocr_candidates_in_the_epub() {
+        let font = true_type_fixture();
+        assert!(unicode_cmap(&font)
+            .expect("fixture cmap")
+            .contains_key(&u32::from('A')));
+        let used = "OPS/Fonts/used.ttf".to_string();
+        let unused = "OPS/Fonts/unused.ttf".to_string();
+        let mut workspace = EpubWorkspace::from_members(
+            BTreeMap::from([(used.clone(), font.clone()), (unused.clone(), font)]),
+            "OPS/package.opf".to_string(),
+        );
+        let targets = BTreeSet::from([used.clone(), unused.clone()]);
+        let text_by_font = BTreeMap::from([(used.clone(), "A".to_string())]);
+
+        let prepared = take_fonts_for_ocr(
+            &mut workspace,
+            &targets,
+            &text_by_font,
+            OcrCharPolicy::Strict,
+        )
+        .expect("prepare OCR fonts");
+
+        assert_eq!(prepared.len(), 1);
+        assert_eq!(prepared[0].font_path, used);
+        assert!(!workspace.contains_member(&used));
+        assert!(
+            workspace.contains_member(&unused),
+            "selected fonts without OCR candidates must stay in the output"
+        );
+    }
+
+    #[test]
+    fn keeps_all_selected_fonts_when_no_font_needs_ocr() {
+        let font = true_type_fixture();
+        let first = "OPS/Fonts/first.ttf".to_string();
+        let second = "OPS/Fonts/second.ttf".to_string();
+        let mut workspace = EpubWorkspace::from_members(
+            BTreeMap::from([(first.clone(), font.clone()), (second.clone(), font)]),
+            "OPS/package.opf".to_string(),
+        );
+        let targets = BTreeSet::from([first.clone(), second.clone()]);
+
+        let prepared = take_fonts_for_ocr(
+            &mut workspace,
+            &targets,
+            &BTreeMap::new(),
+            OcrCharPolicy::Strict,
+        )
+        .expect("prepare OCR fonts");
+
+        assert!(prepared.is_empty());
+        assert!(workspace.contains_member(&first));
+        assert!(workspace.contains_member(&second));
+    }
+
+    #[test]
+    fn cleans_only_processed_fonts_and_families_after_mixed_ocr() {
+        let processed = BTreeSet::from(["OPS/Fonts/used.ttf".to_string()]);
+        let hrefs = opf_target_hrefs("OPS/package.opf", &processed);
+        let opf = "<manifest><item id=\"used\" href=\"Fonts/used.ttf\"/><item id=\"unused\" href=\"Fonts/unused.ttf\"/><item id=\"chapter\" href=\"Text/chapter.xhtml\"/></manifest>";
+        let cleaned = clean_decrypted_opf_font_manifest(opf, &hrefs);
+        assert!(!cleaned.contains("Fonts/used.ttf"));
+        assert!(cleaned.contains("Fonts/unused.ttf"));
+        assert!(cleaned.contains("Text/chapter.xhtml"));
+
+        let families = BTreeSet::from(["used".to_string()]);
+        let css = "@font-face { font-family: Used; src: url(used.ttf); } @font-face { font-family: Unused; src: url(unused.ttf); } .a { font-family: Used, serif; } .b { font-family: Unused; }";
+        let cleaned = clean_decrypted_css_font_references(css, &families).expect("clean CSS");
+        assert!(!cleaned.contains("font-family: Used"));
+        assert!(cleaned.contains("font-family: Unused"));
+        assert!(cleaned.contains("@font-face { font-family: Unused"));
+    }
+
+    #[test]
     fn cleans_selected_font_references_and_preserves_fallback_family() {
         let targets = BTreeSet::from(["obf".to_string()]);
         let css = "@font-face { font-family: Obf; src: url(font.ttf); }\n.body { font-family: Obf, serif; }";
@@ -1550,13 +1841,32 @@ mod tests {
     #[test]
     fn preprocesses_rgb_images_for_onnx_ctc() {
         let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(1, 1, Rgb([0, 127, 255])));
-        let tensor = preprocess_ocr_image(&image, [3, 2, 4], "RGB", 4).expect("tensor");
+        let tensor = preprocess_ocr_image(&image, [3, 2, 8], "RGB", 3200).expect("tensor");
         assert_eq!((tensor.channels, tensor.height, tensor.width), (3, 2, 4));
         assert_eq!(tensor.data.len(), 24);
         assert!((tensor.data[0] + 1.0).abs() < f32::EPSILON);
         assert!((tensor.data[8] + 0.003_921_568_4).abs() < 1e-6);
         assert!((tensor.data[16] - 1.0).abs() < f32::EPSILON);
         assert_eq!(tensor.data[2], 0.0, "right padding must remain zero");
+    }
+
+    #[test]
+    fn preprocesses_wide_glyphs_without_extra_configured_padding() {
+        let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(6, 2, Rgb([255, 255, 255])));
+        let tensor = preprocess_ocr_image(&image, [3, 2, 8], "RGB", 3200).expect("tensor");
+        assert_eq!(tensor.width, 6);
+        assert_eq!(tensor.data.len(), 3 * 2 * 6);
+    }
+
+    #[test]
+    fn preprocesses_narrow_glyphs_with_a_minimum_half_width_canvas() {
+        let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(1, 4, Rgb([255, 255, 255])));
+        let tensor = preprocess_ocr_image(&image, [3, 2, 8], "RGB", 3200).expect("tensor");
+        assert_eq!(
+            tensor.width, 4,
+            "narrow glyphs keep zero context on the right"
+        );
+        assert_eq!(tensor.data[1], 0.0, "right padding must remain zero");
     }
 
     #[test]

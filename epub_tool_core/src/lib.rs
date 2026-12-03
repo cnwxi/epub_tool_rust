@@ -28,6 +28,7 @@ pub struct EngineConfig {
     log_path: PathBuf,
     opencc_dir: Option<PathBuf>,
     ocr_model_dir: Option<PathBuf>,
+    temp_dir: Option<PathBuf>,
 }
 
 impl EngineConfig {
@@ -36,6 +37,7 @@ impl EngineConfig {
             log_path: log_path.into(),
             opencc_dir: None,
             ocr_model_dir: None,
+            temp_dir: None,
         }
     }
 
@@ -49,6 +51,13 @@ impl EngineConfig {
         self
     }
 
+    /// Temporary directory for lazily spilled workspace members. Falls back to
+    /// the platform temporary directory when unset.
+    pub fn with_temp_dir(mut self, directory: impl Into<PathBuf>) -> Self {
+        self.temp_dir = Some(directory.into());
+        self
+    }
+
     pub fn log_path(&self) -> &Path {
         &self.log_path
     }
@@ -59,6 +68,10 @@ impl EngineConfig {
 
     pub fn ocr_model_dir(&self) -> Option<&Path> {
         self.ocr_model_dir.as_deref()
+    }
+
+    pub fn temp_dir(&self) -> Option<&Path> {
+        self.temp_dir.as_deref()
     }
 }
 

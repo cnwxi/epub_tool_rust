@@ -15,7 +15,7 @@ font = [
     "dep:blitz-html",
     "dep:blitz-traits",
     "dep:dom_query",
-    "dep:fontdue",
+    "dep:ab_glyph",
     "dep:icu_properties",
     "dep:ndarray",
     "dep:ort",
@@ -45,7 +45,7 @@ blitz-dom = { version = "=0.3.0-beta.1", default-features = false, optional = tr
 blitz-html = { version = "=0.3.0-beta.1", default-features = false, optional = true }
 blitz-traits = { version = "=0.3.0-beta.1", optional = true }
 dom_query = { version = "0.27", default-features = false, optional = true }
-fontdue = { version = "0.9", optional = true }
+ab_glyph = { version = "0.2", optional = true }
 icu_properties = { version = "2.2", optional = true }
 ndarray = { version = "0.17", optional = true }
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "api-24"], optional = true }
@@ -58,3 +58,6 @@ write-fonts = { version = "0.51", features = ["read"], optional = true }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "download-binaries", "tls-native", "copy-dylibs", "api-24"], optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "download-binaries", "tls-native", "copy-dylibs", "api-24", "nnapi", "xnnpack"], optional = true }

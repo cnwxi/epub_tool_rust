@@ -12,10 +12,10 @@ use html5ever::tokenizer::{
 };
 use std::{cell::RefCell, collections::BTreeSet};
 
-pub(super) struct OpaqueMembers<'a>(BTreeSet<&'a str>);
+pub(super) struct OpaqueMembers(BTreeSet<String>);
 
-impl<'a> OpaqueMembers<'a> {
-    pub(super) fn new(book: &ParsedBook, workspace: &'a EpubWorkspace) -> Self {
+impl OpaqueMembers {
+    pub(super) fn new(book: &ParsedBook, workspace: &EpubWorkspace) -> Self {
         let manifested: BTreeSet<_> = book
             .items
             .iter()
@@ -23,13 +23,13 @@ impl<'a> OpaqueMembers<'a> {
             .collect();
         Self(
             workspace
-                .members
-                .keys()
-                .map(String::as_str)
+                .member_names()
+                .into_iter()
                 .filter(|path| {
+                    let path = path.as_str();
                     // Keep the container's own control files under the existing rewrite policy.
                     !matches!(
-                        *path,
+                        path,
                         "mimetype"
                             | "META-INF/container.xml"
                             | "META-INF/manifest.xml"
@@ -37,7 +37,7 @@ impl<'a> OpaqueMembers<'a> {
                             | "META-INF/rights.xml"
                             | "META-INF/signatures.xml"
                     ) && !path.eq_ignore_ascii_case("META-INF/encryption.xml")
-                        && *path != book.opf_path
+                        && path != book.opf_path
                         && !manifested.contains(path)
                 })
                 .collect(),
@@ -65,11 +65,8 @@ impl<'a> OpaqueMembers<'a> {
                 }
                 _ => continue,
             };
-            let source = decode_epub_text(
-                &workspace.members[&item.source_path],
-                kind,
-                &item.source_path,
-            )?;
+            let data = workspace.read_member(&item.source_path)?;
+            let source = decode_epub_text(&data, kind, &item.source_path)?;
             if self.0.is_empty() {
                 continue;
             }
@@ -116,7 +113,7 @@ impl<'a> OpaqueMembers<'a> {
             _ => (source, value),
         };
         if let Ok(Some(path)) = resolve_reference(base, value) {
-            if self.0.contains(path.as_str()) {
+            if self.0.contains(&path) {
                 return Err(format!(
                     "存在被引用的未登记资源: {path}（引用来源: {source}）"
                 ));
@@ -136,16 +133,18 @@ impl<'a> OpaqueMembers<'a> {
             // A file cannot also be a directory in an extracted EPUB.
             let ancestor = output.match_indices('/').map(|(index, _)| &output[..index]);
             let descendant_prefix = format!("{output}/");
-            let conflict = ancestor
+            let mut conflict = ancestor
                 .chain([output.as_str()])
-                .find(|path| self.0.contains(path))
-                .or_else(|| {
-                    self.0
-                        .range(descendant_prefix.as_str()..)
-                        .next()
-                        .copied()
-                        .filter(|path| path.starts_with(&descendant_prefix))
-                });
+                .find(|path| self.0.contains(*path))
+                .map(str::to_owned);
+            if conflict.is_none() {
+                conflict = self
+                    .0
+                    .range(descendant_prefix.clone()..)
+                    .next()
+                    .cloned()
+                    .filter(|path| path.starts_with(&descendant_prefix));
+            }
             if let Some(path) = conflict {
                 return Err(format!(
                     "未登记文件与 EPUB 重建路径冲突: {path}（输出路径: {output}）"
@@ -156,7 +155,7 @@ impl<'a> OpaqueMembers<'a> {
     }
 
     pub(super) fn into_paths(self) -> Vec<String> {
-        self.0.into_iter().map(str::to_owned).collect()
+        self.0.into_iter().collect()
     }
 }
 

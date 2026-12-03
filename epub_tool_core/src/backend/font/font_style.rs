@@ -1,11 +1,18 @@
 //! Shared Stylo-backed computed font styles for EPUB XHTML.
 
-use crate::encoding::{decode_epub_text, encode_epub_text, TextKind};
+use crate::{
+    backend::epub::EpubWorkspace,
+    encoding::{decode_epub_text, encode_epub_text, TextKind},
+};
 use blitz_dom::{node::SpecialElementData, DocumentConfig, StyleThreading};
 use blitz_html::HtmlDocument;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use dom_query::Document as QueryDocument;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 use style::font_face::{ComputedFontStyleDescriptor, FontStyle as FaceStyle, Source as FaceSource};
 #[cfg(test)]
 use style::shared_lock::SharedRwLockReadGuard;
@@ -151,14 +158,29 @@ pub(crate) fn normalize_font_family(value: &str) -> String {
 /// Computed font properties keyed by stable markers added only to the
 /// temporary DOM. The original XHTML is never serialized through an HTML
 /// parser, so entity spelling and unrelated markup remain byte-for-byte intact.
+/// Identical computed requests are interned, so a large book stores one shared
+/// request per distinct style instead of a fresh family list per element.
 #[derive(Debug, Default, Clone)]
 pub struct ComputedFontMap {
-    by_marker: BTreeMap<usize, FontRequest>,
+    by_marker: BTreeMap<usize, Arc<FontRequest>>,
+    /// Elements inside a `display: none` subtree. Stylo clears descendant style
+    /// data for those nodes, so they have no computed font request and their
+    /// text is never rendered.
+    suppressed: BTreeSet<usize>,
 }
 
 impl ComputedFontMap {
+    #[cfg(test)]
     pub fn get(&self, marker: usize) -> Option<&FontRequest> {
-        self.by_marker.get(&marker)
+        self.by_marker.get(&marker).map(Arc::as_ref)
+    }
+
+    pub(crate) fn get_shared(&self, marker: usize) -> Option<Arc<FontRequest>> {
+        self.by_marker.get(&marker).cloned()
+    }
+
+    pub(crate) fn is_suppressed(&self, marker: usize) -> bool {
+        self.suppressed.contains(&marker)
     }
 
     #[cfg(test)]
@@ -180,6 +202,15 @@ pub fn compute_font_map(
     xhtml: &str,
     author_stylesheets: &[&str],
 ) -> Result<ComputedFontMap, String> {
+    compute_font_map_with_hidden_content(xhtml, author_stylesheets, false)
+}
+
+#[cfg(test)]
+fn compute_font_map_with_hidden_content(
+    xhtml: &str,
+    author_stylesheets: &[&str],
+    include_hidden_content: bool,
+) -> Result<ComputedFontMap, String> {
     let annotated = annotate_elements(xhtml)?;
     let document_source = inject_author_stylesheets(&annotated, author_stylesheets)?;
     compute_document_font_styles(
@@ -189,6 +220,7 @@ pub fn compute_font_map(
             style_threading: StyleThreading::Sequential,
             ..DocumentConfig::default()
         },
+        include_hidden_content,
     )
     .map(|document| document.styles)
 }
@@ -196,42 +228,66 @@ pub fn compute_font_map(
 /// Resolve an EPUB document with only its linked and inline stylesheets. CSS
 /// resources, including recursive `@import` requests, are served from the EPUB
 /// member map without network or filesystem access.
+#[cfg(test)]
 pub fn compute_epub_font_document(
     xhtml: &str,
     document_member: &str,
     members: &BTreeMap<String, Vec<u8>>,
 ) -> Result<ComputedFontDocument, String> {
+    let provider = EpubStylesheetProvider::from_members(members)?;
+    compute_epub_font_document_with_provider(xhtml, document_member, provider, false)
+}
+
+/// Computes font styles while reusing one decoded EPUB stylesheet set across
+/// every document in the book. Decoding and copying every CSS resource once per
+/// chapter dominated style-plan time on large EPUBs.
+///
+/// `include_hidden_content` forces Stylo to compute styles inside
+/// `display: none` subtrees. Font properties do not depend on `display`, so
+/// text that readers still consume (for example a hidden EPUB navigation
+/// document used as the table of contents) gets the same exact cascade as
+/// rendered text.
+pub(crate) fn compute_epub_font_document_with_provider(
+    xhtml: &str,
+    document_member: &str,
+    provider: Arc<EpubStylesheetProvider>,
+    include_hidden_content: bool,
+) -> Result<ComputedFontDocument, String> {
     let annotated = annotate_elements(xhtml)?;
     let document_source = prepare_epub_document_styles(&annotated);
-    let stylesheets = members
-        .iter()
-        .filter(|(member, _)| member.to_ascii_lowercase().ends_with(".css"))
-        .map(|(member, data)| {
-            decode_epub_text(data, TextKind::Css, member)
-                .map(|text| (member.clone(), encode_epub_text(&text, TextKind::Css)))
-        })
-        .collect::<Result<BTreeMap<_, _>, _>>()?;
     compute_document_font_styles(
         &document_source,
         DocumentConfig {
             base_url: Some(stylesheet_base_url(document_member)),
-            net_provider: Some(Arc::new(EpubStylesheetProvider { stylesheets })),
+            net_provider: Some(provider),
             style_threading: StyleThreading::Sequential,
             ..DocumentConfig::default()
         },
+        include_hidden_content,
     )
 }
 
 fn compute_document_font_styles(
     document_source: &str,
     config: DocumentConfig,
+    include_hidden_content: bool,
 ) -> Result<ComputedFontDocument, String> {
     let mut document = HtmlDocument::from_html(document_source, config);
+    if include_hidden_content {
+        // Stylo stops styling descendants of a `display: none` element, which
+        // would leave hidden navigation text without a computed font. Display
+        // does not participate in font selection, so overriding it here keeps
+        // the single Stylo cascade while making every text node styleable.
+        // UA `!important` wins over author declarations of every specificity.
+        document.add_user_agent_stylesheet("* { display: block !important; }");
+    }
     document.handle_messages();
     document.resolve_stylist(0.0);
 
     let mut by_marker = BTreeMap::new();
-    for (_, node) in document.tree().iter() {
+    let mut suppressed = BTreeSet::new();
+    let mut interned: HashMap<u64, Vec<Arc<FontRequest>>> = HashMap::new();
+    for (node_id, node) in document.tree().iter() {
         let Some(marker) = node.attrs().and_then(|attributes| {
             attributes
                 .iter()
@@ -241,8 +297,18 @@ fn compute_document_font_styles(
             continue;
         };
         let Some(styles) = node.primary_styles() else {
+            // Stylo drops style data for descendants of a `display: none`
+            // element. Record them so the XHTML rewriter leaves their text
+            // untouched instead of treating the missing style as a failure.
+            if has_display_none_ancestor(&document, node_id) {
+                suppressed.insert(marker);
+            }
             continue;
         };
+        if styles.get_box().clone_display().is_none() {
+            suppressed.insert(marker);
+            continue;
+        }
         let font = styles.get_font();
         let family = font.clone_font_family();
         let families = family
@@ -258,21 +324,61 @@ fn compute_document_font_styles(
         } else {
             FontStyle::Oblique(computed_style.oblique_degrees())
         };
-        by_marker.insert(
-            marker,
-            FontRequest {
-                families,
-                weight: font.clone_font_weight().value(),
-                style,
-                stretch: font.clone_font_stretch().to_percentage().0,
-            },
-        );
+        let request = FontRequest {
+            families,
+            weight: font.clone_font_weight().value(),
+            style,
+            stretch: font.clone_font_stretch().to_percentage().0,
+        };
+        let bucket = interned.entry(font_request_hash(&request)).or_default();
+        let request = if let Some(existing) = bucket.iter().find(|item| item.as_ref() == &request) {
+            Arc::clone(existing)
+        } else {
+            let shared = Arc::new(request);
+            bucket.push(Arc::clone(&shared));
+            shared
+        };
+        by_marker.insert(marker, request);
     }
     let faces = active_font_faces(&mut document)?;
     Ok(ComputedFontDocument {
-        styles: ComputedFontMap { by_marker },
+        styles: ComputedFontMap {
+            by_marker,
+            suppressed,
+        },
         faces,
     })
+}
+
+fn has_display_none_ancestor(document: &HtmlDocument, node_id: usize) -> bool {
+    let tree = document.tree();
+    let mut current = tree.get(node_id);
+    while let Some(node) = current {
+        if node
+            .primary_styles()
+            .is_some_and(|styles| styles.get_box().clone_display().is_none())
+        {
+            return true;
+        }
+        current = node.parent.and_then(|parent| tree.get(parent));
+    }
+    false
+}
+
+fn font_request_hash(request: &FontRequest) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    request.families.hash(&mut hasher);
+    request.weight.to_bits().hash(&mut hasher);
+    match request.style {
+        FontStyle::Normal => 0_u8.hash(&mut hasher),
+        FontStyle::Italic => 1_u8.hash(&mut hasher),
+        FontStyle::Oblique(angle) => {
+            2_u8.hash(&mut hasher);
+            angle.to_bits().hash(&mut hasher);
+        }
+    }
+    request.stretch.to_bits().hash(&mut hasher);
+    hasher.finish()
 }
 
 fn active_font_faces(document: &mut HtmlDocument) -> Result<Vec<FontFace>, String> {
@@ -307,8 +413,41 @@ fn active_font_faces(document: &mut HtmlDocument) -> Result<Vec<FontFace>, Strin
     Ok(faces)
 }
 
-struct EpubStylesheetProvider {
-    stylesheets: BTreeMap<String, Vec<u8>>,
+/// Decoded, percent-safe CSS bytes shared by every XHTML document in one task.
+pub(crate) struct EpubStylesheetProvider {
+    stylesheets: BTreeMap<String, Bytes>,
+}
+
+impl EpubStylesheetProvider {
+    pub(crate) fn from_workspace(workspace: &EpubWorkspace) -> Result<Arc<Self>, String> {
+        let stylesheets = workspace
+            .member_names()
+            .into_iter()
+            .filter(|member| member.to_ascii_lowercase().ends_with(".css"))
+            .map(|member| {
+                let data = workspace.read_member(&member)?;
+                let text = decode_epub_text(&data, TextKind::Css, &member)?;
+                Ok((member, Bytes::from(encode_epub_text(&text, TextKind::Css))))
+            })
+            .collect::<Result<BTreeMap<_, _>, String>>()?;
+        Ok(Arc::new(Self { stylesheets }))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_members(members: &BTreeMap<String, Vec<u8>>) -> Result<Arc<Self>, String> {
+        let stylesheets = members
+            .iter()
+            .filter(|(member, _)| member.to_ascii_lowercase().ends_with(".css"))
+            .map(|(member, data)| {
+                let text = decode_epub_text(data, TextKind::Css, member)?;
+                Ok((
+                    member.clone(),
+                    Bytes::from(encode_epub_text(&text, TextKind::Css)),
+                ))
+            })
+            .collect::<Result<BTreeMap<_, _>, String>>()?;
+        Ok(Arc::new(Self { stylesheets }))
+    }
 }
 
 impl NetProvider for EpubStylesheetProvider {
@@ -323,7 +462,7 @@ impl NetProvider for EpubStylesheetProvider {
             .and_then(|member| self.stylesheets.get(member))
             .cloned()
             .unwrap_or_default();
-        handler.bytes(request.url.to_string(), Bytes::from(data));
+        handler.bytes(request.url.to_string(), data);
     }
 }
 
@@ -685,8 +824,8 @@ fn tag_end(source: &str, start: usize) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        compute_epub_font_document, compute_font_map, parse_font_faces, FontFaceResolver,
-        FontRequest, FontStyle, FontStyleRange,
+        compute_epub_font_document, compute_font_map, compute_font_map_with_hidden_content,
+        parse_font_faces, FontFaceResolver, FontRequest, FontStyle, FontStyleRange,
     };
     use std::collections::BTreeMap;
 
@@ -705,6 +844,54 @@ mod tests {
         assert_eq!(strong.weight, 900.0);
         assert_eq!(strong.style, FontStyle::Italic);
         assert_eq!(strong.stretch, 1.25);
+    }
+
+    #[test]
+    fn marks_hidden_and_display_none_subtrees_as_suppressed() {
+        let xhtml = r#"<html><head><title>Title</title></head><body><nav hidden=""><h1>hidden</h1></nav><div class="off"><p>off</p></div><p>visible</p></body></html>"#;
+        let css = r#".off { display: none; } p { font-family: Visible; }"#;
+        let map = compute_font_map(xhtml, &[css]).expect("Stylo styles");
+
+        assert!(map.is_suppressed(4), "hidden nav");
+        assert!(map.is_suppressed(5), "h1 inside hidden nav");
+        assert!(map.is_suppressed(6), "display:none div");
+        assert!(map.is_suppressed(7), "p inside display:none div");
+        assert!(!map.is_suppressed(8), "visible paragraph");
+        assert_eq!(
+            map.get(8).expect("visible paragraph").families[0],
+            "Visible"
+        );
+    }
+
+    #[test]
+    fn computes_hidden_subtree_fonts_when_text_rewriting_includes_them() {
+        let xhtml = r#"<html><head><title>Title</title></head><body><nav hidden=""><h1>hidden</h1></nav><div class="off"><p>off</p></div><p>visible</p></body></html>"#;
+        let css = r#".off { display: none !important; } h1 { font-family: Hidden; } p { font-family: Visible; }"#;
+        let map = compute_font_map_with_hidden_content(xhtml, &[css], true).expect("Stylo styles");
+
+        assert!(!map.is_suppressed(4), "hidden nav");
+        assert!(!map.is_suppressed(5), "h1 inside hidden nav");
+        assert_eq!(map.get(5).expect("hidden heading").families[0], "Hidden");
+        assert_eq!(
+            map.get(7).expect("paragraph in display:none div").families[0],
+            "Visible"
+        );
+    }
+
+    #[test]
+    fn hidden_content_probe_styles_template_and_hidden_text() {
+        let xhtml = r#"<html><head></head><body><template><p>template</p></template><nav hidden=""><p>hidden</p></nav><p>visible</p></body></html>"#;
+        let map =
+            compute_font_map_with_hidden_content(xhtml, &["p { font-family: Visible; }"], true)
+                .expect("hidden content styles");
+        assert_eq!(
+            map.get(4).expect("template paragraph").families[0],
+            "Visible"
+        );
+        assert_eq!(
+            map.get(6).expect("hidden navigation paragraph").families[0],
+            "Visible"
+        );
     }
 
     #[test]

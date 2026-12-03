@@ -182,6 +182,11 @@ export interface UpdateCheckState {
   message: string;
 }
 
+export interface BatchExportReport {
+  exported: number;
+  failed: string[];
+}
+
 export interface TaskHistoryEntry {
   id: string;
   createdAt: string;
@@ -189,6 +194,7 @@ export interface TaskHistoryEntry {
   status: string;
   summary: TaskResult["summary"];
   firstOutput?: string | null;
+  outputs?: string[];
 }
 import type {
   EngineErrorJson,

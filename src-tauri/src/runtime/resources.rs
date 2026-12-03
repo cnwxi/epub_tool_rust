@@ -9,6 +9,7 @@ use super::paths::workspace_root;
 pub struct RuntimeResources {
     pub opencc_dir: Option<PathBuf>,
     pub ocr_model_dir: Option<PathBuf>,
+    pub temp_dir: Option<PathBuf>,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -16,6 +17,7 @@ pub fn prepare(app: &AppHandle) -> Result<RuntimeResources, String> {
     Ok(RuntimeResources {
         opencc_dir: resolve_opencc_dir(app),
         ocr_model_dir: resolve_ocr_model_dir(app),
+        temp_dir: None,
     })
 }
 
@@ -67,6 +69,10 @@ fn resolve_ocr_model_dir(app: &AppHandle) -> Option<PathBuf> {
 #[cfg(target_os = "android")]
 use std::fs;
 #[cfg(target_os = "android")]
+const OCR_MODEL_NAME: &str = "PP-OCRv6_small_rec_int8_onnx";
+#[cfg(target_os = "android")]
+const OCR_MODEL_FILES: [&str; 2] = ["inference.onnx", "inference.yml"];
+#[cfg(target_os = "android")]
 const OPENCC_FILES: [&str; 7] = [
     "NOTICE.txt",
     "STCharacters.txt",
@@ -87,6 +93,7 @@ pub fn prepare(app: &AppHandle) -> Result<RuntimeResources, String> {
         .map_err(|error| format!("无法定位 Android 应用数据目录: {error}"))?
         .join("runtime-resources");
     let opencc_dir = root.join("opencc");
+    let ocr_model_dir = root.join("ocr-models").join(OCR_MODEL_NAME);
     let version_path = root.join(".epub-tool-resource-version");
     fs::create_dir_all(&root)
         .map_err(|error| format!("创建 Android 资源目录失败 {}: {error}", root.display()))?;
@@ -96,7 +103,10 @@ pub fn prepare(app: &AppHandle) -> Result<RuntimeResources, String> {
         .unwrap_or(false)
         && OPENCC_FILES
             .iter()
-            .all(|name| opencc_dir.join(name).is_file());
+            .all(|name| opencc_dir.join(name).is_file())
+        && OCR_MODEL_FILES
+            .iter()
+            .all(|name| ocr_model_dir.join(name).is_file());
 
     if !resources_are_current {
         for name in OPENCC_FILES {
@@ -104,6 +114,14 @@ pub fn prepare(app: &AppHandle) -> Result<RuntimeResources, String> {
                 app,
                 &format!("opencc/{name}"),
                 &opencc_dir.join(name),
+                BaseDirectory::Resource,
+            )?;
+        }
+        for name in OCR_MODEL_FILES {
+            copy_resource(
+                app,
+                &format!("ocr-models/{OCR_MODEL_NAME}/{name}"),
+                &ocr_model_dir.join(name),
                 BaseDirectory::Resource,
             )?;
         }
@@ -115,9 +133,15 @@ pub fn prepare(app: &AppHandle) -> Result<RuntimeResources, String> {
         })?;
     }
 
+    let temp_dir = app
+        .path()
+        .app_cache_dir()
+        .map(|directory| directory.join("workspace-temp"))
+        .unwrap_or_else(|_| root.join("workspace-temp"));
     Ok(RuntimeResources {
         opencc_dir: Some(opencc_dir),
-        ocr_model_dir: None,
+        ocr_model_dir: Some(ocr_model_dir),
+        temp_dir: Some(temp_dir),
     })
 }
 

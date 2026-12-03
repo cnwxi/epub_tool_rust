@@ -32,7 +32,7 @@ impl PlatformCapabilities {
             supports_open_path: desktop,
             requires_output_export: platform == "android",
             supports_file_associations: desktop,
-            supports_font_ocr: desktop,
+            supports_font_ocr: desktop || platform == "android",
         }
     }
 }
@@ -42,7 +42,7 @@ mod tests {
     use super::PlatformCapabilities;
 
     #[test]
-    fn android_capabilities_require_export_without_font_or_desktop_paths() {
+    fn android_capabilities_require_export_and_support_font_ocr_without_desktop_paths() {
         let capabilities = PlatformCapabilities::for_platform("android");
         assert_eq!(capabilities.platform, "android");
         assert_eq!(capabilities.runtime, "inProcess");
@@ -50,7 +50,7 @@ mod tests {
         assert!(!capabilities.supports_directory_picker);
         assert!(!capabilities.supports_directory_scan);
         assert!(!capabilities.supports_open_path);
-        assert!(!capabilities.supports_font_ocr);
+        assert!(capabilities.supports_font_ocr);
     }
 
     #[test]
@@ -75,6 +75,7 @@ mod tests {
             assert_eq!(capabilities.platform, "android");
             assert!(capabilities.requires_output_export);
             assert!(!capabilities.supports_open_path);
+            assert!(capabilities.supports_font_ocr);
         } else {
             assert_eq!(capabilities.platform, std::env::consts::OS);
             assert!(!capabilities.requires_output_export);

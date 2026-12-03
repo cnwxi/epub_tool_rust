@@ -6,10 +6,12 @@ import type { FileIssue, TaskResult } from "../types";
 const props = defineProps<{
   result: TaskResult | null;
   isMobile: boolean;
+  exporting?: boolean;
 }>();
 
 const emit = defineEmits<{
   (event: "open-output", path: string): void;
+  (event: "export-all"): void;
 }>();
 
 const summary = computed(() => props.result?.summary ?? { total: 0, success: 0, failed: 0, skipped: 0 });
@@ -40,6 +42,10 @@ const detailGroups = computed<DetailGroup[]>(() => {
       <div>
         <h2>最近一次执行摘要</h2>
       </div>
+      <button v-if="isMobile && outputs.length > 0" class="ghost-btn" type="button"
+        :disabled="exporting" @click="emit('export-all')">
+        {{ exporting ? "导出中…" : "全部导出" }}
+      </button>
     </div>
 
     <div v-if="!result" class="result-empty">还没有可展示的执行结果。</div>
@@ -62,6 +68,10 @@ const detailGroups = computed<DetailGroup[]>(() => {
           <span>跳过</span>
         </div>
       </div>
+
+      <p v-if="isMobile && outputs.length > 0" class="muted">
+        结果仅暂存，请及时导出；超出历史保留条数的缓存结果会自动清理。
+      </p>
 
       <div v-if="outputs.length > 0" class="result-detail-block">
         <div class="result-detail-head">

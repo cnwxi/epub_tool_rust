@@ -15,11 +15,27 @@
 
 <table>
   <tr>
-    <td align="center" valign="middle" width="76%">
-      <img src="./assets/img/desktop.png" alt="Epub Tool 桌面端界面预览" width="100%">
+    <th align="center" width="76%">桌面端</th>
+    <th align="center" width="24%">Android</th>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <strong>浅色模式</strong><br>
+      <img src="./assets/img/desktop.png" alt="Epub Tool 桌面端浅色模式" width="100%">
     </td>
-    <td align="center" valign="middle" width="24%">
-      <img src="./assets/img/mobile.png" alt="Epub Tool 安卓端界面预览" width="100%">
+    <td align="center" valign="top">
+      <strong>浅色模式</strong><br>
+      <img src="./assets/img/mobile.png" alt="Epub Tool Android 浅色模式" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <strong>深色模式</strong><br>
+      <img src="./assets/img/desktop-dark.png" alt="Epub Tool 桌面端深色模式" width="100%">
+    </td>
+    <td align="center" valign="top">
+      <strong>深色模式</strong><br>
+      <img src="./assets/img/mobile-dark.png" alt="Epub Tool Android 深色模式" width="100%">
     </td>
   </tr>
 </table>
@@ -41,7 +57,7 @@
 
 桌面与 Android 复用统一任务协议、进程内运行时和 Rust 业务核心。平台差异只集中在权限与文件适配层，桌面端直接负责目录扫描、路径打开和输出文件访问。
 
-字体扫描、加密和解密共用 `EPUB/XHTML/CSS → Stylo computed style → FontRequest → FontFaceResolver → 字符级字体分配` 流水线。Stylo 是唯一生产 CSS 选择器、级联与计算样式路径；字体容器支持 TTF、OTF、WOFF、WOFF2。桌面端携带 ONNX OCR 模型并启用字体解密，低置信度结果会保留 Top-K 候选、置信度和字形图片供复核，不会猜测替换。
+字体扫描、加密和解密共用 `EPUB/XHTML/CSS → Stylo computed style → FontRequest → FontFaceResolver → 字符级字体分配` 流水线。Stylo 是唯一生产 CSS 选择器、级联与计算样式路径；字体容器支持 TTF、OTF、WOFF、WOFF2。桌面携带 float ONNX 模型，Android 携带 int8 ONNX 模型并优先使用 NNAPI/XNNPACK、失败时回退 CPU；低置信度结果会保留 Top-K 候选、置信度和字形图片供复核，不会猜测替换。
 
 平台覆盖：
 
@@ -80,7 +96,7 @@ brew upgrade --cask epub-tool-newui
 4. 根据任务配置专属参数：字体任务需选择每本书的目标字体 family；图片任务可调整质量；`replace_cover` 需为每本书选择封面；`chinese_convert` 可选择转换方向。
 5. 点击“开始执行”，在结果区查看摘要、失败原因、跳过原因，并按需打开输出目录或日志文件。
 
-Android 使用系统文件选择器导入 EPUB，在结果区点击“导出”保存到用户选择的位置；不支持目录扫描、直接打开路径或字体任务。封面选择、图像转换、简繁转换与文件处理共用桌面任务管线。
+Android 使用系统文件选择器导入 EPUB，在结果区点击“导出”保存到用户选择的位置；不支持目录扫描和直接打开路径，但支持字体扫描、字体加密与 OCR 字体解密。封面选择、图像转换、简繁转换与文件处理共用桌面任务管线。
 
 ## 日志与输出
 

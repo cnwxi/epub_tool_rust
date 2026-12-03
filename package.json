@@ -7,6 +7,7 @@
     "protocol:generate": "npx --yes @bufbuild/buf@1.72.0 generate && node scripts/normalize_protocol_generated.mjs",
     "protocol:check": "npm run protocol:generate && git diff --exit-code -- frontend/src/generated",
     "build:verify-ocr-model": "cargo run --locked --manifest-path xtask/Cargo.toml -- verify-ocr-model",
+    "build:verify-ocr-model:int8": "cargo run --locked --manifest-path xtask/Cargo.toml -- verify-ocr-model PP-OCRv6_small_rec_int8",
     "dev:bundle-assets": "npm run build:verify-ocr-model",
     "dev:frontend": "npm --prefix frontend run dev -- --host",
     "dev:desktop": "npm run dev:bundle-assets && npm run dev:frontend",

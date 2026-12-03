@@ -4,8 +4,8 @@ use super::{
     font_cmap::{rewrite_unicode_cmap, unicode_cmap},
     font_obfuscation::{build_obfuscation_mapping, html_entity_mapping, split_obfuscation_text},
     font_style::{
-        compute_epub_font_document, normalize_font_family, ComputedFontMap, FontFace,
-        FontFaceResolver, FontRequest,
+        compute_epub_font_document_with_provider, normalize_font_family, ComputedFontMap,
+        EpubStylesheetProvider, FontFace, FontFaceResolver, FontRequest,
     },
 };
 use crate::backend::{epub::EpubWorkspace, EpubTask, TaskOutcome, TaskUpdate};
@@ -16,7 +16,7 @@ use regex::Regex;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    sync::LazyLock,
+    sync::{Arc, LazyLock},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub struct EncryptFontTask;
 pub(crate) struct FontEncryptionPlan {
     available_font_paths: BTreeSet<String>,
     target_fonts: BTreeSet<String>,
-    target_families: BTreeSet<String>,
+    font_families: BTreeMap<String, BTreeSet<String>>,
     xhtml_members: Vec<String>,
     computed_fonts: BTreeMap<String, ComputedFontMap>,
     font_resolvers: BTreeMap<String, FontFaceResolver>,
@@ -47,7 +47,7 @@ pub(crate) struct FontEncryptionPlan {
 #[derive(Debug, Clone)]
 struct ElementContext {
     name: String,
-    font_request: Option<FontRequest>,
+    font_request: Option<Arc<FontRequest>>,
     rewrites_text: bool,
 }
 
@@ -74,11 +74,9 @@ impl EpubTask for EncryptFontTask {
         let mut replacements = BTreeMap::<String, BTreeMap<char, char>>::new();
         let mut rng = rand::thread_rng();
         for font_path in plan.target_fonts() {
-            let Some(font_data) = workspace.members.get(font_path) else {
-                return Err(format!("EPUB 缺少目标字体: {font_path}"));
-            };
+            let font_data = workspace.read_member(font_path)?;
             let text = text_by_font.get(font_path).map_or("", String::as_str);
-            let obfuscated = obfuscate_font_data(font_data, text, &mut rng)?;
+            let obfuscated = obfuscate_font_data(&font_data, text, &mut rng)?;
             if obfuscated.html_replacements.is_empty() {
                 continue;
             }
@@ -87,17 +85,17 @@ impl EpubTask for EncryptFontTask {
                 .into_iter()
                 .map(|(source, entity)| Ok((source, entity_target_char(&entity)?)))
                 .collect::<Result<BTreeMap<_, _>, String>>()?;
-            workspace.members.insert(font_path.clone(), obfuscated.data);
+            workspace.insert_member(font_path.clone(), obfuscated.data)?;
             replacements.insert(font_path.clone(), mapping);
         }
 
         for member in plan.xhtml_members() {
             let source = text_member(workspace, member, "XHTML")?;
             let rewritten = plan.rewrite_xhtml(member, &source, &replacements)?;
-            workspace.members.insert(
+            workspace.insert_member(
                 member.clone(),
                 encode_epub_text(&rewritten, text_kind_for_path(member)),
-            );
+            )?;
         }
         update(TaskUpdate::message(format!(
             "Rust 字体加密完成：处理 {} 个字体、{} 个 XHTML 文件。",
@@ -109,24 +107,43 @@ impl EpubTask for EncryptFontTask {
 }
 
 impl FontEncryptionPlan {
+    /// Encryption keeps skipping `display: none` subtrees so hidden navigation
+    /// stays plaintext for readers that build the table of contents from it.
     pub(crate) fn build(
         workspace: &EpubWorkspace,
         input: &Path,
         options: &TaskOptions,
     ) -> Result<Self, String> {
-        Self::build_for_font_formats(workspace, selected_families(input, options)?, false, false)
+        Self::build_for_font_formats(
+            workspace,
+            selected_families(input, options)?,
+            false,
+            false,
+            false,
+        )
     }
 
+    /// Decryption must rewrite hidden text as well. If only visible body text
+    /// were OCR'd, the processed font would be removed while hidden navigation
+    /// kept its ciphertext, corrupting the table of contents.
     pub(crate) fn build_for_decryption(
         workspace: &EpubWorkspace,
         input: &Path,
         options: &TaskOptions,
     ) -> Result<Self, String> {
-        Self::build_for_font_formats(workspace, selected_families(input, options)?, true, false)
+        Self::build_for_font_formats(
+            workspace,
+            selected_families(input, options)?,
+            true,
+            false,
+            true,
+        )
     }
 
+    /// The font picker only advertises families used by rendered content, so
+    /// this scan keeps skipping `display: none` subtrees.
     pub(crate) fn build_for_target_scan(workspace: &EpubWorkspace) -> Result<Self, String> {
-        Self::build_for_font_formats(workspace, None, true, true)
+        Self::build_for_font_formats(workspace, None, true, true, false)
     }
 
     fn build_for_font_formats(
@@ -134,21 +151,22 @@ impl FontEncryptionPlan {
         requested_families: Option<BTreeSet<String>>,
         tolerate_missing_fonts: bool,
         allow_empty_xhtml: bool,
+        include_hidden_content: bool,
     ) -> Result<Self, String> {
-        for (member, data) in &workspace.members {
+        for member in workspace.member_names() {
             if !member.to_ascii_lowercase().ends_with(".css") {
                 continue;
             }
-            decode_epub_text(data, TextKind::Css, member)?;
+            let data = workspace.read_member(&member)?;
+            decode_epub_text(&data, TextKind::Css, &member)?;
         }
         let xhtml_members: Vec<_> = workspace
-            .members
-            .keys()
+            .member_names()
+            .into_iter()
             .filter(|member| {
                 let lower = member.to_ascii_lowercase();
                 lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm")
             })
-            .cloned()
             .collect();
         if xhtml_members.is_empty() && !allow_empty_xhtml {
             return Err("EPUB 没有 XHTML 文件，当前 Rust 实现暂不支持".to_string());
@@ -156,21 +174,31 @@ impl FontEncryptionPlan {
         let mut computed_fonts = BTreeMap::new();
         let mut font_resolvers = BTreeMap::new();
         let mut active_faces = Vec::<FontFace>::new();
+        let stylesheet_provider = EpubStylesheetProvider::from_workspace(workspace)?;
         for member in &xhtml_members {
             let source = text_member(workspace, member, "XHTML")?;
-            let document = compute_epub_font_document(&source, member, &workspace.members)?;
-            active_faces.extend(document.faces.iter().cloned());
+            let document = compute_epub_font_document_with_provider(
+                &source,
+                member,
+                Arc::clone(&stylesheet_provider),
+                include_hidden_content,
+            )?;
+            for face in &document.faces {
+                if !active_faces.contains(face) {
+                    active_faces.push(face.clone());
+                }
+            }
             computed_fonts.insert(member.clone(), document.styles);
             font_resolvers.insert(member.clone(), FontFaceResolver::new(document.faces));
         }
         let available_font_paths = active_faces
             .iter()
             .flat_map(|face| face.sources.iter())
-            .filter(|source| workspace.members.contains_key(*source))
+            .filter(|source| workspace.contains_member(source))
             .cloned()
             .collect::<BTreeSet<_>>();
         let mut target_fonts = BTreeSet::new();
-        let mut target_families = BTreeSet::new();
+        let mut font_families = BTreeMap::<String, BTreeSet<String>>::new();
         for face in &active_faces {
             let family = normalize_font_family(&face.family);
             let is_requested = requested_families
@@ -196,12 +224,15 @@ impl FontEncryptionPlan {
                 return Err(format!("Rust 字体任务暂不支持该格式: {font_path}"));
             }
             target_fonts.insert(font_path.clone());
-            target_families.insert(family);
+            font_families
+                .entry(font_path.clone())
+                .or_default()
+                .insert(family);
         }
         Ok(Self {
             available_font_paths,
             target_fonts,
-            target_families,
+            font_families,
             xhtml_members,
             computed_fonts,
             font_resolvers,
@@ -230,7 +261,8 @@ impl FontEncryptionPlan {
                             .push_str(text);
                     }
                 },
-            )?;
+            )
+            .map_err(|error| format!("{member}: {error}"))?;
         }
         Ok(text_by_font)
     }
@@ -254,7 +286,8 @@ impl FontEncryptionPlan {
                         families.insert(family.to_string());
                     }
                 },
-            )?;
+            )
+            .map_err(|error| format!("{member}: {error}"))?;
         }
         Ok(families)
     }
@@ -263,8 +296,16 @@ impl FontEncryptionPlan {
         &self.target_fonts
     }
 
-    pub(crate) fn target_families(&self) -> &BTreeSet<String> {
-        &self.target_families
+    /// Families represented by the given font files. Used after OCR so
+    /// cleanup only removes CSS for fonts that were actually decrypted.
+    pub(crate) fn families_for_fonts(&self, fonts: &BTreeSet<String>) -> BTreeSet<String> {
+        let mut families = BTreeSet::new();
+        for font in fonts {
+            if let Some(mapped) = self.font_families.get(font) {
+                families.extend(mapped.iter().cloned());
+            }
+        }
+        families
     }
 
     pub(crate) fn xhtml_members(&self) -> &[String] {
@@ -286,6 +327,7 @@ impl FontEncryptionPlan {
             None,
             |_, _, _| {},
         )
+        .map_err(|error| format!("{member}: {error}"))
     }
 
     pub(crate) fn rewrite_xhtml_with_ocr_failures(
@@ -304,6 +346,7 @@ impl FontEncryptionPlan {
             Some(failure_markup),
             |_, _, _| {},
         )
+        .map_err(|error| format!("{member}: {error}"))
     }
 
     fn computed_font_map(&self, member: &str) -> Result<&ComputedFontMap, String> {
@@ -366,11 +409,12 @@ fn selected_families(
 }
 
 fn text_member(workspace: &EpubWorkspace, member: &str, label: &str) -> Result<String, String> {
-    let data = workspace
-        .members
-        .get(member)
-        .ok_or_else(|| format!("EPUB 缺少 {label} 文件: {member}"))?;
-    decode_epub_text(data, text_kind_for_path(member), member)
+    if !workspace.contains_member(member) {
+        return Err(format!("EPUB 缺少 {label} 文件: {member}"));
+    }
+    workspace.with_member_bytes(member, |data| {
+        decode_epub_text(data, text_kind_for_path(member), member)
+    })
 }
 
 fn entity_target_char(entity: &str) -> Result<char, String> {
@@ -406,7 +450,7 @@ fn transform_xhtml(
             if context.rewrites_text {
                 let request = context
                     .font_request
-                    .as_ref()
+                    .as_deref()
                     .ok_or_else(|| format!("Stylo 未返回 <{}> 的计算字体样式", context.name))?;
                 result.push_str(&rewrite_text_with_resolver(
                     text,
@@ -464,9 +508,10 @@ fn transform_xhtml(
         let current_marker = marker;
         marker += 1;
         if !empty {
-            let font_request = computed_fonts.get(current_marker).cloned();
+            let font_request = computed_fonts.get_shared(current_marker);
+            let suppressed = computed_fonts.is_suppressed(current_marker);
             stack.push(ElementContext {
-                rewrites_text: !is_non_rendered_text_element(&name),
+                rewrites_text: !suppressed && !is_non_rendered_text_element(&name),
                 name,
                 font_request,
             });
@@ -685,10 +730,110 @@ fn filter_text_in_cmap(text: &str, cmap: &BTreeMap<u32, u16>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{obfuscate_font_data, rewrite_cmap_for_obfuscation, transform_xhtml};
+    use super::{
+        obfuscate_font_data, rewrite_cmap_for_obfuscation, transform_xhtml, FontEncryptionPlan,
+    };
+    use crate::backend::epub::EpubWorkspace;
     use crate::backend::font::font_style::{compute_font_map, parse_font_faces, FontFaceResolver};
+    use crate::task::{FontTaskOptions, TaskOptions};
     use rand::{rngs::StdRng, SeedableRng};
     use std::collections::{BTreeMap, BTreeSet};
+    use std::path::Path;
+
+    #[test]
+    fn maps_processed_font_files_to_their_requested_families() {
+        let workspace = EpubWorkspace::from_members(
+            BTreeMap::from([
+                (
+                    "OPS/Text/chapter.xhtml".to_string(),
+                    br#"<html><head><link rel="stylesheet" href="../Styles/book.css"/></head><body><p class="first">one</p></body></html>"#.to_vec(),
+                ),
+                (
+                    "OPS/Styles/book.css".to_string(),
+                    br#"@font-face { font-family: First; src: url(../Fonts/first.ttf); } @font-face { font-family: Second; src: url(../Fonts/second.ttf); } .first { font-family: First; }"#.to_vec(),
+                ),
+                ("OPS/Fonts/first.ttf".to_string(), b"font".to_vec()),
+                ("OPS/Fonts/second.ttf".to_string(), b"font".to_vec()),
+            ]),
+            "OPS/package.opf".to_string(),
+        );
+        let options = TaskOptions::Font(FontTaskOptions {
+            target_font_families: vec!["First".to_string(), "Second".to_string()],
+            ..Default::default()
+        });
+        let plan = FontEncryptionPlan::build_for_decryption(
+            &workspace,
+            Path::new("/tmp/book.epub"),
+            &options,
+        )
+        .expect("decryption plan");
+
+        assert_eq!(
+            plan.families_for_fonts(&BTreeSet::from(["OPS/Fonts/first.ttf".to_string()])),
+            BTreeSet::from(["first".to_string()])
+        );
+    }
+
+    #[test]
+    fn decryption_rewrites_hidden_navigation_text_with_the_same_font_plan() {
+        let xhtml = r#"<html><head><link rel="stylesheet" href="../Styles/book.css"/></head><body><nav hidden=""><a href="ch1.xhtml">甲</a></nav><p>甲</p></body></html>"#;
+        let workspace = EpubWorkspace::from_members(
+            BTreeMap::from([
+                (
+                    "OPS/Text/chapter.xhtml".to_string(),
+                    xhtml.as_bytes().to_vec(),
+                ),
+                (
+                    "OPS/Styles/book.css".to_string(),
+                    br#"@font-face { font-family: Target; src: url(../Fonts/target.ttf); } nav a, p { font-family: Target; }"#.to_vec(),
+                ),
+                ("OPS/Fonts/target.ttf".to_string(), b"font".to_vec()),
+            ]),
+            "OPS/package.opf".to_string(),
+        );
+        let options = TaskOptions::Font(FontTaskOptions {
+            target_font_families: vec!["Target".to_string()],
+            ..Default::default()
+        });
+        let encryption_plan =
+            FontEncryptionPlan::build(&workspace, Path::new("/tmp/book.epub"), &options)
+                .expect("encryption plan");
+        assert_eq!(
+            encryption_plan
+                .collect_target_text(&workspace)
+                .expect("encryption target text")
+                .get("OPS/Fonts/target.ttf")
+                .map(String::as_str),
+            Some("甲"),
+            "encryption intentionally skips non-rendered navigation text"
+        );
+
+        let decryption_plan = FontEncryptionPlan::build_for_decryption(
+            &workspace,
+            Path::new("/tmp/book.epub"),
+            &options,
+        )
+        .expect("decryption plan");
+        assert_eq!(
+            decryption_plan
+                .collect_target_text(&workspace)
+                .expect("decryption target text")
+                .get("OPS/Fonts/target.ttf")
+                .map(String::as_str),
+            Some("甲甲"),
+            "OCR decryption must see hidden navigation text"
+        );
+
+        let replacements = BTreeMap::from([(
+            "OPS/Fonts/target.ttf".to_string(),
+            BTreeMap::from([('甲', '乙')]),
+        )]);
+        let rewritten = decryption_plan
+            .rewrite_xhtml("OPS/Text/chapter.xhtml", xhtml, &replacements)
+            .expect("rewritten XHTML");
+        assert_eq!(rewritten.matches('乙').count(), 2);
+        assert!(!rewritten.contains('甲'));
+    }
 
     #[test]
     fn rejects_non_font_input() {
@@ -762,6 +907,41 @@ mod tests {
         assert_eq!(
             rewritten,
             r#"<html><head><title>Title</title></head><body><p>乙</p></body></html>"#
+        );
+    }
+
+    #[test]
+    fn stylo_rewrite_skips_hidden_subtrees_without_failing() {
+        let xhtml =
+            r#"<html><head></head><body><nav hidden=""><h1>甲</h1></nav><p>甲</p></body></html>"#;
+        let css = r#"
+            @font-face { font-family: Target; src: url(../Fonts/target.ttf); }
+            h1, p { font-family: Target; }
+        "#;
+        let computed = compute_font_map(xhtml, &[css]).expect("Stylo styles");
+        assert!(computed.is_suppressed(3));
+        assert!(computed.is_suppressed(4));
+        let resolver = FontFaceResolver::new(
+            parse_font_faces(css, "OPS/Styles/style.css", 0).expect("font faces"),
+        );
+        let path = "OPS/Fonts/target.ttf".to_string();
+        let available = BTreeSet::from([path.clone()]);
+        let replacements = BTreeMap::from([(path, BTreeMap::from([('甲', '乙')]))]);
+
+        let rewritten = transform_xhtml(
+            xhtml,
+            &computed,
+            &resolver,
+            &available,
+            &replacements,
+            None,
+            |_, _, _| {},
+        )
+        .expect("display:none subtrees have no rendered text to rewrite");
+
+        assert_eq!(
+            rewritten,
+            r#"<html><head></head><body><nav hidden=""><h1>甲</h1></nav><p>乙</p></body></html>"#
         );
     }
 

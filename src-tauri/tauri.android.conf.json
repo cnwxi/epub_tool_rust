@@ -27,6 +27,9 @@
     },
     "icon": [
       "../assets/img/icon.png"
-    ]
+    ],
+    "resources": {
+      "bundle-resources/ocr-models/PP-OCRv6_small_rec_int8_onnx/*": "ocr-models/PP-OCRv6_small_rec_int8_onnx/"
+    }
   }
 }

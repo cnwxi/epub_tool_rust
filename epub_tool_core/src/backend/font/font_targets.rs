@@ -5,7 +5,7 @@ use std::path::Path;
 /// Lists packaged font families from the same document-scoped Stylo results
 /// used by font encryption and decryption.
 pub fn list_font_targets(input: &Path) -> Result<Vec<String>, String> {
-    let workspace = EpubWorkspace::load(input, |_| {})?;
+    let workspace = EpubWorkspace::load(input, None, |_| {})?;
     list_workspace_font_targets(&workspace)
 }
 
@@ -22,13 +22,13 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn workspace(members: impl IntoIterator<Item = (&'static str, &'static str)>) -> EpubWorkspace {
-        EpubWorkspace {
-            members: members
+        EpubWorkspace::from_members(
+            members
                 .into_iter()
                 .map(|(path, data)| (path.to_string(), data.as_bytes().to_vec()))
                 .collect::<BTreeMap<_, _>>(),
-            opf_path: "OPS/package.opf".to_string(),
-        }
+            "OPS/package.opf".to_string(),
+        )
     }
 
     #[test]
@@ -59,6 +59,23 @@ mod tests {
         assert_eq!(
             list_workspace_font_targets(&workspace).unwrap(),
             ["ActiveNested", "MissingFirst"]
+        );
+    }
+
+    #[test]
+    fn ignores_font_families_used_only_by_hidden_content() {
+        let workspace = workspace([
+            (
+                "OPS/chapter.xhtml",
+                r#"<html><head><style>@font-face { font-family: Hidden; src: url("Fonts/hidden.ttf"); } @font-face { font-family: Visible; src: url("Fonts/visible.ttf"); } nav[hidden] { font-family: Hidden; } p { font-family: Visible; }</style></head><body><nav hidden=""><h1>hidden</h1></nav><p>visible</p></body></html>"#,
+            ),
+            ("OPS/Fonts/hidden.ttf", "font"),
+            ("OPS/Fonts/visible.ttf", "font"),
+        ]);
+
+        assert_eq!(
+            list_workspace_font_targets(&workspace).unwrap(),
+            ["Visible"]
         );
     }
 

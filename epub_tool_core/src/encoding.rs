@@ -168,7 +168,7 @@ fn decode_utf16(
     if !data.len().is_multiple_of(2) {
         return Err(format!("{} 的 UTF-16 字节长度无效: {path}", kind.label()));
     }
-    let values = data.chunks_exact(2).map(|chunk| {
+    let values = data.as_chunks::<2>().0.iter().map(|chunk| {
         if little_endian {
             u16::from_le_bytes([chunk[0], chunk[1]])
         } else {
@@ -189,7 +189,9 @@ fn decode_utf32(
     if !data.len().is_multiple_of(4) {
         return Err(format!("{} 的 UTF-32 字节长度无效: {path}", kind.label()));
     }
-    data.chunks_exact(4)
+    data.as_chunks::<4>()
+        .0
+        .iter()
         .map(|chunk| {
             let value = if little_endian {
                 u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])

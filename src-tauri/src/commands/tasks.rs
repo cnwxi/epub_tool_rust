@@ -1,9 +1,6 @@
-#[cfg(not(target_os = "android"))]
 use crate::engine_protocol::v1::{engine_response, FontScanProgress, FontScanResult};
-use std::time::{Duration, Instant};
-
-#[cfg(not(target_os = "android"))]
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use tauri::{ipc::Channel, AppHandle, State};
 
@@ -92,7 +89,6 @@ fn truncate_task_log_message(message: &mut String) {
     message.push_str("…（日志过长，已截断）");
 }
 
-#[cfg(not(target_os = "android"))]
 #[tauri::command]
 pub async fn list_font_targets_batch(
     request: EngineRequest,
@@ -218,15 +214,4 @@ mod tests {
 
         assert_eq!(message.chars().count(), TASK_LOG_MESSAGE_LIMIT);
     }
-}
-
-#[cfg(target_os = "android")]
-#[tauri::command]
-pub async fn list_font_targets_batch(
-    request: EngineRequest,
-    on_event: Channel<EngineEvent>,
-) -> Result<EngineResponse, String> {
-    validate_engine_request(&request)?;
-    let _ = on_event;
-    Err("Android 不支持字体扫描或 OCR".into())
 }

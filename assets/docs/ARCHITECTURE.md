@@ -18,7 +18,7 @@ Vue / TypeScript
 
 ## 平台边界
 
-桌面与 Android 使用唯一 `frontend/src/App.vue` 入口、protobuf 协议、命令适配器和任务引擎。`runtime/files.rs` 定义 `PlatformFiles`，按目标系统编译 `desktop_files.rs` 或 `android_files.rs`。Android 先将系统 URI 暂存到独立的应用缓存目录，保留文件名与任务后缀，读取失败时清理本次半成品，再把普通文件路径传入核心；结果通过系统保存对话框导出。外部打开事件排队后由前端读取。
+桌面与 Android 使用唯一 `frontend/src/App.vue` 入口、protobuf 协议、命令适配器和任务引擎。`runtime/files.rs` 定义 `PlatformFiles`，按目标系统编译 `desktop_files.rs` 或 `android_files.rs`。Android 先将系统 URI 暂存到独立的应用缓存目录，保留文件名与任务后缀，读取失败时清理本次半成品，再把普通文件路径传入核心；结果可逐个通过系统保存对话框导出，也可通过 SAF 目录选择器一次导出全部结果。外部打开事件排队后由前端读取。
 
 能力查询控制目录选择、扫描、路径打开和字体入口。桌面启用 core 的 `font` feature；Android 不链接字体/OCR，OpenCC 从 APK 资源提取至应用数据目录。设置和历史使用同一持久化服务，Android 文件位于应用沙箱。核心保留独立的 crate 和类型化接口，应用通过 Cargo `path` 使用同仓库的 `epub_tool_core/` 源码，不需要单独检出或发布核心。
 
@@ -82,13 +82,56 @@ Stylo 负责选择器、级联和计算样式。外链 CSS、递归 `@import`、
 
 复核标记包含原 codepoint、状态码、字体路径、置信度、Top-K JSON、原因和字形 PNG。低置信度、空结果、多字符结果或异常不会被猜测为某个字符。
 
+## 字体 OCR 性能与内存
+
+字体解密是全流程中内存压力最大的任务，处理方式针对移动设备做了约束：
+
+- 字形由 `ab_glyph` 按需解析轮廓，不再在加载字体时展开全部字形轮廓。此前每次 OCR 会为覆盖率完整的中文字体一次性建立数十万字形轮廓结构，单个字体即可占用数百 MB 常驻内存。
+- OCR 输入按字形自身宽高比缩放，画布宽度至少为模型配置文本行宽度的一半，不再把每个字形补齐到完整的 320 像素训练宽度。该下限保留了窄字形的右侧零值上下文，识别质量与全宽基线一致，同时把单字形推理时间和激活内存降低约一半。
+- 加密字体在 OCR 期间从 `EpubWorkspace` 中移出并由渲染器持有，不再复制字体字节；CSS 清理不再克隆整个成员表。
+- 每个任务只解码一次 CSS，并在所有 XHTML 的 Stylo 计算中复用；相同的计算字体请求按样式驻留为共享引用。
+- OCR 失败标记按目录缓存，避免按“章节 × 失败字符”重复生成标记字符串。
+- ONNX Runtime 的 intra-op 线程上限为 4，单字形推理避免过度并行造成的同步与 arena 开销。
+- Android 使用 int8 QDQ 模型（仅量化 Conv/MatMul），桌面继续使用 float 模型。int8 模型由 21 MB 降至约 5.5 MB，同一压力样本峰值 RSS 由 202 MB 降至 171 MB；桌面 CPU 速度与 float 基本持平，识别结果更保守（错误更少、低置信度复核更多）。Android 会话依次尝试 NNAPI、XNNPACK，任一不可用时回退 CPU。
+- int8 模型固化参数：ONNX opset 13、QDQ、per-channel、权重 QInt8、激活 QUInt8、Percentile 99.999、只量化 `Conv`/`MatMul`。量化前先把 Constant 权重折叠为 initializer；仅量化 Softmax 以外的算子可避免 QDQ 在 CPU 上反而变慢。校准集为约 900 个常用/生僻 CJK 与 ASCII 字母数字字形，按生产预处理（48 高、最小 160 宽、BGR、`pixel/127.5-1`）生成。模型文件为 `PP-OCRv6_small_rec_int8_onnx/`，用 `npm run build:verify-ocr-model:int8` 校验。
+
+`epub_tool_core/tests/ocr_pipeline_benchmark.rs` 是可选的手工基准，使用真实模型和宿主字体构造加密 EPUB，逐字符对比原始文本并输出耗时、失败数和峰值内存。它默认被忽略，只在需要重新评估模型宽度或性能时运行；同一文件还提供真实 EPUB 的字体加密/解密验证。
+
+参考基准（macOS arm64、PP-OCRv6 small、Arial Unicode，2000 个生僻 CJK 字形）：
+
+| 指标 | 优化前 | 优化后 |
+| --- | ---: | ---: |
+| 字体解密耗时 | 13.6 s | 5.5 s |
+| 进程峰值 RSS | 579 MB | 202 MB |
+| 正确 / 错误 / 失败字符 | 1013 / 317 / 670 | 1009 / 318 / 673 |
+| 单字体加载阶段峰值 RSS | 437 MB | 57 MB |
+
+常用字样本（250 字）耗时由 1.92 s 降至 0.80 s，正确字符 247→248。识别规则、置信度阈值和失败复核语义未改变；宽度调整只影响模型输入的零值上下文，不引入猜测替换。
+
+### 工作区流式存储
+
+`EpubWorkspace` 不再把 EPUB 解压后的所有成员保存在内存中：
+
+- **CSS、XHTML/HTML 与不超过 2 MiB 的小型结构化 XML 默认进内存**，包括 OPF、NCX、`META-INF/container.xml`、`META-INF/encryption.xml` 和 SVG。字体样式计算、文本重写、清单解析和简繁转换都会反复读取这些文件，常驻可避免每次 `by_index` + inflate 和改写后的 spool 往返。
+- 图片、字体、音视频、其他二进制以及超过 2 MiB 的文本在加载时只记录输入 ZIP 的成员索引，**不解压、不进内存**；任务读取时才按成员解压。
+- 任务产生的新资源（例如压缩后的图片、重构后的字体、OCR 失败字形 PNG）统一追加到工作区的单个临时 spool 文件，`MemberStorage` 只保存偏移和长度，避免为每张图片保留 `Vec<u8>`。
+- 输出时按成员流式复制：内存成员直接写入，ZIP 成员从输入包按索引读取并复制，spool 成员按偏移读取；单成员使用 64 KiB 缓冲，不构造完整输出映射。
+- 工作区临时目录由 `EngineConfig::temp_dir` 指定；Android 使用应用缓存目录，桌面回退到系统临时目录。工作区 `Drop` 时清理整个临时目录，成功、失败和跳过路径都不会遗留文件。
+- Android 导入暂存与结果缓存按“历史记录条数”保留：任务完成、清空历史、调整保留条数及启动恢复后，未被历史、当前结果或队列引用的缓存文件会被删除；已导出到系统存储的文件不在清理范围内。
+- `members_size()` 仅用于测试；生产代码通过 `member_names`、`read_member`、`with_member_bytes`、`insert_member`、`take_member_storage` 和 `replace_members` 访问成员。
+
+实测：64 MB 单图片 EPUB 执行 `reformat_epub`，峰值 RSS 由约 147 MB 降至约 13 MB，耗时基本不变（约 0.9 s）。基准入口为 `epub_tool_core/tests/workspace_streaming_benchmark.rs`，默认忽略，通过 `EPUB_TOOL_BENCH_EPUB` 指定输入。图片压缩、封面替换和字体任务均按单资源处理，不再把全部图片或字体同时读入内存。
+
+仍旧保留单成员 128 MB、总解压 768 MB 的安全上限；超过上限时返回明确错误，而不是让进程被系统杀死。
+
 ## 运行资源
 
-- OCR：`bundle-resources/ocr-models/PP-OCRv6_small_rec_onnx/`
+- OCR（桌面）：`bundle-resources/ocr-models/PP-OCRv6_small_rec_onnx/`
+- OCR（Android）：`bundle-resources/ocr-models/PP-OCRv6_small_rec_int8_onnx/`
 - OpenCC：`bundle-resources/opencc/`
 - macOS ONNX Runtime：由 `xtask` 下载、校验并解压到 `.desktop-runtime/`
 
-桌面运行时从开发目录或 Tauri resource dir 定位资源，并通过 `EngineConfig` 显式传入共享核心。共享核心不推断平台路径；移动端首次运行将已打包文件复制到应用数据目录后以同样方式传入。
+桌面运行时从开发目录或 Tauri resource dir 定位资源，并通过 `EngineConfig` 显式传入共享核心。共享核心不推断平台路径；Android 首次运行将 int8 模型和 OpenCC 词典复制到应用数据目录后以同样方式传入。
 
 ## 平台矩阵
 
@@ -97,8 +140,9 @@ Stylo 负责选择器、级联和计算样式。外链 CSS、递归 `@import`、
 | Windows | x64、arm64 | in-process | ONNX Runtime | NSIS |
 | macOS | x64、arm64 | in-process | ONNX Runtime | app、DMG |
 | Linux | x64、arm64 | in-process | ONNX Runtime | deb、rpm |
+| Android | arm64-v8a、armeabi-v7a、x86_64、x86 | in-process | int8 ONNX Runtime（NNAPI/XNNPACK，CPU 回退） | APK |
 
-目录选择、目录扫描、打开路径和输出文件访问均由桌面运行时直接处理。任务类型、运行时与字体 OCR 不因桌面平台而分叉。
+目录选择、目录扫描、打开路径和输出文件访问均由桌面运行时直接处理；Android 使用系统文件选择器、应用内暂存和结果导出。任务类型、运行时与字体 OCR 在桌面和 Android 上共用同一核心，但移动端使用 int8 模型并依赖执行提供程序加速。
 
 ## 验证边界
 

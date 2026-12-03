@@ -20,7 +20,7 @@ impl EpubTask for ReformatEpubTask {
     }
 
     fn supports_input(&self, input: &Path, _options: &TaskOptions) -> bool {
-        EpubWorkspace::load(input, |_| {})
+        EpubWorkspace::load(input, None, |_| {})
             .and_then(|workspace| supports_rewrite(&workspace, RewriteMode::Reformat))
             .is_ok()
     }

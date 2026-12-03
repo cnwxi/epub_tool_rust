@@ -3,6 +3,7 @@ import { shallowRef } from "vue";
 
 import { normalizeTaskResult } from "../types";
 import type {
+  BatchExportReport,
   EngineEvent,
   EngineResponse,
   ImagePreviewResponse,
@@ -182,6 +183,24 @@ export function useTaskBridge() {
     if (!isTauriRuntime()) return;
     await invoke("export_output", { sourcePath, destinationPath });
   };
+  const pruneCache = async (retainedPaths: string[]): Promise<void> => {
+    if (!isTauriRuntime()) return;
+    await invoke("prune_cache", { retainedPaths });
+  };
+  const pickExportDirectory = async (): Promise<string | null> => {
+    if (!isTauriRuntime()) return null;
+    return invoke<string | null>("pick_export_directory");
+  };
+  const exportResultsToDirectory = async (
+    directory: string,
+    sourcePaths: string[],
+  ): Promise<BatchExportReport> => {
+    if (!isTauriRuntime()) return { exported: 0, failed: [] };
+    return invoke<BatchExportReport>("export_results_to_directory", {
+      directory,
+      sourcePaths,
+    });
+  };
   const exportLog = async (destinationPath: string): Promise<void> => {
     if (!isTauriRuntime()) return;
     await invoke("export_log", { destinationPath });
@@ -195,6 +214,7 @@ export function useTaskBridge() {
     collectEpubFiles,
     exportLog,
     exportOutput,
+    exportResultsToDirectory,
     getLogPath,
     getPersistedStorePath,
     getEngineStatus,
@@ -202,6 +222,8 @@ export function useTaskBridge() {
     listFontTargetsBatch,
     loadPersistedState,
     openPath,
+    pickExportDirectory,
+    pruneCache,
     readImagePreview,
     refreshPlatformCapabilities,
     resolveInputSources,
