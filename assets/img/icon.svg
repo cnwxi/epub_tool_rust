@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title" shape-rendering="geometricPrecision">
   <title id="title">Open book</title>
-  <desc>四片展开的书页组成的纯色图标，使用应用强调色。</desc>
+  <desc>浅色主题底色圆角方形上的四片展开书页图标。</desc>
+  <rect width="1024" height="1024" rx="210" fill="#EFF3F4"/>
   <g>
     <path d="M461 785
              C350 699 264 678 134 701
