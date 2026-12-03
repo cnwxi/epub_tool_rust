@@ -158,7 +158,9 @@ mod tests {
             .filter(|byte| !byte.is_ascii_whitespace())
             .collect::<Vec<_>>();
         assert_eq!(hex.len() % 2, 0, "TrueType fixture hex must be even");
-        hex.chunks_exact(2)
+        hex.as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| {
                 let pair = std::str::from_utf8(pair).expect("ASCII hex fixture");
                 u8::from_str_radix(pair, 16).expect("valid TrueType fixture hex")

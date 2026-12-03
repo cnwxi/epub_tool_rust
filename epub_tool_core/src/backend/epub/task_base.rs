@@ -53,8 +53,10 @@ pub struct ParsedBook {
 
 impl ParsedBook {
     pub fn parse(workspace: &EpubWorkspace) -> Result<Self, String> {
-        let opf = workspace.read_member(&workspace.opf_path)?;
-        let opf = decode_epub_text(&opf, TextKind::Xml, &workspace.opf_path)?;
+        let opf_path = &workspace.opf_path;
+        let opf = workspace.with_member_bytes(opf_path, |data| {
+            decode_epub_text(data, TextKind::Xml, opf_path)
+        })?;
         let container = workspace.read_member("META-INF/container.xml")?;
         let manifest = extract_tag_block(&opf, "manifest")
             .ok_or_else(|| "OPF 缺少 manifest，当前 Rust 实现暂不支持".to_string())?;
@@ -135,7 +137,7 @@ pub fn resource_type(href: &str, media_type: Option<&String>) -> ResourceType {
 }
 
 pub fn split_slim_href(href: &str) -> (String, String, bool) {
-    let (directory, basename) = href.rsplit_once('/').map_or(("", href), |parts| parts);
+    let (directory, basename) = href.rsplit_once('/').unwrap_or(("", href));
     let (stem, extension) = split_extension(basename);
     let lower = stem.to_ascii_lowercase();
     if !lower.ends_with("slim") {
@@ -336,7 +338,7 @@ pub fn md5(input: &[u8]) -> [u8; 16] {
         0x98ba_dcfe_u32,
         0x1032_5476_u32,
     );
-    for chunk in padded.chunks_exact(64) {
+    for chunk in padded.as_chunks::<64>().0 {
         let mut words = [0_u32; 16];
         for (index, word) in words.iter_mut().enumerate() {
             *word = u32::from_le_bytes(chunk[index * 4..index * 4 + 4].try_into().expect("word"));

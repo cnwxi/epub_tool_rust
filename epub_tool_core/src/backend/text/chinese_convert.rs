@@ -222,9 +222,12 @@ impl EpubTask for ChineseConvertTask {
             ) {
                 continue;
             }
-            let data = workspace.read_member(&name)?;
-            let converted = convert_xml(&data, &name, &converter)?;
-            if converted != data {
+            let (converted, changed) = workspace.with_member_bytes(&name, |data| {
+                let converted = convert_xml(data, &name, &converter)?;
+                let changed = converted != data;
+                Ok::<_, String>((converted, changed))
+            })?;
+            if changed {
                 workspace.insert_member(name, converted)?;
                 changed_files += 1;
             }

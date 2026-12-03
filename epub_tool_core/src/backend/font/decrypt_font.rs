@@ -205,9 +205,8 @@ impl EpubTask for DecryptFontTask {
             opf_path.clone(),
             encode_epub_text(&updated_opf, TextKind::Xml),
         )?;
-        for font_path in &processed_fonts {
-            let _ = workspace.remove_member(font_path)?;
-        }
+        // `take_fonts_for_ocr` already moved every processed font out of the
+        // workspace, so only the OCR failure images need to be added back.
         for (path, data) in ocr_plan.failure_images {
             workspace.insert_member(path, data)?;
         }
@@ -1577,7 +1576,9 @@ mod tests {
             .filter(|byte| !byte.is_ascii_whitespace())
             .collect::<Vec<_>>();
         assert_eq!(hex.len() % 2, 0, "TrueType fixture hex must be even");
-        hex.chunks_exact(2)
+        hex.as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| {
                 let pair = std::str::from_utf8(pair).expect("ASCII hex fixture");
                 u8::from_str_radix(pair, 16).expect("valid TrueType fixture hex")

@@ -223,13 +223,6 @@ impl EpubWorkspace {
         Ok(())
     }
 
-    pub fn remove_member(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
-        let Some(storage) = self.members.remove(name) else {
-            return Ok(None);
-        };
-        self.read_storage(name, &storage).map(Some)
-    }
-
     pub(crate) fn take_member_storage(&mut self, name: &str) -> Option<MemberStorage> {
         self.members.remove(name)
     }
