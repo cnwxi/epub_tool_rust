@@ -1,15 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import brandEasterIconUrl from "../../../assets/img/icon.png";
 
 import type { EngineStatus, SectionKey } from "../types";
 
 const props = defineProps<{
   active: SectionKey;
   items: Array<{ key: SectionKey; label: string; description: string }>;
-  brandEasterActive: boolean;
-  handleBrandEasterClick: () => void;
-  triggerBrandEasterAnimation: () => void;
   engineStatus: EngineStatus;
   engineStatusLabel: string;
 }>();
@@ -48,6 +44,7 @@ const executionOpen = ref(true);
 const overviewOpen = ref(true);
 const utilityOpen = ref(true);
 const compactMenuOpen = ref(false);
+const compactMenuToggle = ref<HTMLButtonElement | null>(null);
 const isCompactNavigation = ref(false);
 let compactNavigationMediaQuery: MediaQueryList | null = null;
 const engineStateLabel = computed(() =>
@@ -68,8 +65,17 @@ const syncCompactNavigation = () => {
   }
 };
 
-const selectSection = (section: SectionKey) => {
+const closeCompactMenuOnEscape = () => {
+  if (!compactMenuOpen.value) return;
   compactMenuOpen.value = false;
+  compactMenuToggle.value?.focus();
+};
+
+const selectSection = (section: SectionKey) => {
+  if (compactMenuOpen.value) {
+    compactMenuOpen.value = false;
+    compactMenuToggle.value?.focus();
+  }
   emit("select", section);
 };
 
@@ -105,13 +111,15 @@ watch(
 </script>
 
 <template>
-  <aside class="side-nav nav-animated-panel" :class="{ 'compact-menu-open': compactMenuOpen }">
+  <aside class="side-nav nav-animated-panel" :class="{ 'compact-menu-open': compactMenuOpen }"
+    @keydown.esc="closeCompactMenuOnEscape">
     <div class="compact-nav-bar">
       <button class="compact-brand-button" type="button" @click="selectSection('overview')">
         <span class="compact-brand-name">Epub Tool</span>
-        <span class="compact-brand-caption">RUST</span>
+        <span class="brand-author">BY CNWXI</span>
       </button>
-      <button class="compact-nav-menu-toggle" type="button" aria-label="切换导航菜单" aria-controls="compact-navigation"
+      <button ref="compactMenuToggle" class="compact-nav-menu-toggle" type="button"
+        :aria-label="compactMenuOpen ? '关闭导航菜单' : '打开导航菜单'" aria-controls="compact-navigation"
         :aria-expanded="compactMenuOpen" @click="compactMenuOpen = !compactMenuOpen">
         <span aria-hidden="true"></span>
         <span aria-hidden="true"></span>
@@ -120,44 +128,29 @@ watch(
     </div>
 
     <section class="nav-group nav-group-brand nav-animated-block">
-      <div class="brand-block" :class="{ 'brand-block-easter-active': props.brandEasterActive }" role="button"
-        tabindex="0" title="7连击召唤Thor" @click="props.handleBrandEasterClick"
-        @keydown.enter.prevent="props.triggerBrandEasterAnimation"
-        @keydown.space.prevent="props.triggerBrandEasterAnimation">
-        <div class="brand-content">
-          <h1 class="brand-title" aria-label="Epub Tool, E-Book Thor">
-            <span class="brand-title-main">Epub Tool</span>
-            <span class="brand-title-alias">E-Book Thor</span>
-          </h1>
-        </div>
-        <div class="brand-easter-stage" aria-hidden="true">
-          <div class="brand-easter-emblem">
-            <span class="brand-easter-glow"></span>
-            <img class="brand-easter-icon" :src="brandEasterIconUrl" alt="" />
-          </div>
-          <span class="brand-easter-caption">E-BOOK THOR</span>
-          <span class="brand-easter-author">BY CNWXI</span>
-        </div>
+      <div class="brand-block">
+        <span class="brand-title-main">Epub Tool</span>
+        <span class="brand-author">BY CNWXI</span>
       </div>
     </section>
 
     <div id="compact-navigation" class="nav-groups" :aria-hidden="isCompactNavigation && !compactMenuOpen">
       <section class="nav-group nav-group-collapsible nav-group-overview nav-animated-block"
         :class="{ open: overviewOpen }">
-        <button class="nav-group-toggle" type="button" @click="overviewOpen = !overviewOpen">
+        <button class="nav-group-toggle" type="button" :aria-expanded="overviewOpen" @click="overviewOpen = !overviewOpen">
           <span class="nav-group-title">概览</span>
           <span class="nav-group-chevron" :class="{ open: overviewOpen }" aria-hidden="true">
             ▾
           </span>
         </button>
-        <nav v-show="overviewOpen" class="nav-list">
+        <nav v-show="overviewOpen" class="nav-list" aria-label="概览">
           <button v-if="overviewItem" class="nav-item" :class="{ active: overviewItem.key === active }" type="button"
-            @click="selectSection(overviewItem.key)">
+            :aria-current="overviewItem.key === active ? 'page' : undefined" @click="selectSection(overviewItem.key)">
             <span>{{ overviewItem.label }}</span>
           </button>
           <button class="nav-item nav-engine-status"
             :class="[`state-${props.engineStatus.state}`, { active: active === 'engine' }]" type="button"
-            :title="`${props.engineStatusLabel}：${props.engineStatus.message}`" @click="selectSection('engine')">
+            :aria-current="active === 'engine' ? 'page' : undefined" :title="`${props.engineStatusLabel}：${props.engineStatus.message}`" @click="selectSection('engine')">
             <span class="nav-engine-name">处理引擎</span>
             <span class="nav-engine-state">
               <span class="nav-engine-dot" aria-hidden="true"></span>
@@ -168,30 +161,30 @@ watch(
       </section>
 
       <section class="nav-group nav-group-collapsible nav-animated-block" :class="{ open: executionOpen }">
-        <button class="nav-group-toggle" type="button" @click="executionOpen = !executionOpen">
+        <button class="nav-group-toggle" type="button" :aria-expanded="executionOpen" @click="executionOpen = !executionOpen">
           <span class="nav-group-title">工具</span>
           <span class="nav-group-chevron" :class="{ open: executionOpen }" aria-hidden="true">
             ▾
           </span>
         </button>
-        <nav v-show="executionOpen" class="nav-list">
+        <nav v-show="executionOpen" class="nav-list" aria-label="工具">
           <button v-for="item in executionItems" :key="item.key" class="nav-item"
-            :class="{ active: item.key === active }" type="button" @click="selectSection(item.key)">
+            :class="{ active: item.key === active }" type="button" :aria-current="item.key === active ? 'page' : undefined" @click="selectSection(item.key)">
             <span>{{ item.label }}</span>
           </button>
         </nav>
       </section>
 
       <section class="nav-group nav-group-collapsible nav-animated-block" :class="{ open: utilityOpen }">
-        <button class="nav-group-toggle" type="button" @click="utilityOpen = !utilityOpen">
+        <button class="nav-group-toggle" type="button" :aria-expanded="utilityOpen" @click="utilityOpen = !utilityOpen">
           <span class="nav-group-title">系统</span>
           <span class="nav-group-chevron" :class="{ open: utilityOpen }" aria-hidden="true">
             ▾
           </span>
         </button>
-        <nav v-show="utilityOpen" class="nav-list nav-list-compact">
+        <nav v-show="utilityOpen" class="nav-list nav-list-compact" aria-label="系统">
           <button v-for="item in utilityItems" :key="item.key" class="nav-item" :class="{ active: item.key === active }"
-            type="button" @click="selectSection(item.key)">
+            type="button" :aria-current="item.key === active ? 'page' : undefined" @click="selectSection(item.key)">
             <span>{{ item.label }}</span>
           </button>
         </nav>

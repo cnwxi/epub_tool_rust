@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light;
+
+  /* Work surfaces and readable foregrounds */
+  --surface-canvas: #eff3f4;
+  --surface-nav: #e6edef;
+  --surface-panel: #ffffff;
+  --surface-muted: #f4f7f8;
+  --surface-hover: #eaf0f2;
+  --surface-track: #e1e9ec;
+  --border-subtle: #d5dfe3;
+  --border-control: #7b8e97;
+  --text-primary: #182c36;
+  --text-secondary: #51646d;
+
+  /* Primary action, selection and keyboard focus */
+  --accent: #26576b;
+  --accent-hover: #1c475a;
+  --accent-dark: #194454;
+  --accent-soft: #dfedf1;
+  --accent-border: #8daeb9;
+  --focus: #25576b;
+  --on-accent: #ffffff;
+
+  /* Result semantics; pair with explicit labels */
+  --success: #236047;
+  --success-soft: #d8ede1;
+  --warning: #795010;
+  --warning-soft: #f5e7c5;
+  --danger: #982f3c;
+  --danger-soft: #f2d9dc;
+
+  /* Chart and status cards share the exact same fills in both themes. */
+  --chart-success: var(--success-soft);
+  --chart-warning: var(--warning-soft);
+  --chart-danger: var(--danger-soft);
+
+  --shadow-subtle: 0 1px 2px rgb(24 44 54 / 0.05);
+  --shadow-raised: 0 8px 22px rgb(24 44 54 / 0.11);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --surface-canvas: #10181c;
+  --surface-nav: #152329;
+  --surface-panel: #1b2a30;
+  --surface-muted: #22353b;
+  --surface-hover: #294047;
+  --surface-track: #2d434b;
+  --border-subtle: #344b53;
+  --border-control: #779099;
+  --text-primary: #edf5f6;
+  --text-secondary: #b6c8cc;
+
+  --accent: #31758b;
+  --accent-hover: #3d879c;
+  --accent-dark: #a8d5dd;
+  --accent-soft: #1d3b45;
+  --accent-border: #5f919f;
+  --focus: #8bc6d3;
+  --on-accent: #f5fbfc;
+
+  --success: #6fc29b;
+  --success-soft: #2c5948;
+  --warning: #e4b96e;
+  --warning-soft: #51401f;
+  --danger: #e1838d;
+  --danger-soft: #523038;
+
+  --shadow-subtle: 0 1px 2px rgb(0 0 0 / 0.28);
+  --shadow-raised: 0 12px 28px rgb(0 0 0 / 0.32);
+}
