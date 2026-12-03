@@ -13,6 +13,9 @@ OCR 输入宽度改为按字形自然比例缩放，最小画布取模型配置�
 ONNX Runtime 会话限制 intra-op 线程数量，避免单字形推理在桌面与移动设备上过度并行。<br>
 修复字体扫描、加密和解密遇到 `display: none` 子树（例如导航文件中的 `hidden` landmarks）时误报「Stylo 未返回计算字体样式」并导致字体列表为空的问题；现在按 Stylo 结果跳过不渲染的内容，正文和其他字体目标继续正常处理，错误信息也会带上对应的 XHTML 文件。<br>
 修复字体 OCR 解密选择多个字体时的输出完整性：仅为实际需要 OCR 的字体移出工作区，未产生替换或失败结果的选中字体及其 CSS、OPF 清单项保留在输出中。<br>
+Android 启用字体 OCR：新增 int8 QDQ 量化模型 `PP-OCRv6_small_rec_int8_onnx`（约 5.5 MB），仅量化 Conv/MatMul；移动端首次启动将模型解包到应用数据目录，会话优先尝试 NNAPI、其次 XNNPACK，初始化失败时回退 CPU。<br>
+Android 构建启用 core 的 `font` feature 并打包 int8 OCR 模型；平台能力开放字体扫描、加密与 OCR 解密入口，目录扫描和路径打开仍保持桌面专属。<br>
+新增 `npm run build:verify-ocr-model:int8`，用同一 ONNX Runtime 校验 int8 模型的输入输出形状与 CTC 类别数。<br>
 
 ### 26.11.30
 将桌面端和 Android 共用的 `epub_tool_core` 源码并入应用仓库，通过本地 Cargo 路径依赖构建，不再依赖独立仓库的 Git tag。<br>

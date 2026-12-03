@@ -101,7 +101,7 @@ fn verify_ocr_model(model_name: Option<&str>) -> Result<(), String> {
         .unwrap_or_else(|| DEFAULT_OCR_MODEL.to_string());
     if !matches!(
         model_name.as_str(),
-        "PP-OCRv6_small_rec" | "PP-OCRv6_medium_rec"
+        "PP-OCRv6_small_rec" | "PP-OCRv6_medium_rec" | "PP-OCRv6_small_rec_int8"
     ) {
         return Err(format!("不支持的 OCR 模型: {model_name}"));
     }

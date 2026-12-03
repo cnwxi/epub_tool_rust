@@ -92,6 +92,8 @@ Stylo 负责选择器、级联和计算样式。外链 CSS、递归 `@import`、
 - 每个任务只解码一次 CSS，并在所有 XHTML 的 Stylo 计算中复用；相同的计算字体请求按样式驻留为共享引用。
 - OCR 失败标记按目录缓存，避免按“章节 × 失败字符”重复生成标记字符串。
 - ONNX Runtime 的 intra-op 线程上限为 4，单字形推理避免过度并行造成的同步与 arena 开销。
+- Android 使用 int8 QDQ 模型（仅量化 Conv/MatMul），桌面继续使用 float 模型。int8 模型由 21 MB 降至约 5.5 MB，同一压力样本峰值 RSS 由 202 MB 降至 171 MB；桌面 CPU 速度与 float 基本持平，识别结果更保守（错误更少、低置信度复核更多）。Android 会话依次尝试 NNAPI、XNNPACK，任一不可用时回退 CPU。
+- int8 模型固化参数：ONNX opset 13、QDQ、per-channel、权重 QInt8、激活 QUInt8、Percentile 99.999、只量化 `Conv`/`MatMul`。量化前先把 Constant 权重折叠为 initializer；仅量化 Softmax 以外的算子可避免 QDQ 在 CPU 上反而变慢。校准集为约 900 个常用/生僻 CJK 与 ASCII 字母数字字形，按生产预处理（48 高、最小 160 宽、BGR、`pixel/127.5-1`）生成。模型文件为 `PP-OCRv6_small_rec_int8_onnx/`，用 `npm run build:verify-ocr-model:int8` 校验。
 
 `epub_tool_core/tests/ocr_pipeline_benchmark.rs` 是可选的手工基准，使用真实模型和宿主字体构造加密 EPUB，逐字符对比原始文本并输出耗时、失败数和峰值内存。它默认被忽略，只在需要重新评估模型宽度或性能时运行；同一文件还提供真实 EPUB 的字体加密/解密验证。
 
@@ -106,13 +108,27 @@ Stylo 负责选择器、级联和计算样式。外链 CSS、递归 `@import`、
 
 常用字样本（250 字）耗时由 1.92 s 降至 0.80 s，正确字符 247→248。识别规则、置信度阈值和失败复核语义未改变；宽度调整只影响模型输入的零值上下文，不引入猜测替换。
 
+### 工作区内存现状与流式化方向
+
+`EpubWorkspace` 目前把 EPUB 解压后的所有成员保存在 `BTreeMap<String, Vec<u8>>` 中，单成员上限 128 MB、总上限 768 MB。OCR 任务的主要常驻内存已经转移到字体与模型，但图册类 EPUB 的图片成员仍会整包进内存，是 Android 上下一个需要处理的内存上限。
+
+计划中的流式化方案：
+
+1. 将成员存储抽象为“内存或临时文件”两种后端，XHTML/CSS/OPF/NCX 与待处理字体继续放内存，图片等大二进制成员超过阈值后写入应用临时目录。
+2. 用统一的成员读取接口替换直接访问 `members` 的调用点；只在任务真正需要图片字节时加载，写包时按流复制临时文件。
+3. 先迁移图片类任务和字体任务，再迁移其余任务；保证成员路径、字节内容和输出顺序不变，临时目录在成功、失败和取消时都清理。
+4. Android 上降低总解压大小阈值，并提供明确的“文件过大”错误，而不是让进程被系统杀死。
+
+该改动影响所有任务，需在 OCR 的模型/执行提供程序落地并完成真机回归后单独推进。
+
 ## 运行资源
 
-- OCR：`bundle-resources/ocr-models/PP-OCRv6_small_rec_onnx/`
+- OCR（桌面）：`bundle-resources/ocr-models/PP-OCRv6_small_rec_onnx/`
+- OCR（Android）：`bundle-resources/ocr-models/PP-OCRv6_small_rec_int8_onnx/`
 - OpenCC：`bundle-resources/opencc/`
 - macOS ONNX Runtime：由 `xtask` 下载、校验并解压到 `.desktop-runtime/`
 
-桌面运行时从开发目录或 Tauri resource dir 定位资源，并通过 `EngineConfig` 显式传入共享核心。共享核心不推断平台路径；移动端首次运行将已打包文件复制到应用数据目录后以同样方式传入。
+桌面运行时从开发目录或 Tauri resource dir 定位资源，并通过 `EngineConfig` 显式传入共享核心。共享核心不推断平台路径；Android 首次运行将 int8 模型和 OpenCC 词典复制到应用数据目录后以同样方式传入。
 
 ## 平台矩阵
 
@@ -121,8 +137,9 @@ Stylo 负责选择器、级联和计算样式。外链 CSS、递归 `@import`、
 | Windows | x64、arm64 | in-process | ONNX Runtime | NSIS |
 | macOS | x64、arm64 | in-process | ONNX Runtime | app、DMG |
 | Linux | x64、arm64 | in-process | ONNX Runtime | deb、rpm |
+| Android | arm64-v8a、armeabi-v7a、x86_64、x86 | in-process | int8 ONNX Runtime（NNAPI/XNNPACK，CPU 回退） | APK |
 
-目录选择、目录扫描、打开路径和输出文件访问均由桌面运行时直接处理。任务类型、运行时与字体 OCR 不因桌面平台而分叉。
+目录选择、目录扫描、打开路径和输出文件访问均由桌面运行时直接处理；Android 使用系统文件选择器、应用内暂存和结果导出。任务类型、运行时与字体 OCR 在桌面和 Android 上共用同一核心，但移动端使用 int8 模型并依赖执行提供程序加速。
 
 ## 验证边界
 

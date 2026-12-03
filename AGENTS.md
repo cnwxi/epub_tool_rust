@@ -51,6 +51,7 @@ npm run build
 
 # 使用 Rust/ONNX Runtime 校验已提交 OCR 模型
 npm run build:verify-ocr-model
+npm run build:verify-ocr-model:int8
 
 # 当前桌面平台生产打包
 npm run tauri:build
@@ -112,14 +113,14 @@ Vue / generated TypeScript protobuf types
 | Windows | x64、arm64 | 进程内 | 启用 | NSIS |
 | macOS | x64、arm64 | 进程内 | 启用 | app、DMG |
 | Linux | x64、arm64 | 进程内 | 启用 | deb、rpm |
-| Android | arm64-v8a、armeabi-v7a、x86_64、x86 | 进程内 | 禁用 | APK |
+| Android | arm64-v8a、armeabi-v7a、x86_64、x86 | 进程内 | 启用（int8 模型，NNAPI/XNNPACK，CPU 回退） | APK |
 
 ## Android 集成
 
 - 桌面和 Android 共用根目录 `frontend/`、`src-tauri/`、`proto/` 与 `xtask/`，不得维护第二个应用入口或 Android 子项目。
 - `npm run tauri:android:init` 初始化原生工程；`npm run tauri:android:dev` 开发，`npm run tauri:android:build -- aarch64 --apk --ci` 构建。工具链配置见 `assets/docs/LOCAL_DEVELOPMENT.md`。
 - `PlatformFiles` 负责 Android URI 暂存与导出、桌面路径与目录操作；核心不接收 URI 或 Tauri 类型。
-- Android 禁用 core 的 `font` feature，不打包 OCR 模型；OpenCC 资源解包到应用数据目录。界面根据能力隐藏字体、目录扫描和路径打开入口。
+- Android 启用 core 的 `font` feature，打包 `PP-OCRv6_small_rec_int8_onnx`；首次运行将模型与 OpenCC 资源解包到应用数据目录，OCR 会话优先尝试 NNAPI、其次 XNNPACK，失败时回退 CPU。界面根据能力隐藏目录扫描和路径打开入口。
 - 生成目录 `src-tauri/gen/android/` 不提交，构建不依赖原 Android 仓库。
 - `src-tauri/tauri.conf.json` 的 `version` 必须与 `src-tauri/Cargo.toml` 的版本一致；Android 不使用 Cargo 版本回退，缺少该字段会生成 `versionName=1.0`。
 

@@ -136,9 +136,10 @@ npm run tauri:android:dev
 npm run tauri:android:dev -- "Pixel 8" --no-watch
 npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 npm run build:mobile-assets
+npm run build:verify-ocr-model:int8
 cargo tree --locked --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android -e features
 ```
 
-Android overlay 使用移动前端构建，不执行桌面 OCR 校验。依赖树不得包含 `ort` 或字体依赖。真机验证文件选择/外部打开、批量处理、封面替换、简繁转换、取消导出和成功导出；确认字体、目录扫描与路径打开入口不可用。
+Android overlay 使用移动前端构建，并启用 core 的 `font` feature 与 int8 OCR 模型。依赖树应包含 `ort` 及字体依赖，并带有 `nnapi`/`xnnpack` feature；首次启动会把 int8 模型和 OpenCC 资源复制到应用数据目录。真机验证文件选择/外部打开、批量处理、封面替换、简繁转换、字体扫描/加密/OCR 解密、NNAPI/XNNPACK 与 CPU 回退、取消导出和成功导出；确认目录扫描与路径打开入口不可用。
 
 macOS 直接运行 Cargo 测试或 Clippy 时，先运行 `npm run build:verify-ocr-model` 准备静态库，再设置 `ORT_LIB_PATH="$PWD/src-tauri/.desktop-runtime/onnxruntime-c-1.24.3/macos-static"`。

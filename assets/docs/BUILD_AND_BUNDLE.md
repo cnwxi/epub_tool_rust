@@ -6,7 +6,7 @@
 
 - Windows、macOS、Linux、Android 都将同一 Rust 核心链接进应用进程；
 - 核心源码随应用仓库检出，由 Cargo `path` 依赖接入，无需核心仓库或发布 tag；
-- 桌面携带 `PP-OCRv6_small_rec_onnx` 与 OpenCC 词典；Android 仅携带 OpenCC；
+- 桌面携带 float `PP-OCRv6_small_rec_onnx` 与 OpenCC 词典；Android 携带 int8 `PP-OCRv6_small_rec_int8_onnx` 与 OpenCC 词典；
 - Protobuf 只用于 Tauri IPC，业务核心使用类型化 `TaskSpec`、`TaskOptions`、`TaskEvent`、`TaskResult`。
 
 ## 桌面构建
@@ -78,7 +78,15 @@ npm run tauri -- android init --ci --skip-targets-install
 cargo run --locked --manifest-path xtask/Cargo.toml -- mobile-build android aarch64 --split-per-abi --apk --ci
 ```
 
-`xtask` 初始化生成工程并同步 launcher 图标，`tauri.android.conf.json` 选择移动资源构建。基础配置包含 OpenCC，各桌面 overlay 增加 OCR 模型。Tauri 的 `macos-private-api` feature 与配置保持一致，仅在 macOS 上生效。
+`xtask` 初始化生成工程并同步 launcher 图标，`tauri.android.conf.json` 选择移动资源构建。基础配置包含 OpenCC；Android overlay 额外打包 int8 OCR 模型，各桌面 overlay 打包 float OCR 模型。Android 的 ONNX Runtime 通过 `ort-sys` 的 Android 预编译静态库链接，生成的库依赖 NDK 的 `libc++_shared.so`；Tauri/cargo-mobile2 会将该库复制到 `jniLibs`，打包后可在 APK 的 `lib/<abi>/` 下确认。Tauri 的 `macos-private-api` feature 与配置保持一致，仅在 macOS 上生效。
+
+Android 构建前可单独校验移动模型：
+
+```bash
+npm run build:verify-ocr-model:int8
+```
+
+该命令在宿主机使用相同 ONNX Runtime 校验 int8 模型的输入输出形状与类别数。真机仍需回归 NNAPI/XNNPACK 初始化、CPU 回退、字体解密输出和 APK 资源解包。
 
 根目录 `.github/workflows/build.yml` 同时构建桌面矩阵和 Android 四 ABI：`aarch64`、`armv7`、`x86_64`、`i686`。发布 job 等待所有平台成功后汇总同一 release 的资产。
 

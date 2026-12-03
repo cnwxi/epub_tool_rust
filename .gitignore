@@ -36,6 +36,8 @@ src-tauri/bundle-resources/ocr-models/*
 !src-tauri/bundle-resources/ocr-models/PP-OCRv6_small_rec_onnx/*
 !src-tauri/bundle-resources/ocr-models/PP-OCRv6_medium_rec_onnx/
 !src-tauri/bundle-resources/ocr-models/PP-OCRv6_medium_rec_onnx/*
+!src-tauri/bundle-resources/ocr-models/PP-OCRv6_small_rec_int8_onnx/
+!src-tauri/bundle-resources/ocr-models/PP-OCRv6_small_rec_int8_onnx/*
 *.tsbuildinfo
 
 # 日志与本地结果

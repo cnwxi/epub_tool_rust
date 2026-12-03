@@ -907,22 +907,7 @@ impl OnnxGlyphOcrBackend {
             return Err("OCR 最大图像宽度必须大于零".to_string());
         }
         initialize_onnx_runtime()?;
-        // Glyph inference is tiny and latency-sensitive. More than four
-        // intra-op threads only adds synchronization and arena overhead on
-        // desktop, and oversubscribes the CPU on mobile.
-        let threads = std::thread::available_parallelism()
-            .map_or(1, std::num::NonZeroUsize::get)
-            .clamp(1, 4);
-        let session = Session::builder()
-            .map_err(|error| format!("创建 ONNX OCR Session 失败: {error}"))?
-            .with_intra_threads(threads)
-            .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
-            .with_inter_threads(1)
-            .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
-            .with_parallel_execution(false)
-            .map_err(|error| format!("配置 ONNX OCR 执行模式失败: {error}"))?
-            .commit_from_file(model_path)
-            .map_err(|error| format!("加载 ONNX OCR 模型失败 {}: {error}", model_path.display()))?;
+        let session = create_ocr_session(model_path)?;
         Ok(Self {
             session,
             config,
@@ -1077,6 +1062,85 @@ fn parse_yaml_scalar(value: &str) -> String {
 fn initialize_onnx_runtime() -> Result<(), String> {
     ort::init().commit();
     Ok(())
+}
+
+fn ocr_thread_count() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .clamp(1, 4)
+}
+
+/// CPU session shared by desktop and as the Android fallback. Glyph inference
+/// is tiny and latency-sensitive, so more than four intra-op threads only adds
+/// synchronization and arena overhead.
+fn cpu_session_builder() -> Result<ort::session::builder::SessionBuilder, String> {
+    let threads = ocr_thread_count();
+    Session::builder()
+        .map_err(|error| format!("创建 ONNX OCR Session 失败: {error}"))?
+        .with_intra_threads(threads)
+        .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
+        .with_inter_threads(1)
+        .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
+        .with_parallel_execution(false)
+        .map_err(|error| format!("配置 ONNX OCR 执行模式失败: {error}"))
+}
+
+/// Attempts the Android execution-provider chain. Kept outside a `cfg` block
+/// so the provider wiring is still type-checked on desktop builds, where both
+/// registrations simply report that their feature is unavailable.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn build_android_session(model_path: &Path) -> Result<Session, String> {
+    match cpu_session_builder()?
+        .with_execution_providers([ort::ep::NNAPI::default().with_disable_cpu(true).build()])
+    {
+        Ok(mut builder) => match builder.commit_from_file(model_path) {
+            Ok(session) => return Ok(session),
+            Err(error) => eprintln!("NNAPI OCR Session 初始化失败，尝试 XNNPACK: {error}"),
+        },
+        Err(error) => eprintln!("NNAPI OCR 注册失败，尝试 XNNPACK: {error}"),
+    }
+    let threads = std::num::NonZeroUsize::new(ocr_thread_count());
+    let builder = Session::builder()
+        .map_err(|error| format!("创建 ONNX OCR Session 失败: {error}"))?
+        .with_intra_op_spinning(false)
+        .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
+        .with_intra_threads(1)
+        .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
+        .with_inter_threads(1)
+        .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
+        .with_parallel_execution(false)
+        .map_err(|error| format!("配置 ONNX OCR 执行模式失败: {error}"))?;
+    let xnnpack = match threads {
+        Some(threads) => ort::ep::XNNPACK::default()
+            .with_intra_op_num_threads(threads)
+            .build(),
+        None => ort::ep::XNNPACK::default().build(),
+    };
+    match builder.with_execution_providers([xnnpack]) {
+        Ok(mut builder) => builder.commit_from_file(model_path).map_err(|error| {
+            format!(
+                "加载 XNNPACK OCR 模型失败 {}: {error}",
+                model_path.display()
+            )
+        }),
+        Err(error) => Err(format!("注册 XNNPACK OCR 失败: {error}")),
+    }
+}
+
+/// Builds the OCR session. Android tries NNAPI, then XNNPACK, and always keeps
+/// CPU as the final fallback so a device or model/EP combination that cannot
+/// initialize still runs OCR.
+fn create_ocr_session(model_path: &Path) -> Result<Session, String> {
+    #[cfg(target_os = "android")]
+    if std::env::var_os("EPUB_TOOL_OCR_DISABLE_EP").is_none() {
+        if let Ok(session) = build_android_session(model_path) {
+            return Ok(session);
+        }
+        eprintln!("Android OCR 执行提供程序不可用，回退 CPU");
+    }
+    cpu_session_builder()?
+        .commit_from_file(model_path)
+        .map_err(|error| format!("加载 ONNX OCR 模型失败 {}: {error}", model_path.display()))
 }
 
 /// Runs one OCR tensor through the ONNX Runtime linked with the Rust binary.
