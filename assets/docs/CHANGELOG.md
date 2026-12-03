@@ -11,7 +11,7 @@
 OCR 输入宽度改为按字形自然比例缩放，最小画布取模型配置文本行宽度的一半，不再把每个字形补齐到完整训练宽度；识别质量保持基线水平，单字符推理耗时和激活内存明显下降。<br>
 字体 OCR 期间将加密字体移出工作区并由渲染器持有，CSS 清理不再克隆全部成员；每个任务只解码一次 CSS，相同计算字体样式驻留复用，OCR 失败标记按目录缓存。<br>
 ONNX Runtime 会话限制 intra-op 线程数量，避免单字形推理在桌面与移动设备上过度并行。<br>
-修复字体扫描、加密和解密遇到 `display: none` 子树（例如导航文件中的 `hidden` landmarks）时误报「Stylo 未返回计算字体样式」并导致字体列表为空的问题；现在按 Stylo 结果跳过不渲染的内容，正文和其他字体目标继续正常处理，错误信息也会带上对应的 XHTML 文件。<br>
+修复字体扫描、加密和解密遇到 `display: none` 子树（例如导航文件中的 `hidden` landmarks）时误报「Stylo 未返回计算字体样式」并导致字体列表为空的问题；字体扫描与加密仍按 Stylo 结果跳过不渲染的内容，解密则为隐藏文本计算与 `display` 无关的字体级联并同步改写，避免 OCR 解密删除字体后隐藏导航遗留密文，错误信息也会带上对应的 XHTML 文件。<br>
 修复字体 OCR 解密选择多个字体时的输出完整性：仅为实际需要 OCR 的字体移出工作区，未产生替换或失败结果的选中字体及其 CSS、OPF 清单项保留在输出中。<br>
 Android 启用字体 OCR：新增 int8 QDQ 量化模型 `PP-OCRv6_small_rec_int8_onnx`（约 5.5 MB），仅量化 Conv/MatMul；移动端首次启动将模型解包到应用数据目录，会话优先尝试 NNAPI、其次 XNNPACK，初始化失败时回退 CPU。<br>
 Android 构建启用 core 的 `font` feature 并打包 int8 OCR 模型；平台能力开放字体扫描、加密与 OCR 解密入口，目录扫描和路径打开仍保持桌面专属。<br>
@@ -20,6 +20,9 @@ Android 构建启用 core 的 `font` feature 并打包 int8 OCR 模型；平台�
 修复 Android 字体扫描命令仍返回“Android 不支持字体扫描或 OCR”占位错误的问题，字体列表、字体加密与 OCR 字体解密入口在 Android 上可用。<br>
 工作区常驻成员扩展为 CSS、XHTML/HTML 与不超过 2 MiB 的 OPF、NCX、container/encryption XML、SVG；这些结构化文本不再每次从输入 ZIP 解压或改写后额外写入 spool，图片、字体、大文本和其他资产仍按需读取。<br>
 Android 工作区临时目录改用应用缓存目录，工作区销毁时自动清理；新增流式存储单元测试，覆盖懒加载、spool 写入和字节级往返。<br>
+ZIP 成员流式复制在声明长度后继续读取到 EOF，损坏成员会触发并传播 CRC 校验错误，不再以新校验值重新打包。<br>
+EPUB 重写后的 XHTML、CSS、NCX 与 OPF 复用工作区常驻策略，超过 2 MiB 的文本写入 spool，避免多章大文本在写出前累积占用内存。<br>
+Android OCR 的 NNAPI/XNNPACK 注册改为显式失败：注册失败会按 NNAPI、XNNPACK、CPU 的顺序继续回退，不再把 CPU 会话误报为 NNAPI。<br>
 
 ### 26.11.30
 将桌面端和 Android 共用的 `epub_tool_core` 源码并入应用仓库，通过本地 Cargo 路径依赖构建，不再依赖独立仓库的 Git tag。<br>
