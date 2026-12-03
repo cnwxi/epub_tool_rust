@@ -126,6 +126,11 @@ jobs:
           test -x "$aapt2"
           badging=$("$aapt2" dump badging "$apk")
           echo "$badging"
+          if ! unzip -l "$apk" | grep -q "lib/${{ matrix.target.abi }}/libonnxruntime.so"; then
+            echo "APK 缺少 lib/${{ matrix.target.abi }}/libonnxruntime.so；原生库清单：" >&2
+            unzip -l "$apk" | grep 'lib/' >&2 || true
+            exit 1
+          fi
           cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)
           config_version=$(node -p 'require("./src-tauri/tauri.conf.json").version ?? ""')
           if [ "$cargo_version" != "$config_version" ]; then
