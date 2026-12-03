@@ -106,6 +106,23 @@ npm run build:verify-ocr-model
 
 `epub_tool_core/tests/core_regression.rs` 使用运行时生成的 EPUB 测试样本覆盖输出后缀、跳过行为、文件名加解密往返、未登记文件保留、简繁转换和任务事件/结果。
 
+### 真实 EPUB 全任务回归
+
+`epub_tool_core/tests/real_epub_task_matrix.rs` 固定执行一本真实 EPUB 的 EPUB 加密/解密与字体加密/OCR 解密，并校验：
+
+- EPUB 解密后的成员数、XHTML 可见文本与非文本资产哈希多重集；
+- 文件解密不产生 OCR 复核标记；
+- 字体解密状态、耗时、剩余密文字符与复核标记数量。
+
+```bash
+EPUB_TOOL_REAL_EPUB="test/20230418《ePub指南——从入门到放弃》编著：赤霓（第2版）.epub" \
+ORT_LIB_PATH="$PWD/src-tauri/.desktop-runtime/onnxruntime-c-1.24.3/macos-static" \
+cargo test --release --locked --manifest-path epub_tool_core/Cargo.toml \
+  --test real_epub_task_matrix -- --ignored --nocapture
+```
+
+默认使用仓库内置 int8 模型；可通过 `EPUB_TOOL_OCR_MODEL_DIR` 指向 float 模型。`EPUB_TOOL_REAL_SKIP_FONT=1` 只跑 EPUB 加密/解密，`EPUB_TOOL_REAL_KEEP_TEMP=1` 保留输出目录用于检查。
+
 ## 桌面构建
 
 ```bash
