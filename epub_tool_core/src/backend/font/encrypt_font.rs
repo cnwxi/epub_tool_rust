@@ -38,7 +38,7 @@ pub struct EncryptFontTask;
 pub(crate) struct FontEncryptionPlan {
     available_font_paths: BTreeSet<String>,
     target_fonts: BTreeSet<String>,
-    target_families: BTreeSet<String>,
+    font_families: BTreeMap<String, BTreeSet<String>>,
     xhtml_members: Vec<String>,
     computed_fonts: BTreeMap<String, ComputedFontMap>,
     font_resolvers: BTreeMap<String, FontFaceResolver>,
@@ -179,7 +179,7 @@ impl FontEncryptionPlan {
             .cloned()
             .collect::<BTreeSet<_>>();
         let mut target_fonts = BTreeSet::new();
-        let mut target_families = BTreeSet::new();
+        let mut font_families = BTreeMap::<String, BTreeSet<String>>::new();
         for face in &active_faces {
             let family = normalize_font_family(&face.family);
             let is_requested = requested_families
@@ -205,12 +205,15 @@ impl FontEncryptionPlan {
                 return Err(format!("Rust 字体任务暂不支持该格式: {font_path}"));
             }
             target_fonts.insert(font_path.clone());
-            target_families.insert(family);
+            font_families
+                .entry(font_path.clone())
+                .or_default()
+                .insert(family);
         }
         Ok(Self {
             available_font_paths,
             target_fonts,
-            target_families,
+            font_families,
             xhtml_members,
             computed_fonts,
             font_resolvers,
@@ -274,8 +277,16 @@ impl FontEncryptionPlan {
         &self.target_fonts
     }
 
-    pub(crate) fn target_families(&self) -> &BTreeSet<String> {
-        &self.target_families
+    /// Families represented by the given font files. Used after OCR so
+    /// cleanup only removes CSS for fonts that were actually decrypted.
+    pub(crate) fn families_for_fonts(&self, fonts: &BTreeSet<String>) -> BTreeSet<String> {
+        let mut families = BTreeSet::new();
+        for font in fonts {
+            if let Some(mapped) = self.font_families.get(font) {
+                families.extend(mapped.iter().cloned());
+            }
+        }
+        families
     }
 
     pub(crate) fn xhtml_members(&self) -> &[String] {
@@ -699,10 +710,49 @@ fn filter_text_in_cmap(text: &str, cmap: &BTreeMap<u32, u16>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{obfuscate_font_data, rewrite_cmap_for_obfuscation, transform_xhtml};
+    use super::{
+        obfuscate_font_data, rewrite_cmap_for_obfuscation, transform_xhtml, FontEncryptionPlan,
+    };
+    use crate::backend::epub::EpubWorkspace;
     use crate::backend::font::font_style::{compute_font_map, parse_font_faces, FontFaceResolver};
+    use crate::task::{FontTaskOptions, TaskOptions};
     use rand::{rngs::StdRng, SeedableRng};
     use std::collections::{BTreeMap, BTreeSet};
+    use std::path::Path;
+
+    #[test]
+    fn maps_processed_font_files_to_their_requested_families() {
+        let workspace = EpubWorkspace {
+            members: BTreeMap::from([
+                (
+                    "OPS/Text/chapter.xhtml".to_string(),
+                    br#"<html><head><link rel="stylesheet" href="../Styles/book.css"/></head><body><p class="first">one</p></body></html>"#.to_vec(),
+                ),
+                (
+                    "OPS/Styles/book.css".to_string(),
+                    br#"@font-face { font-family: First; src: url(../Fonts/first.ttf); } @font-face { font-family: Second; src: url(../Fonts/second.ttf); } .first { font-family: First; }"#.to_vec(),
+                ),
+                ("OPS/Fonts/first.ttf".to_string(), b"font".to_vec()),
+                ("OPS/Fonts/second.ttf".to_string(), b"font".to_vec()),
+            ]),
+            opf_path: "OPS/package.opf".to_string(),
+        };
+        let options = TaskOptions::Font(FontTaskOptions {
+            target_font_families: vec!["First".to_string(), "Second".to_string()],
+            ..Default::default()
+        });
+        let plan = FontEncryptionPlan::build_for_decryption(
+            &workspace,
+            Path::new("/tmp/book.epub"),
+            &options,
+        )
+        .expect("decryption plan");
+
+        assert_eq!(
+            plan.families_for_fonts(&BTreeSet::from(["OPS/Fonts/first.ttf".to_string()])),
+            BTreeSet::from(["first".to_string()])
+        );
+    }
 
     #[test]
     fn rejects_non_font_input() {

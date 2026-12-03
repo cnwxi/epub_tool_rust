@@ -62,6 +62,13 @@ struct OcrReplacementPlan {
     failure_images: BTreeMap<String, Vec<u8>>,
 }
 
+struct PreparedOcrFont {
+    font_path: String,
+    font_data: Vec<u8>,
+    cmap: BTreeMap<u32, u16>,
+    candidates: String,
+}
+
 pub struct DecryptFontTask;
 
 impl EpubTask for DecryptFontTask {
@@ -89,22 +96,7 @@ impl EpubTask for DecryptFontTask {
         if plan.target_fonts().is_empty() {
             return Ok(TaskOutcome::Skip);
         }
-        let resources = ocr_resources(config)?;
         let text_by_font = plan.collect_target_text(workspace)?;
-        // Move encrypted fonts out of the workspace while OCR runs. The
-        // renderer owns the bytes it needs and the decrypted fonts are removed
-        // from the output anyway, so copying them only raised peak memory.
-        let ocr_fonts = plan
-            .target_fonts()
-            .iter()
-            .map(|path| {
-                workspace
-                    .members
-                    .remove(path)
-                    .map(|data| (path.clone(), data))
-                    .ok_or_else(|| format!("EPUB 缺少目标字体: {path}"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
         let minimum_confidence = options
             .font()
             .and_then(|options| options.min_ocr_confidence)
@@ -114,17 +106,29 @@ impl EpubTask for DecryptFontTask {
             .font()
             .and_then(|options| options.ocr_char_policy)
             .unwrap_or(OcrCharPolicy::Strict);
+        // Move only the encrypted fonts that actually need OCR out of the
+        // workspace. Selected fonts without candidate characters stay in the
+        // EPUB so their file, CSS and manifest entries remain consistent.
+        // The renderer owns the moved bytes, so copying them only raised peak
+        // memory.
+        let prepared_fonts =
+            take_fonts_for_ocr(workspace, plan.target_fonts(), &text_by_font, char_policy)?;
+        if prepared_fonts.is_empty() {
+            return Ok(TaskOutcome::Skip);
+        }
+        let prepared_paths = prepared_fonts
+            .iter()
+            .map(|font| font.font_path.clone())
+            .collect::<BTreeSet<_>>();
+        let resources = ocr_resources(config)?;
         let ocr_plan = build_ocr_replacement_plan(
-            ocr_fonts,
-            &text_by_font,
+            prepared_fonts,
             &resources,
             minimum_confidence,
-            char_policy,
             &workspace.opf_path,
             update,
         )?;
-        let processed_fonts: BTreeSet<_> = plan
-            .target_fonts()
+        let processed_fonts: BTreeSet<_> = prepared_paths
             .iter()
             .filter(|path| {
                 ocr_plan
@@ -138,9 +142,17 @@ impl EpubTask for DecryptFontTask {
             })
             .cloned()
             .collect();
-        if processed_fonts.is_empty() {
-            return Ok(TaskOutcome::Skip);
+        let unprocessed_fonts = prepared_paths
+            .difference(&processed_fonts)
+            .cloned()
+            .collect::<Vec<_>>();
+        if !unprocessed_fonts.is_empty() {
+            return Err(format!(
+                "OCR 未处理已移出的字体，无法保证输出完整: {}",
+                unprocessed_fonts.join(", ")
+            ));
         }
+        let processed_families = plan.families_for_fonts(&processed_fonts);
 
         let mut failure_markup_by_directory = BTreeMap::new();
         for member in plan.xhtml_members() {
@@ -185,7 +197,7 @@ impl EpubTask for DecryptFontTask {
                 .get(&member)
                 .ok_or_else(|| format!("EPUB 缺少 CSS 文件: {member}"))?;
             let css = decode_epub_text(data, TextKind::Css, &member)?;
-            let cleaned = clean_decrypted_css_font_references(&css, plan.target_families())?;
+            let cleaned = clean_decrypted_css_font_references(&css, &processed_families)?;
             workspace
                 .members
                 .insert(member, encode_epub_text(&cleaned, TextKind::Css));
@@ -588,12 +600,48 @@ pub fn is_period_like_image(image: &DynamicImage) -> bool {
 /// Low-confidence characters are never guessed. The affected text is replaced
 /// with a visible glyph image and its diagnostic metadata is retained, allowing
 /// the rest of the EPUB to remain readable and the glyph to be reviewed.
-fn build_ocr_replacement_plan(
-    target_fonts: Vec<(String, Vec<u8>)>,
+fn take_fonts_for_ocr(
+    workspace: &mut EpubWorkspace,
+    target_fonts: &BTreeSet<String>,
     text_by_font: &BTreeMap<String, String>,
+    char_policy: OcrCharPolicy,
+) -> Result<Vec<PreparedOcrFont>, String> {
+    let mut prepared = Vec::new();
+    for font_path in target_fonts {
+        let (cmap, candidates) = {
+            let font_data = workspace
+                .members
+                .get(font_path)
+                .ok_or_else(|| format!("EPUB 缺少目标字体: {font_path}"))?;
+            let cmap = unicode_cmap(font_data)
+                .map_err(|error| format!("读取待解密字体 cmap 失败 {font_path}: {error}"))?;
+            let text = text_by_font.get(font_path).map_or("", String::as_str);
+            (cmap, ocr_candidate_text(text, char_policy))
+        };
+        if !candidates
+            .chars()
+            .any(|character| cmap.contains_key(&(character as u32)))
+        {
+            continue;
+        }
+        let font_data = workspace
+            .members
+            .remove(font_path)
+            .ok_or_else(|| format!("EPUB 缺少目标字体: {font_path}"))?;
+        prepared.push(PreparedOcrFont {
+            font_path: font_path.clone(),
+            font_data,
+            cmap,
+            candidates,
+        });
+    }
+    Ok(prepared)
+}
+
+fn build_ocr_replacement_plan(
+    prepared_fonts: Vec<PreparedOcrFont>,
     resources: &OcrResourcePaths,
     minimum_confidence: f32,
-    char_policy: OcrCharPolicy,
     opf_path: &str,
     update: &mut dyn FnMut(TaskUpdate),
 ) -> Result<OcrReplacementPlan, String> {
@@ -603,22 +651,12 @@ fn build_ocr_replacement_plan(
     let mut backend =
         OnnxGlyphOcrBackend::from_model_dir(&resources.model_dir, DEFAULT_OCR_MAX_IMAGE_WIDTH)?;
     let mut plan = OcrReplacementPlan::default();
-    let prepared_fonts = target_fonts
-        .into_iter()
-        .map(|(font_path, font_data)| {
-            let cmap = unicode_cmap(&font_data)
-                .map_err(|error| format!("读取待解密字体 cmap 失败 {font_path}: {error}"))?;
-            let text = text_by_font.get(&font_path).map_or("", String::as_str);
-            let candidates = ocr_candidate_text(text, char_policy);
-            Ok((font_path, font_data, cmap, candidates))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
     let total_characters = prepared_fonts
         .iter()
-        .map(|(_, _, cmap, candidates)| {
-            candidates
+        .map(|font| {
+            font.candidates
                 .chars()
-                .filter(|character| cmap.contains_key(&(*character as u32)))
+                .filter(|character| font.cmap.contains_key(&(*character as u32)))
                 .count()
         })
         .sum::<usize>();
@@ -627,7 +665,13 @@ fn build_ocr_replacement_plan(
         0.0,
     ));
     let mut processed_characters = 0_usize;
-    for (font_path, font_data, cmap, candidates) in prepared_fonts {
+    for PreparedOcrFont {
+        font_path,
+        font_data,
+        cmap,
+        candidates,
+    } in prepared_fonts
+    {
         let font_hash = format!("{:x}", Sha1::digest(&font_data));
         let renderer = FontGlyphRenderer::new_owned(font_data)?;
         let mut replacements = BTreeMap::new();
@@ -1467,14 +1511,30 @@ mod tests {
         clean_decrypted_css_font_references, clean_decrypted_opf_font_manifest,
         decode_ctc_prediction, filter_text_by_cmap, format_ocr_failure_placeholder,
         format_ocr_progress, is_ocr_obfuscation_hint_char, is_period_like_image,
-        normalize_ocr_text, ocr_candidate_text, ocr_task_progress, parse_ocr_model_config,
-        preprocess_ocr_image, should_report_ocr_progress, token_candidate_order,
-        top_k_token_candidates, OcrTokenCandidate,
+        normalize_ocr_text, ocr_candidate_text, ocr_task_progress, opf_target_hrefs,
+        parse_ocr_model_config, preprocess_ocr_image, should_report_ocr_progress,
+        take_fonts_for_ocr, token_candidate_order, top_k_token_candidates, OcrTokenCandidate,
     };
+    use crate::backend::epub::EpubWorkspace;
+    use crate::backend::font::font_cmap::unicode_cmap;
     use crate::task::OcrCharPolicy;
     use image::{DynamicImage, Rgb, RgbImage};
     use std::collections::BTreeMap;
     use std::collections::BTreeSet;
+
+    fn true_type_fixture() -> Vec<u8> {
+        let hex = include_str!("../../../tests/data/ttf-parser-demo.ttf.hex")
+            .bytes()
+            .filter(|byte| !byte.is_ascii_whitespace())
+            .collect::<Vec<_>>();
+        assert_eq!(hex.len() % 2, 0, "TrueType fixture hex must be even");
+        hex.chunks_exact(2)
+            .map(|pair| {
+                let pair = std::str::from_utf8(pair).expect("ASCII hex fixture");
+                u8::from_str_radix(pair, 16).expect("valid TrueType fixture hex")
+            })
+            .collect()
+    }
 
     #[test]
     fn normalizes_period_aliases_only_for_obfuscated_hints() {
@@ -1607,6 +1667,80 @@ mod tests {
             }
         }
         assert!(!is_period_like_image(&DynamicImage::ImageRgb8(zero)));
+    }
+
+    #[test]
+    fn keeps_selected_fonts_without_ocr_candidates_in_the_epub() {
+        let font = true_type_fixture();
+        assert!(unicode_cmap(&font)
+            .expect("fixture cmap")
+            .contains_key(&u32::from('A')));
+        let used = "OPS/Fonts/used.ttf".to_string();
+        let unused = "OPS/Fonts/unused.ttf".to_string();
+        let mut workspace = EpubWorkspace {
+            members: BTreeMap::from([(used.clone(), font.clone()), (unused.clone(), font)]),
+            opf_path: "OPS/package.opf".to_string(),
+        };
+        let targets = BTreeSet::from([used.clone(), unused.clone()]);
+        let text_by_font = BTreeMap::from([(used.clone(), "A".to_string())]);
+
+        let prepared = take_fonts_for_ocr(
+            &mut workspace,
+            &targets,
+            &text_by_font,
+            OcrCharPolicy::Strict,
+        )
+        .expect("prepare OCR fonts");
+
+        assert_eq!(prepared.len(), 1);
+        assert_eq!(prepared[0].font_path, used);
+        assert!(!workspace.members.contains_key(&used));
+        assert!(
+            workspace.members.contains_key(&unused),
+            "selected fonts without OCR candidates must stay in the output"
+        );
+    }
+
+    #[test]
+    fn keeps_all_selected_fonts_when_no_font_needs_ocr() {
+        let font = true_type_fixture();
+        let first = "OPS/Fonts/first.ttf".to_string();
+        let second = "OPS/Fonts/second.ttf".to_string();
+        let mut workspace = EpubWorkspace {
+            members: BTreeMap::from([(first.clone(), font.clone()), (second.clone(), font)]),
+            opf_path: "OPS/package.opf".to_string(),
+        };
+        let targets = BTreeSet::from([first.clone(), second.clone()]);
+
+        let prepared = take_fonts_for_ocr(
+            &mut workspace,
+            &targets,
+            &BTreeMap::new(),
+            OcrCharPolicy::Strict,
+        )
+        .expect("prepare OCR fonts");
+
+        assert!(prepared.is_empty());
+        assert!(workspace.members.contains_key(&first));
+        assert!(workspace.members.contains_key(&second));
+    }
+
+    #[test]
+    fn cleans_only_processed_fonts_and_families_after_mixed_ocr() {
+        let processed = BTreeSet::from(["OPS/Fonts/used.ttf".to_string()]);
+        let hrefs = opf_target_hrefs("OPS/package.opf", &processed);
+        let opf = "<manifest><item id=\"used\" href=\"Fonts/used.ttf\"/><item id=\"unused\" href=\"Fonts/unused.ttf\"/><item id=\"chapter\" href=\"Text/chapter.xhtml\"/></manifest>";
+        let cleaned = clean_decrypted_opf_font_manifest(opf, &hrefs);
+        assert!(!cleaned.contains("Fonts/used.ttf"));
+        assert!(cleaned.contains("Fonts/unused.ttf"));
+        assert!(cleaned.contains("Text/chapter.xhtml"));
+
+        let families = BTreeSet::from(["used".to_string()]);
+        let css = "@font-face { font-family: Used; src: url(used.ttf); } @font-face { font-family: Unused; src: url(unused.ttf); } .a { font-family: Used, serif; } .b { font-family: Unused; }";
+        let cleaned = clean_decrypted_css_font_references(css, &families).expect("clean CSS");
+        assert!(!cleaned.contains("font-family: Used"));
+        assert!(cleaned.contains("font-family: Unused"));
+        assert!(cleaned.contains("@font-face { font-family: Unused"));
     }
 
     #[test]
