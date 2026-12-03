@@ -214,13 +214,25 @@ impl EpubWorkspace {
     }
 
     pub fn insert_member(&mut self, name: String, data: Vec<u8>) -> Result<(), String> {
-        let storage = if is_in_memory_member(&name, data.len() as u64) {
-            MemberStorage::Memory(data)
-        } else {
-            self.spill_member(&data)?
-        };
+        let storage = self.member_storage(&name, data)?;
         self.members.insert(name, storage);
         Ok(())
+    }
+
+    /// Chooses the same resident/spool policy used by [`Self::insert_member`]
+    /// without mutating the member map. Rewrite tasks build their complete
+    /// output map first, and bypassing this policy left multi-megabyte
+    /// rewritten chapters resident until the whole EPUB was written.
+    pub(crate) fn member_storage(
+        &self,
+        name: &str,
+        data: Vec<u8>,
+    ) -> Result<MemberStorage, String> {
+        if is_in_memory_member(name, data.len() as u64) {
+            Ok(MemberStorage::Memory(data))
+        } else {
+            self.spill_member(&data)
+        }
     }
 
     pub(crate) fn take_member_storage(&mut self, name: &str) -> Option<MemberStorage> {
@@ -234,6 +246,11 @@ impl EpubWorkspace {
     #[cfg(test)]
     pub fn members_size(&self) -> u64 {
         self.members.values().map(MemberStorage::size).sum()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn member_storage_for_test(&self, name: &str) -> Option<&MemberStorage> {
+        self.members.get(name)
     }
 
     pub fn write(&self, output_path: &Path, mut log: impl FnMut(String)) -> Result<(), String> {
@@ -373,7 +390,17 @@ impl EpubWorkspace {
             let mut entry = archive
                 .by_index(index)
                 .map_err(|error| format!("读取 EPUB 成员失败: {error}"))?;
-            copy_exact(&mut entry, output, size)
+            copy_exact(&mut entry, output, size)?;
+            // `zip` verifies the member CRC when its reader reaches EOF.
+            // `copy_exact` stops at the declared length, so one more read is
+            // needed to reach EOF; otherwise corrupted members would be
+            // re-packed with a fresh checksum.
+            let mut buffer = [0_u8; MEMBER_COPY_BUFFER];
+            match entry.read(&mut buffer) {
+                Ok(0) => Ok(()),
+                Ok(_) => Err("EPUB 成员长度与 ZIP 目录不一致".to_string()),
+                Err(error) => Err(format!("校验 EPUB 成员失败: {error}")),
+            }
         })
     }
 
@@ -915,6 +942,80 @@ mod tests {
     }
 
     #[test]
+    fn write_propagates_crc_errors_for_lazy_zip_members() {
+        let path = std::env::temp_dir().join(format!(
+            "epub-tool-crc-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        let epub_path = path.join("book.epub");
+        let image = (0..4096)
+            .map(|index: usize| (index.wrapping_mul(2654435761) % 251) as u8)
+            .collect::<Vec<_>>();
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        archive
+            .start_file::<_, ()>(
+                "mimetype",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+            )
+            .unwrap();
+        archive.write_all(b"application/epub+zip").unwrap();
+        for (name, content) in [
+            (
+                "META-INF/container.xml",
+                br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.as_slice(),
+            ),
+            ("OEBPS/content.opf", b"<package/>".as_slice()),
+            (
+                "OEBPS/Text/chapter.xhtml",
+                b"<html><body><p>text</p></body></html>".as_slice(),
+            ),
+        ] {
+            archive
+                .start_file::<_, ()>(
+                    name,
+                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+                )
+                .unwrap();
+            archive.write_all(content).unwrap();
+        }
+        archive
+            .start_file::<_, ()>(
+                "OEBPS/Images/cover.bin",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+            )
+            .unwrap();
+        archive.write_all(&image).unwrap();
+        let mut data = archive.finish().unwrap().into_inner();
+        corrupt_stored_member(&mut data, "OEBPS/Images/cover.bin");
+        fs::write(&epub_path, data).unwrap();
+
+        let workspace = EpubWorkspace::load(&epub_path, Some(&path), |_| {}).unwrap();
+        assert!(matches!(
+            workspace.members.get("OEBPS/Images/cover.bin"),
+            Some(MemberStorage::Zip { .. })
+        ));
+        let output = path.join("out.epub");
+        let error = workspace
+            .write(&output, |_| {})
+            .expect_err("a corrupted lazy member must not be re-packed with a new checksum");
+        assert!(
+            error.contains("校验") || error.to_ascii_lowercase().contains("checksum"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            !output.exists(),
+            "failed write must not leave an output file"
+        );
+        drop(workspace);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn prefers_utf8_zip_names_when_the_language_encoding_flag_is_missing() {
         assert_eq!(
             decode_zip_member_name("OEBPS/Fonts/华文隶书.ttf".as_bytes(), "mojibake").unwrap(),
@@ -1008,6 +1109,29 @@ mod tests {
         let file_name = file_name.as_bytes();
         patch_zip_flag(data, b"PK\x03\x04", 30, 6, file_name);
         patch_zip_flag(data, b"PK\x01\x02", 46, 8, file_name);
+    }
+
+    fn corrupt_stored_member(data: &mut [u8], target: &str) {
+        let mut cursor = 0;
+        while cursor + 30 <= data.len() && data[cursor..].starts_with(b"PK\x03\x04") {
+            let name_len = u16::from_le_bytes([data[cursor + 26], data[cursor + 27]]) as usize;
+            let extra_len = u16::from_le_bytes([data[cursor + 28], data[cursor + 29]]) as usize;
+            let compressed_size = u32::from_le_bytes([
+                data[cursor + 18],
+                data[cursor + 19],
+                data[cursor + 20],
+                data[cursor + 21],
+            ]) as usize;
+            let name_start = cursor + 30;
+            let name_end = name_start + name_len;
+            let data_start = name_end + extra_len;
+            if &data[name_start..name_end] == target.as_bytes() {
+                data[data_start] ^= 0xff;
+                return;
+            }
+            cursor = data_start + compressed_size;
+        }
+        panic!("stored member not found: {target}");
     }
 
     fn patch_zip_flag(
