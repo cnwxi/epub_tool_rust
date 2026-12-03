@@ -10,6 +10,7 @@ export type TaskType =
   | "chinese_convert"
   | "replace_cover";
 export type SectionKey = TaskType | "overview" | "engine" | "settings" | "about";
+export type ThemeMode = "light" | "dark" | "system";
 export type FontLoadStatus = "idle" | "loading" | "loaded" | "error";
 export type OcrCharPolicy = "strict" | "compatible";
 export type EngineState =
@@ -141,6 +142,7 @@ export interface AppSettings {
   autoOpenLogFile: boolean;
   autoCheckUpdates: boolean;
   keepHistoryCount: number;
+  theme: ThemeMode;
 }
 
 export interface EngineStatus {

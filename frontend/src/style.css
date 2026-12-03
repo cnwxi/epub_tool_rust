@@ -975,7 +975,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   align-items: center;
   padding: 2px 10px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--accent-soft) 26%, white 74%);
+  background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface-panel) 65%);
   color: var(--accent-dark);
   font-size: 12px;
   letter-spacing: 0.04em;
@@ -1374,6 +1374,56 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .settings-preference-card p {
   margin: 4px 0 0;
+}
+
+.theme-preference-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.theme-preference-copy {
+  min-width: 0;
+}
+
+.theme-preference-copy p {
+  margin: 4px 0 0;
+}
+
+.theme-segmented-control {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-width: 276px;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--layout-radius-md);
+  background: var(--surface-muted);
+}
+
+.theme-option {
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.theme-option:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.theme-option.active {
+  border-color: var(--border-subtle);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-subtle);
+  color: var(--accent-dark);
 }
 
 .engine-card-value {
@@ -1852,17 +1902,17 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .about-metric.success {
   background: var(--success-soft);
-  border-color: color-mix(in srgb, var(--success) 22%, white 78%);
+  border-color: color-mix(in srgb, var(--success) 22%, var(--border-subtle) 78%);
 }
 
 .about-metric.error {
   background: var(--danger-soft);
-  border-color: color-mix(in srgb, var(--danger) 22%, white 78%);
+  border-color: color-mix(in srgb, var(--danger) 22%, var(--border-subtle) 78%);
 }
 
 .about-metric.skip {
   background: var(--warning-soft);
-  border-color: color-mix(in srgb, var(--warning) 24%, white 76%);
+  border-color: color-mix(in srgb, var(--warning) 24%, var(--border-subtle) 76%);
 }
 
 .about-metric.total {
@@ -2197,7 +2247,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .font-select-trigger:hover {
   transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--accent) 26%, white 74%);
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--border-subtle) 74%);
   background: var(--surface-hover);
 }
 
@@ -2298,7 +2348,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 .font-select-option.selected {
-  background: color-mix(in srgb, var(--accent-soft) 30%, white 70%);
+  background: color-mix(in srgb, var(--accent-soft) 70%, var(--surface-panel) 30%);
 }
 
 .font-select-option.selected .font-select-option-mark {
@@ -2459,7 +2509,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 .result-output-row.success {
-  border-color: color-mix(in srgb, var(--success) 22%, white 78%);
+  border-color: color-mix(in srgb, var(--success) 22%, var(--border-subtle) 78%);
   background: var(--success-soft);
 }
 
@@ -2494,27 +2544,27 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 .result-status-tag.success {
-  background: color-mix(in srgb, var(--success-soft) 92%, white 8%);
+  background: color-mix(in srgb, var(--success-soft) 92%, var(--surface-panel) 8%);
   color: var(--success);
 }
 
 .result-status-tag.error {
-  background: color-mix(in srgb, var(--danger-soft) 92%, white 8%);
+  background: color-mix(in srgb, var(--danger-soft) 92%, var(--surface-panel) 8%);
   color: var(--danger);
 }
 
 .result-status-tag.skip {
-  background: color-mix(in srgb, var(--warning-soft) 92%, white 8%);
+  background: color-mix(in srgb, var(--warning-soft) 92%, var(--surface-panel) 8%);
   color: var(--warning);
 }
 
 .result-detail-row.error {
-  border-color: color-mix(in srgb, var(--danger) 22%, white 78%);
+  border-color: color-mix(in srgb, var(--danger) 22%, var(--border-subtle) 78%);
   background: var(--danger-soft);
 }
 
 .result-detail-row.skip {
-  border-color: color-mix(in srgb, var(--warning) 24%, white 76%);
+  border-color: color-mix(in srgb, var(--warning) 24%, var(--border-subtle) 76%);
   background: var(--warning-soft);
 }
 
@@ -2587,6 +2637,15 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   .settings-path-grid,
   .overview-card-grid {
     grid-template-columns: 1fr;
+  }
+
+  .theme-preference-card {
+    grid-template-columns: 1fr;
+  }
+
+  .theme-segmented-control {
+    width: 100%;
+    min-width: 0;
   }
 }
 
@@ -2935,7 +2994,8 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   .settings-action-btn,
   .update-check-btn,
   .font-select-trigger,
-  .file-select {
+  .file-select,
+  .theme-option {
     min-height: var(--touch-target-min);
   }
 

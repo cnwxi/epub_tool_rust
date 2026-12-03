@@ -30,6 +30,7 @@ import type {
   TaskRequest,
   TaskResult,
   TaskType,
+  ThemeMode,
   UpdateCheckState,
 } from "./types";
 
@@ -158,7 +159,13 @@ const defaultSettings: AppSettings = {
   autoOpenLogFile: false,
   autoCheckUpdates: true,
   keepHistoryCount: 10,
+  theme: "light",
 };
+const themeModeOptions: Array<{ value: ThemeMode; label: string }> = [
+  { value: "light", label: "浅色" },
+  { value: "dark", label: "深色" },
+  { value: "system", label: "跟随系统" },
+];
 const ocrCharPolicyOptions: Array<{
   value: OcrCharPolicy;
   label: string;
@@ -332,6 +339,10 @@ const normalizeSettings = (value: unknown): AppSettings => {
       typeof raw.keepHistoryCount === "number"
         ? raw.keepHistoryCount
         : defaultSettings.keepHistoryCount,
+    theme:
+      raw.theme === "light" || raw.theme === "dark" || raw.theme === "system"
+        ? raw.theme
+        : defaultSettings.theme,
   };
 };
 
@@ -441,6 +452,36 @@ const settings = usePersistentState<AppSettings>(
   "epub-tool.settings",
   defaultSettings,
   normalizeSettings,
+);
+const systemThemeMediaQuery =
+  typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia("(prefers-color-scheme: dark)")
+    : null;
+const systemThemeIsDark = ref(systemThemeMediaQuery?.matches ?? false);
+const resolvedTheme = computed<"light" | "dark">(() => {
+  if (settings.value.theme === "dark") {
+    return "dark";
+  }
+  if (settings.value.theme === "system" && systemThemeIsDark.value) {
+    return "dark";
+  }
+  return "light";
+});
+const resolvedThemeLabel = computed(() =>
+  resolvedTheme.value === "dark" ? "深色" : "浅色",
+);
+const syncSystemTheme = () => {
+  systemThemeIsDark.value = systemThemeMediaQuery?.matches ?? false;
+};
+let removeSystemThemeListener: (() => void) | null = null;
+watch(
+  resolvedTheme,
+  (theme) => {
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.theme = theme;
+    }
+  },
+  { immediate: true },
 );
 const fontDecryptSettings = usePersistentState<FontDecryptSettings>(
   "epub-tool.font-decrypt-settings",
@@ -2533,6 +2574,21 @@ onMounted(async () => {
   if (typeof window !== "undefined") {
     document.addEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
 
+    if (systemThemeMediaQuery) {
+      syncSystemTheme();
+      if (typeof systemThemeMediaQuery.addEventListener === "function") {
+        systemThemeMediaQuery.addEventListener("change", syncSystemTheme);
+        removeSystemThemeListener = () => {
+          systemThemeMediaQuery.removeEventListener("change", syncSystemTheme);
+        };
+      } else if (typeof systemThemeMediaQuery.addListener === "function") {
+        systemThemeMediaQuery.addListener(syncSystemTheme);
+        removeSystemThemeListener = () => {
+          systemThemeMediaQuery.removeListener(syncSystemTheme);
+        };
+      }
+    }
+
     const handleViewportResize = () => {
       scheduleMasonryBoardMeasurement();
       scheduleCustomScrollbarUpdate();
@@ -2658,6 +2714,8 @@ onBeforeUnmount(() => {
   }
   pendingTaskEvents.length = 0;
   removeViewportResizeListener?.();
+  removeSystemThemeListener?.();
+  removeSystemThemeListener = null;
   masonryResizeObserver?.disconnect();
   masonryResizeObserver = null;
   if (masonryMeasurementFrame && typeof window !== "undefined") {
@@ -3164,6 +3222,29 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   type="button" @click="openLatestReleasePage">
                   下载最新版本
                 </button>
+              </div>
+            </section>
+
+            <section class="settings-block section-animated-block">
+              <div class="settings-block-head">
+                <div>
+                  <p class="eyebrow">外观</p>
+                  <h2>主题</h2>
+                  <p class="muted">选择浅色、深色，或跟随系统设置自动切换。</p>
+                </div>
+              </div>
+              <div class="settings-preference-card theme-preference-card settings-interactive-card">
+                <div class="theme-preference-copy">
+                  <strong>主题配色</strong>
+                  <p>当前显示：{{ resolvedThemeLabel }}</p>
+                </div>
+                <div class="theme-segmented-control" role="group" aria-label="主题配色">
+                  <button v-for="option in themeModeOptions" :key="option.value" class="theme-option"
+                    :class="{ active: settings.theme === option.value }" :aria-pressed="settings.theme === option.value"
+                    type="button" @click="settings.theme = option.value">
+                    {{ option.label }}
+                  </button>
+                </div>
               </div>
             </section>
 
