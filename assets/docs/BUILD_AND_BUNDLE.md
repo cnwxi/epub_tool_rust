@@ -86,7 +86,7 @@ Android 构建前可单独校验移动模型：
 npm run build:verify-ocr-model:int8
 ```
 
-该命令在宿主机使用相同 ONNX Runtime 校验 int8 模型的输入输出形状与类别数。真机仍需回归 NNAPI/XNNPACK 初始化、CPU 回退、字体解密输出和 APK 资源解包。
+该命令在宿主机使用相同 ONNX Runtime 校验 int8 模型的输入输出形状与类别数。已在 Android 16 arm64 模拟器验证：debug APK 可安装启动并将 int8 模型解包到 `runtime-resources/ocr-models/`；独立 OCR 冒烟程序分别走 NNAPI、XNNPACK 和 CPU 三条路径完成字体加密→OCR 解密，三者的失败标记数与可见文本一致。仍建议在真实设备上补一次同类回归。
 
 根目录 `.github/workflows/build.yml` 同时构建桌面矩阵和 Android 四 ABI：`aarch64`、`armv7`、`x86_64`、`i686`。发布 job 等待所有平台成功后汇总同一 release 的资产。
 

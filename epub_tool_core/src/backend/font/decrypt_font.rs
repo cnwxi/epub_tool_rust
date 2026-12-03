@@ -1094,7 +1094,10 @@ fn build_android_session(model_path: &Path) -> Result<Session, String> {
         .with_execution_providers([ort::ep::NNAPI::default().with_disable_cpu(true).build()])
     {
         Ok(mut builder) => match builder.commit_from_file(model_path) {
-            Ok(session) => return Ok(session),
+            Ok(session) => {
+                eprintln!("OCR 使用 NNAPI 执行提供程序");
+                return Ok(session);
+            }
             Err(error) => eprintln!("NNAPI OCR Session 初始化失败，尝试 XNNPACK: {error}"),
         },
         Err(error) => eprintln!("NNAPI OCR 注册失败，尝试 XNNPACK: {error}"),
@@ -1117,12 +1120,16 @@ fn build_android_session(model_path: &Path) -> Result<Session, String> {
         None => ort::ep::XNNPACK::default().build(),
     };
     match builder.with_execution_providers([xnnpack]) {
-        Ok(mut builder) => builder.commit_from_file(model_path).map_err(|error| {
-            format!(
+        Ok(mut builder) => match builder.commit_from_file(model_path) {
+            Ok(session) => {
+                eprintln!("OCR 使用 XNNPACK 执行提供程序");
+                Ok(session)
+            }
+            Err(error) => Err(format!(
                 "加载 XNNPACK OCR 模型失败 {}: {error}",
                 model_path.display()
-            )
-        }),
+            )),
+        },
         Err(error) => Err(format!("注册 XNNPACK OCR 失败: {error}")),
     }
 }
