@@ -1065,10 +1065,17 @@ fn cpu_session_builder() -> Result<ort::session::builder::SessionBuilder, String
 /// Attempts the Android execution-provider chain. Kept outside a `cfg` block
 /// so the provider wiring is still type-checked on desktop builds, where both
 /// registrations simply report that their feature is unavailable.
+///
+/// `ort` silently ignores execution-provider registration failures by default;
+/// without `error_on_failure` a failed NNAPI registration still returns an Ok
+/// builder that commits a CPU session, so XNNPACK would never be attempted and
+/// the log would misreport NNAPI.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn build_android_session(model_path: &Path) -> Result<Session, String> {
-    match cpu_session_builder()?
-        .with_execution_providers([ort::ep::NNAPI::default().with_disable_cpu(true).build()])
+    match cpu_session_builder()?.with_execution_providers([ort::ep::NNAPI::default()
+        .with_disable_cpu(true)
+        .build()
+        .error_on_failure()])
     {
         Ok(mut builder) => match builder.commit_from_file(model_path) {
             Ok(session) => {
@@ -1093,8 +1100,9 @@ fn build_android_session(model_path: &Path) -> Result<Session, String> {
     let xnnpack = match threads {
         Some(threads) => ort::ep::XNNPACK::default()
             .with_intra_op_num_threads(threads)
-            .build(),
-        None => ort::ep::XNNPACK::default().build(),
+            .build()
+            .error_on_failure(),
+        None => ort::ep::XNNPACK::default().build().error_on_failure(),
     };
     match builder.with_execution_providers([xnnpack]) {
         Ok(mut builder) => match builder.commit_from_file(model_path) {
@@ -1117,10 +1125,12 @@ fn build_android_session(model_path: &Path) -> Result<Session, String> {
 fn create_ocr_session(model_path: &Path) -> Result<Session, String> {
     #[cfg(target_os = "android")]
     if std::env::var_os("EPUB_TOOL_OCR_DISABLE_EP").is_none() {
-        if let Ok(session) = build_android_session(model_path) {
-            return Ok(session);
+        match build_android_session(model_path) {
+            Ok(session) => return Ok(session),
+            Err(error) => {
+                eprintln!("Android OCR 执行提供程序不可用，回退 CPU: {error}");
+            }
         }
-        eprintln!("Android OCR 执行提供程序不可用，回退 CPU");
     }
     cpu_session_builder()?
         .commit_from_file(model_path)
