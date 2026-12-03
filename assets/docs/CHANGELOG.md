@@ -17,6 +17,7 @@ Android 启用字体 OCR：新增 int8 QDQ 量化模型 `PP-OCRv6_small_rec_int8
 Android 构建启用 core 的 `font` feature 并打包 int8 OCR 模型；平台能力开放字体扫描、加密与 OCR 解密入口，目录扫描和路径打开仍保持桌面专属。<br>
 新增 `npm run build:verify-ocr-model:int8`，用同一 ONNX Runtime 校验 int8 模型的输入输出形状与 CTC 类别数。<br>
 工作区改为流式存储：仅 CSS 与 XHTML/HTML 默认进内存，图片、字体、OPF、NCX 等资产按输入 ZIP 索引惰性读取；任务生成的新资源写入单一临时 spool 文件，输出时流式复制。64 MB 单图片 EPUB 的 `reformat_epub` 峰值 RSS 由约 147 MB 降至约 13 MB，耗时基本不变。<br>
+修复 Android 字体扫描命令仍返回“Android 不支持字体扫描或 OCR”占位错误的问题，字体列表、字体加密与 OCR 字体解密入口在 Android 上可用。<br>
 Android 工作区临时目录改用应用缓存目录，工作区销毁时自动清理；新增流式存储单元测试，覆盖懒加载、spool 写入和字节级往返。<br>
 
 ### 26.11.30
