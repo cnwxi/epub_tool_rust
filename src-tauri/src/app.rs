@@ -45,7 +45,9 @@ fn setup_window_effects(app: &tauri::App) -> Result<(), String> {
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(tauri_plugin_fs::init());
+    let builder = builder
+        .plugin(tauri_plugin_android_fs::init())
+        .plugin(tauri_plugin_fs::init());
     let app = builder
         .setup(|app| {
             app.manage(PersistedStore::load(app.handle()));
@@ -65,15 +67,20 @@ pub fn run() {
             commands::tasks::list_font_targets_batch,
             commands::state::load_persisted_state,
             commands::files::open_path,
+            commands::files::prune_cache,
             commands::files::read_image_preview,
             commands::files::resolve_input_sources,
             commands::tasks::run_epub_task,
             commands::state::save_persisted_state,
             commands::files::validate_output_directory,
             #[cfg(target_os = "android")]
+            commands::files::export_results_to_directory,
+            #[cfg(target_os = "android")]
             commands::files::export_output,
             #[cfg(target_os = "android")]
             commands::files::export_log,
+            #[cfg(target_os = "android")]
+            commands::files::pick_export_directory,
             #[cfg(target_os = "android")]
             commands::files::stage_source_for_task,
             #[cfg(target_os = "android")]

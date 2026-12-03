@@ -18,7 +18,7 @@ Vue / TypeScript
 
 ## 平台边界
 
-桌面与 Android 使用唯一 `frontend/src/App.vue` 入口、protobuf 协议、命令适配器和任务引擎。`runtime/files.rs` 定义 `PlatformFiles`，按目标系统编译 `desktop_files.rs` 或 `android_files.rs`。Android 先将系统 URI 暂存到独立的应用缓存目录，保留文件名与任务后缀，读取失败时清理本次半成品，再把普通文件路径传入核心；结果通过系统保存对话框导出。外部打开事件排队后由前端读取。
+桌面与 Android 使用唯一 `frontend/src/App.vue` 入口、protobuf 协议、命令适配器和任务引擎。`runtime/files.rs` 定义 `PlatformFiles`，按目标系统编译 `desktop_files.rs` 或 `android_files.rs`。Android 先将系统 URI 暂存到独立的应用缓存目录，保留文件名与任务后缀，读取失败时清理本次半成品，再把普通文件路径传入核心；结果可逐个通过系统保存对话框导出，也可通过 SAF 目录选择器一次导出全部结果。外部打开事件排队后由前端读取。
 
 能力查询控制目录选择、扫描、路径打开和字体入口。桌面启用 core 的 `font` feature；Android 不链接字体/OCR，OpenCC 从 APK 资源提取至应用数据目录。设置和历史使用同一持久化服务，Android 文件位于应用沙箱。核心保留独立的 crate 和类型化接口，应用通过 Cargo `path` 使用同仓库的 `epub_tool_core/` 源码，不需要单独检出或发布核心。
 
@@ -117,6 +117,7 @@ Stylo 负责选择器、级联和计算样式。外链 CSS、递归 `@import`、
 - 任务产生的新资源（例如压缩后的图片、重构后的字体、OCR 失败字形 PNG）统一追加到工作区的单个临时 spool 文件，`MemberStorage` 只保存偏移和长度，避免为每张图片保留 `Vec<u8>`。
 - 输出时按成员流式复制：内存成员直接写入，ZIP 成员从输入包按索引读取并复制，spool 成员按偏移读取；单成员使用 64 KiB 缓冲，不构造完整输出映射。
 - 工作区临时目录由 `EngineConfig::temp_dir` 指定；Android 使用应用缓存目录，桌面回退到系统临时目录。工作区 `Drop` 时清理整个临时目录，成功、失败和跳过路径都不会遗留文件。
+- Android 导入暂存与结果缓存按“历史记录条数”保留：任务完成、清空历史、调整保留条数及启动恢复后，未被历史、当前结果或队列引用的缓存文件会被删除；已导出到系统存储的文件不在清理范围内。
 - `members_size()` 仅用于测试；生产代码通过 `member_names`、`read_member`、`with_member_bytes`、`insert_member`、`take_member_storage` 和 `replace_members` 访问成员。
 
 实测：64 MB 单图片 EPUB 执行 `reformat_epub`，峰值 RSS 由约 147 MB 降至约 13 MB，耗时基本不变（约 0.9 s）。基准入口为 `epub_tool_core/tests/workspace_streaming_benchmark.rs`，默认忽略，通过 `EPUB_TOOL_BENCH_EPUB` 指定输入。图片压缩、封面替换和字体任务均按单资源处理，不再把全部图片或字体同时读入内存。

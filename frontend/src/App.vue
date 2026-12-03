@@ -266,6 +266,7 @@ const {
   collectEpubFiles,
   exportLog,
   exportOutput,
+  exportResultsToDirectory,
   stageSourceForTask,
   takeOpenedSources,
   getLogPath,
@@ -274,7 +275,9 @@ const {
   isTauriRuntime,
   listFontTargetsBatch,
   openPath,
+  pickExportDirectory,
   platformCapabilities,
+  pruneCache,
   readImagePreview,
   refreshPlatformCapabilities,
   resolveInputSources,
@@ -394,12 +397,28 @@ const normalizeTaskHistory = (value: unknown): TaskHistoryEntry[] => {
     return [];
   }
 
-  return value.filter(
-    (entry): entry is TaskHistoryEntry =>
-      Boolean(entry) &&
-      typeof entry === "object" &&
-      taskSections.includes((entry as Partial<TaskHistoryEntry>).taskType as TaskType),
-  );
+  return value
+    .filter(
+      (entry): entry is TaskHistoryEntry =>
+        Boolean(entry) &&
+        typeof entry === "object" &&
+        taskSections.includes((entry as Partial<TaskHistoryEntry>).taskType as TaskType),
+    )
+    .map((entry) => {
+      const outputs = Array.isArray(entry.outputs)
+        ? entry.outputs.filter(
+          (path): path is string => typeof path === "string" && path.length > 0,
+        )
+        : [];
+      const firstOutput =
+        typeof entry.firstOutput === "string" && entry.firstOutput
+          ? entry.firstOutput
+          : outputs[0] ?? null;
+      if (firstOutput && !outputs.includes(firstOutput)) {
+        outputs.unshift(firstOutput);
+      }
+      return { ...entry, outputs, firstOutput };
+    });
 };
 
 const normalizeTaskAggregateStats = (value: unknown): TaskAggregateStats => {
@@ -530,6 +549,10 @@ const taskHistory = usePersistentState<TaskHistoryEntry[]>(
   "epub-tool.task-history",
   [],
   normalizeTaskHistory,
+  () => {
+    taskHistory.value = taskHistory.value.slice(0, historyLimit.value);
+    scheduleCachePrune();
+  },
 );
 const taskAggregateStats = usePersistentState<TaskAggregateStats>(
   "epub-tool.aggregate-stats",
@@ -549,6 +572,55 @@ const taskResultByType = ref<Record<TaskType, TaskResult | null>>(
 );
 const progress = ref(0);
 const taskRunning = ref(false);
+const batchExporting = ref(false);
+let cachePruneTimer = 0;
+const retainedCachePaths = (): string[] => {
+  const retained = new Set<string>();
+  for (const entry of taskHistory.value) {
+    for (const output of entry.outputs ?? []) {
+      retained.add(output);
+    }
+    if (entry.firstOutput) {
+      retained.add(entry.firstOutput);
+    }
+  }
+  for (const result of Object.values(taskResultByType.value)) {
+    for (const output of result?.outputs ?? []) {
+      retained.add(output);
+    }
+  }
+  for (const queue of Object.values(taskFilesByType.value)) {
+    for (const item of queue) {
+      retained.add(item.path);
+      if (item.coverPath) {
+        retained.add(item.coverPath);
+      }
+    }
+  }
+  return [...retained];
+};
+const pruneCachedFiles = async () => {
+  if (!isTauriRuntime() || taskRunning.value) {
+    return;
+  }
+  try {
+    await pruneCache(retainedCachePaths());
+  } catch {
+    // Cache cleanup is best effort and must never interrupt task flow.
+  }
+};
+const scheduleCachePrune = () => {
+  if (!isTauriRuntime() || typeof window === "undefined") {
+    return;
+  }
+  if (cachePruneTimer) {
+    window.clearTimeout(cachePruneTimer);
+  }
+  cachePruneTimer = window.setTimeout(() => {
+    cachePruneTimer = 0;
+    void pruneCachedFiles();
+  }, 400);
+};
 const runningTaskContext = ref<TaskRunContext | null>(null);
 const runningTaskType = computed(() => runningTaskContext.value?.taskType ?? null);
 const taskStatus = ref("待命");
@@ -1652,16 +1724,19 @@ const removeFile = (path: string) => {
   files.value = files.value.filter((item) => item.path !== path);
   if (snapshot.some((item) => item.path === selectedFilePath.value && item.path === path)) {
     ensureSelectedFile(nextSelectedPath);
+    scheduleCachePrune();
     return;
   }
 
   ensureSelectedFile();
+  scheduleCachePrune();
 };
 
 const clearFiles = () => {
   files.value.forEach(releaseCoverPreview);
   files.value = [];
   selectedFilePath.value = "";
+  scheduleCachePrune();
 };
 
 const handleBrowserFiles = (event: Event) => {
@@ -2070,13 +2145,15 @@ const formatHistoryTime = (value: string): string =>
   }).format(new Date(value));
 
 const rememberTask = (taskType: TaskType, taskResult: TaskResult) => {
+  const outputs = [...taskResult.outputs];
   const entry: TaskHistoryEntry = {
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
     taskType,
     status: taskResult.status,
     summary: taskResult.summary,
-    firstOutput: taskResult.outputs[0] ?? null,
+    firstOutput: outputs[0] ?? null,
+    outputs,
   };
   taskHistory.value = [entry, ...taskHistory.value].slice(0, historyLimit.value);
   taskAggregateStats.value = {
@@ -2085,6 +2162,7 @@ const rememberTask = (taskType: TaskType, taskResult: TaskResult) => {
     failed: taskAggregateStats.value.failed + taskResult.summary.failed,
     skipped: taskAggregateStats.value.skipped + taskResult.summary.skipped,
   };
+  scheduleCachePrune();
 };
 
 const syncQueueWithResult = (taskType: TaskType, taskResult: TaskResult) => {
@@ -2124,6 +2202,7 @@ const createRunningTaskResult = (total: number): TaskResult => ({
 
 const clearHistory = () => {
   taskHistory.value = [];
+  scheduleCachePrune();
 };
 
 const maybeOpenFollowUpTargets = (taskResult: TaskResult) => {
@@ -2441,6 +2520,48 @@ const openOutputFolder = async (path: string) => {
   } catch (error) { taskStatus.value = toErrorMessage(error, "导出失败"); }
 };
 
+const exportOutputsToDirectory = async (outputs: string[]) => {
+  if (!isMobile.value || outputs.length === 0 || batchExporting.value) {
+    return;
+  }
+  batchExporting.value = true;
+  try {
+    const directory = await pickExportDirectory();
+    if (!directory) {
+      return;
+    }
+    const report = await exportResultsToDirectory(directory, outputs);
+    taskStatus.value = report.failed.length
+      ? `已导出 ${report.exported} 项，${report.failed.length} 项失败`
+      : `已导出 ${report.exported} 项结果`;
+  } catch (error) {
+    taskStatus.value = toErrorMessage(error, "批量导出失败");
+  } finally {
+    batchExporting.value = false;
+  }
+};
+
+const exportAllResults = () => {
+  const taskType = activeTask.value;
+  if (!taskType) {
+    return;
+  }
+  void exportOutputsToDirectory(taskResultByType.value[taskType]?.outputs ?? []);
+};
+
+const exportHistoryEntry = (entry: TaskHistoryEntry) => {
+  if (!isMobile.value) {
+    if (entry.firstOutput) {
+      void openOutputFolder(entry.firstOutput);
+    }
+    return;
+  }
+  const outputs = entry.outputs?.length
+    ? entry.outputs
+    : entry.firstOutput ? [entry.firstOutput] : [];
+  void exportOutputsToDirectory(outputs);
+};
+
 const toggleFontFamily = (filePath: string, family: string) => {
   const target = files.value.find((item) => item.path === filePath);
   if (!target) {
@@ -2542,6 +2663,7 @@ watch(
   () => {
     settings.value.keepHistoryCount = historyLimit.value;
     taskHistory.value = taskHistory.value.slice(0, historyLimit.value);
+    scheduleCachePrune();
   },
 );
 
@@ -2985,7 +3107,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     </div>
 
                     <div class="settings-stack">
-                      <p v-if="isMobile" class="muted">结果暂存在应用内。处理完成后，点击结果文件导出到保存位置。</p>
+                      <p v-if="isMobile" class="muted">结果仅暂存，请及时导出。处理完成后，点击结果文件导出到保存位置。</p>
                       <label v-else class="field task-field-card">
                         <span>输出目录</span>
                         <input :value="outputDir || '默认：源文件同级目录'" readonly type="text" />
@@ -3110,7 +3232,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   </article>
 
                   <TaskResultPanel v-else-if="card === 'task-result'" :result="result" :is-mobile="isMobile"
-                    @open-output="openOutputFolder" />
+                    :exporting="batchExporting" @export-all="exportAllResults" @open-output="openOutputFolder" />
 
                   <TaskLogPanel v-else-if="card === 'task-log'" :logs="logs"
                     :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
@@ -3157,7 +3279,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 <button class="ghost-btn settings-action-btn history-action-btn" type="button" @click="clearHistory">
                   清空历史
                 </button>
-                <p class="muted">展示本地已完成任务记录。</p>
+                <p class="muted">展示本地已完成任务记录；仅保留最近 {{ historyLimit }} 条任务的结果缓存。</p>
               </div>
               <div class="history-list">
                 <div v-if="recentHistory.length === 0" class="empty-state">
@@ -3172,8 +3294,8 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       {{ entry.summary.success }}/{{ entry.summary.total }}
                     </p>
                   </div>
-                  <button v-if="entry.firstOutput" class="ghost-btn settings-action-btn history-action-btn" type="button"
-                    @click="openOutputFolder(entry.firstOutput)">
+                  <button v-if="entry.firstOutput || entry.outputs?.length" class="ghost-btn settings-action-btn history-action-btn" type="button"
+                    @click="exportHistoryEntry(entry)">
                     {{ isMobile ? "导出结果" : "打开输出文件夹" }}
                   </button>
                 </div>
@@ -3364,7 +3486,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 <p class="eyebrow">输出规则</p>
                 <h2>{{ isMobile ? "保存处理结果" : "子功能输出目录" }}</h2>
               </div>
-              <p v-if="isMobile" class="muted">处理结果暂存在应用缓存中，请在结果区点击“导出”并选择保存位置。</p>
+              <p v-if="isMobile" class="muted">结果仅暂存，请及时导出；超出“历史记录条数”的缓存结果会自动清理。</p>
               <p v-else class="muted">每个子功能都会独立记住上一次输出位置，未设置时默认输出到源文件同级目录。</p>
               <div v-if="!isMobile" class="about-path-grid">
                 <div v-for="item in outputDirectorySummary" :key="item.taskType" class="about-path-card">

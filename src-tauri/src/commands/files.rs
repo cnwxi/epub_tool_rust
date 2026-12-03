@@ -95,6 +95,81 @@ fn detect_preview_image_mime(bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
+#[cfg(target_os = "android")]
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchExportReport {
+    exported: usize,
+    failed: Vec<String>,
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn pick_export_directory(app: AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_android_fs::AndroidFsExt;
+
+    let api = app.android_fs_async();
+    let selected = api
+        .picker()
+        .pick_dir(None, false)
+        .await
+        .map_err(|error| format!("选择导出目录失败: {error}"))?;
+    if let Some(uri) = &selected {
+        let _ = api.picker().persist_uri_permission(uri).await;
+    }
+    selected
+        .map(|uri| {
+            uri.to_json_string()
+                .map_err(|error| format!("序列化导出目录失败: {error}"))
+        })
+        .transpose()
+}
+
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn export_results_to_directory(
+    app: AppHandle,
+    directory: String,
+    source_paths: Vec<String>,
+) -> Result<BatchExportReport, String> {
+    use std::io::Write;
+
+    use tauri_plugin_android_fs::{AndroidFsExt, FsUri};
+
+    let directory =
+        FsUri::from_json_str(&directory).map_err(|error| format!("无效的导出目录: {error}"))?;
+    let api = app.android_fs_async();
+    let mut exported = 0;
+    let mut failed = Vec::new();
+    for source in source_paths {
+        let file_name = std::path::Path::new(&source)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("output.epub")
+            .to_string();
+        let result = async {
+            let destination = api
+                .create_new_file(&directory, file_name.as_str(), Some("application/epub+zip"))
+                .await
+                .map_err(|error| error.to_string())?;
+            let mut input = fs::File::open(&source)
+                .map_err(|error| format!("读取缓存结果失败 {source}: {error}"))?;
+            let mut output = api
+                .open_file_writable(&destination)
+                .await
+                .map_err(|error| error.to_string())?;
+            std::io::copy(&mut input, &mut output).map_err(|error| error.to_string())?;
+            output.flush().map_err(|error| error.to_string())
+        }
+        .await;
+        match result {
+            Ok(()) => exported += 1,
+            Err(error) => failed.push(format!("{file_name}: {error}")),
+        }
+    }
+    Ok(BatchExportReport { exported, failed })
+}
+
 #[cfg(any(target_os = "android", test))]
 pub struct OpenedSources(Mutex<Vec<String>>);
 
@@ -142,6 +217,15 @@ pub async fn export_output(
     })
     .await
     .map_err(|e| format!("导出文件失败: {e}"))?
+}
+
+#[tauri::command]
+pub async fn prune_cache(app: AppHandle, retained_paths: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::runtime::cache::prune(&app, &retained_paths)
+    })
+    .await
+    .map_err(|error| format!("清理缓存失败: {error}"))?
 }
 
 #[cfg(target_os = "android")]

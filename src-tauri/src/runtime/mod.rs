@@ -1,3 +1,4 @@
+pub(crate) mod cache;
 mod capabilities;
 mod engine;
 mod files;
