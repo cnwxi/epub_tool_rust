@@ -88,20 +88,22 @@ button:focus:not(:focus-visible) {
 .skip-link {
   position: fixed;
   z-index: 100;
-  top: calc(var(--mobile-safe-top, 0px) + 8px);
+  /* Keep the link fully outside the viewport. Android WebViews mis-rendered
+     the old transform-based offset as a small accent-colored strip at the top
+     of the screen. */
+  top: -100vh;
   left: 8px;
   padding: 10px 14px;
   border-radius: var(--layout-radius-sm);
   background: var(--accent);
   color: var(--on-accent);
   text-decoration: none;
-  transform: translateY(calc(-100% - 48px));
 }
 
 .skip-link:focus-visible {
+  top: calc(var(--mobile-safe-top, 0px) + 8px);
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-  transform: none;
 }
 
 .app-shell {
