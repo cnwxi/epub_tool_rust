@@ -1,0 +1,35 @@
+:root {
+  color-scheme: light;
+
+  /* Work surfaces and readable foregrounds */
+  --surface-canvas: #eff3f4;
+  --surface-nav: #e6edef;
+  --surface-panel: #ffffff;
+  --surface-muted: #f4f7f8;
+  --surface-hover: #eaf0f2;
+  --surface-track: #e1e9ec;
+  --border-subtle: #d5dfe3;
+  --border-control: #7b8e97;
+  --text-primary: #182c36;
+  --text-secondary: #51646d;
+
+  /* Primary action, selection and keyboard focus */
+  --accent: #26576b;
+  --accent-hover: #1c475a;
+  --accent-dark: #194454;
+  --accent-soft: #dfedf1;
+  --accent-border: #8daeb9;
+  --focus: #25576b;
+  --on-accent: #ffffff;
+
+  /* Result semantics; pair with explicit labels */
+  --success: #236047;
+  --success-soft: #eaf5ee;
+  --warning: #795010;
+  --warning-soft: #fbf1dc;
+  --danger: #982f3c;
+  --danger-soft: #faecee;
+
+  --shadow-subtle: 0 1px 2px rgb(24 44 54 / 0.05);
+  --shadow-raised: 0 8px 22px rgb(24 44 54 / 0.11);
+}

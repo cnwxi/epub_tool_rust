@@ -334,24 +334,6 @@ const handleBrandEasterClick = () => {
   triggerBrandEasterAnimation();
 };
 
-const detectClientPlatform = (): "windows" | "macos" | "linux" | "web" => {
-  if (typeof window === "undefined") {
-    return "web";
-  }
-
-  const userAgent = window.navigator.userAgent.toLowerCase();
-  if (userAgent.includes("windows")) {
-    return "windows";
-  }
-  if (userAgent.includes("mac os") || userAgent.includes("macintosh")) {
-    return "macos";
-  }
-  if (userAgent.includes("linux")) {
-    return "linux";
-  }
-  return "web";
-};
-
 const normalizeSectionKey = (value: unknown): SectionKey => {
   if (typeof value !== "string") {
     return "overview";
@@ -614,7 +596,6 @@ const dragActive = ref(false);
 const browserFileInput = ref<HTMLInputElement | null>(null);
 const currentLogPath = ref("");
 const currentPersistedStorePath = ref("");
-const clientPlatform = ref<"windows" | "macos" | "linux" | "web">(detectClientPlatform());
 const defaultLogPaths = [
   {
     platform: "Windows",
@@ -686,32 +667,23 @@ const scheduleScrollbarHide = () => {
     sideNavScrollbarVisible.value = false;
   }, SCROLLBAR_AUTO_HIDE_DELAY);
 };
-const handleMasonryWindowResize = () => {
+const observeMasonryBoard = () => {
+  masonryResizeObserver?.disconnect();
+  if (masonryBoardRef.value) masonryResizeObserver?.observe(masonryBoardRef.value);
   scheduleMasonryBoardMeasurement();
 };
-const observeMasonryBoard = () => {
-  if (!masonryResizeObserver) {
-    return;
-  }
-  masonryResizeObserver.disconnect();
-  if (masonryBoardRef.value) {
-    masonryResizeObserver.observe(masonryBoardRef.value);
-  }
-};
+
 const measureMasonryBoard = () => {
   const width = masonryBoardRef.value?.clientWidth ?? 0;
-  if (masonryBoardWidth.value !== width) {
-    masonryBoardWidth.value = width;
-  }
+  if (masonryBoardWidth.value !== width) masonryBoardWidth.value = width;
 };
+
 const scheduleMasonryBoardMeasurement = () => {
   if (typeof window === "undefined") {
     measureMasonryBoard();
     return;
   }
-  if (masonryMeasurementFrame) {
-    return;
-  }
+  if (masonryMeasurementFrame) return;
   masonryMeasurementFrame = window.requestAnimationFrame(() => {
     masonryMeasurementFrame = 0;
     measureMasonryBoard();
@@ -989,88 +961,35 @@ const result = computed<TaskResult | null>({
     }
   },
 });
-const activeTaskLabel = computed(() => {
-  if (!activeTask.value) {
-    return "";
-  }
-  return formatTaskType(activeTask.value);
-});
-const masonryColumnsCount = computed(() => {
-  const width = masonryBoardWidth.value;
-  if (width >= 760) {
-    return 2;
-  }
-  return 1;
-});
-const masonryCards = computed<MasonryCard[]>(() => {
-  if (!isTaskSection.value) {
-    return [];
+const masonryColumnsCount = computed(() => masonryBoardWidth.value >= 760 ? 2 : 1);
+
+const masonryColumns = computed<MasonryCardKey[][]>(() => {
+  const hasFontPanel = isFontTargetTask(activeTask.value);
+  if (masonryColumnsCount.value === 1) {
+    const column: MasonryCardKey[] = ["task-config", "file-queue"];
+    if (hasFontPanel) column.push("font-panel");
+    column.push("task-result", "task-log");
+    return [column];
   }
 
-  const isSingleColumn = masonryColumnsCount.value === 1;
-
-  // 单列顺序：这里改
-  if (isSingleColumn) {
-    const cards: MasonryCard[] = [
-      { key: "task-config", weight: 380 },
-      { key: "file-queue", weight: 300 },
-      { key: "task-result", weight: 220 },
-      { key: "task-log", weight: 320 },
-    ];
-
-    if (isFontTargetTask(activeTask.value)) {
-      cards.splice(2, 0, { key: "font-panel", weight: 340 });
-    }
-
-    return cards;
-  }
-
-  // 双列顺序：这里保留你现在的列偏好逻辑
+  // 固定主要卡片的列偏好，其余卡片放入预估较短的一列。
   const cards: MasonryCard[] = [
     { key: "task-config", weight: 380, preferredColumn: 0 },
     { key: "file-queue", weight: 300, preferredColumn: 1 },
-    { key: "task-log", weight: 320, preferredColumn: 0 },
-    { key: "task-result", weight: 220 },
   ];
+  if (hasFontPanel) cards.push({ key: "font-panel", weight: 340, preferredColumn: 0 });
+  cards.push({ key: "task-log", weight: 320, preferredColumn: 0 }, { key: "task-result", weight: 220 });
 
-  if (isFontTargetTask(activeTask.value)) {
-    cards.splice(2, 0, { key: "font-panel", weight: 340, preferredColumn: 0 });
+  const columns: MasonryCardKey[][] = [[], []];
+  const weights = [0, 0];
+  for (const card of cards) {
+    const target = card.preferredColumn ?? (weights[0] <= weights[1] ? 0 : 1);
+    columns[target].push(card.key);
+    weights[target] += card.weight;
   }
-
-  return cards;
-});
-const masonryColumns = computed<MasonryCard[][]>(() => {
-  const columnCount = masonryColumnsCount.value;
-  const columns: MasonryCard[][] = Array.from({ length: columnCount }, () => []);
-  const columnHeights = Array.from({ length: columnCount }, () => 0);
-
-  for (const card of masonryCards.value) {
-    let targetIndex = 0;
-
-    if (
-      columnCount > 1 &&
-      typeof card.preferredColumn === "number" &&
-      card.preferredColumn >= 0 &&
-      card.preferredColumn < columnCount
-    ) {
-      targetIndex = card.preferredColumn;
-    } else {
-      let minHeight = columnHeights[0] ?? 0;
-      for (let index = 1; index < columnHeights.length; index += 1) {
-        const currentHeight = columnHeights[index] ?? 0;
-        if (currentHeight < minHeight) {
-          minHeight = currentHeight;
-          targetIndex = index;
-        }
-      }
-    }
-
-    columns[targetIndex]?.push(card);
-    columnHeights[targetIndex] += card.weight;
-  }
-
   return columns;
 });
+
 const activeTaskDescription = computed(() => {
   switch (activeTask.value) {
     case "reformat_epub":
@@ -1097,7 +1016,6 @@ const activeTaskDescription = computed(() => {
       return "";
   }
 });
-const appShellClassName = computed(() => `platform-${clientPlatform.value}`);
 const outputDirectorySummary = computed(() =>
   taskSections.map((taskType) => ({
     taskType,
@@ -1154,7 +1072,7 @@ const aboutChartStyle = computed(() => {
   const total = aboutStats.value.total;
   if (total <= 0) {
     return {
-      background: "conic-gradient(rgba(20, 33, 61, 0.08) 0deg 360deg)",
+      background: "var(--surface-track)",
     };
   }
 
@@ -1171,10 +1089,10 @@ const aboutChartStyle = computed(() => {
 
   return {
     background: `conic-gradient(
-      rgba(188, 227, 208, 0.98) 0deg ${successDeg}deg,
-      rgba(247, 220, 166, 0.98) ${successDeg}deg ${successDeg + skippedDeg}deg,
-      rgba(244, 191, 183, 0.98) ${successDeg + skippedDeg}deg ${successDeg + skippedDeg + failedDeg}deg,
-      rgba(20, 33, 61, 0.08) ${successDeg + skippedDeg + failedDeg}deg 360deg
+      var(--success) 0deg ${successDeg}deg,
+      var(--warning) ${successDeg}deg ${successDeg + skippedDeg}deg,
+      var(--danger) ${successDeg + skippedDeg}deg ${successDeg + skippedDeg + failedDeg}deg,
+      var(--surface-track) ${successDeg + skippedDeg + failedDeg}deg 360deg
     )`,
   };
 });
@@ -2571,14 +2489,9 @@ watch(activeSection, (section) => {
       });
     }
   }
-
-  scheduleMasonryBoardMeasurement();
 }, { flush: "post" });
 
-watch(() => masonryBoardRef.value, () => {
-  observeMasonryBoard();
-  scheduleMasonryBoardMeasurement();
-}, { flush: "post" });
+watch(masonryBoardRef, observeMasonryBoard, { flush: "post" });
 
 watch(() => workspaceRef.value, async () => {
   await nextTick();
@@ -2659,46 +2572,30 @@ watch(
 
 let unlistenOpened: (() => void) | null = null;
 let unlistenDrop: (() => void) | null = null;
-let removeMasonryResizeListener: (() => void) | null = null;
-let removeCustomScrollbarResizeListener: (() => void) | null = null;
+let removeViewportResizeListener: (() => void) | null = null;
 
 onMounted(async () => {
   if (typeof window !== "undefined") {
-    clientPlatform.value = detectClientPlatform();
     document.addEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
 
-    if (typeof ResizeObserver !== "undefined") {
-      masonryResizeObserver = new ResizeObserver(() => {
-        scheduleMasonryBoardMeasurement();
-      });
-      window.addEventListener("resize", handleMasonryWindowResize);
-      removeMasonryResizeListener = () => {
-        masonryResizeObserver?.disconnect();
-        masonryResizeObserver = null;
-        window.removeEventListener("resize", handleMasonryWindowResize);
-      };
-    } else {
-      window.addEventListener("resize", handleMasonryWindowResize);
-      removeMasonryResizeListener = () => {
-        window.removeEventListener("resize", handleMasonryWindowResize);
-      };
-    }
-
-    const handleCustomScrollbarViewportResize = () => {
+    const handleViewportResize = () => {
+      scheduleMasonryBoardMeasurement();
       scheduleCustomScrollbarUpdate();
     };
-    window.addEventListener("resize", handleCustomScrollbarViewportResize);
-    removeCustomScrollbarResizeListener = () => {
-      window.removeEventListener("resize", handleCustomScrollbarViewportResize);
+    window.addEventListener("resize", handleViewportResize);
+    removeViewportResizeListener = () => {
+      window.removeEventListener("resize", handleViewportResize);
     };
 
     if (typeof ResizeObserver !== "undefined") {
+      masonryResizeObserver = new ResizeObserver(scheduleMasonryBoardMeasurement);
       customScrollbarResizeObserver = new ResizeObserver(() => {
         scheduleCustomScrollbarUpdate();
       });
     }
   }
 
+  observeMasonryBoard();
   sideNavShellRef.value?.addEventListener("scroll", handleSideNavScroll, { passive: true });
   workspaceRef.value?.addEventListener("scroll", handleWorkspaceScroll, { passive: true });
   if (customScrollbarResizeObserver) {
@@ -2752,8 +2649,6 @@ onMounted(async () => {
 
   if (!isTauriRuntime()) {
     await nextTick();
-    observeMasonryBoard();
-    scheduleMasonryBoardMeasurement();
     scheduleCustomScrollbarUpdate();
     return;
   }
@@ -2786,8 +2681,6 @@ onMounted(async () => {
     });
   }
   await nextTick();
-  observeMasonryBoard();
-  scheduleMasonryBoardMeasurement();
   scheduleCustomScrollbarUpdate();
 });
 
@@ -2800,10 +2693,6 @@ onBeforeUnmount(() => {
   if (aboutAnimationFrame && typeof window !== "undefined") {
     window.cancelAnimationFrame(aboutAnimationFrame);
   }
-  if (masonryMeasurementFrame && typeof window !== "undefined") {
-    window.cancelAnimationFrame(masonryMeasurementFrame);
-    masonryMeasurementFrame = 0;
-  }
   if (customScrollbarAnimationFrame && typeof window !== "undefined") {
     window.cancelAnimationFrame(customScrollbarAnimationFrame);
     customScrollbarAnimationFrame = 0;
@@ -2813,8 +2702,13 @@ onBeforeUnmount(() => {
     taskEventFlushFrame = 0;
   }
   pendingTaskEvents.length = 0;
-  removeMasonryResizeListener?.();
-  removeCustomScrollbarResizeListener?.();
+  removeViewportResizeListener?.();
+  masonryResizeObserver?.disconnect();
+  masonryResizeObserver = null;
+  if (masonryMeasurementFrame && typeof window !== "undefined") {
+    window.cancelAnimationFrame(masonryMeasurementFrame);
+    masonryMeasurementFrame = 0;
+  }
   if (typeof document !== "undefined") {
     document.removeEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
   }
@@ -2837,7 +2731,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 </script>
 
 <template>
-  <div class="app-shell" :class="appShellClassName">
+  <div class="app-shell">
     <div class="side-nav-frame">
       <div ref="sideNavShellRef" class="side-nav-shell">
         <div ref="sideNavContentRef">
@@ -2857,10 +2751,10 @@ activeSection.value = normalizeSectionKey(activeSection.value);
     </div>
 
     <div class="workspace-frame">
-      <div ref="workspaceRef" class="workspace-shell">
-        <main ref="workspaceContentRef" class="workspace">
+      <main ref="workspaceRef" class="workspace-shell" aria-labelledby="workspace-title" tabindex="0">
+        <div ref="workspaceContentRef" class="workspace">
           <section v-if="updateNoticeVisible && updateStatus === 'available'"
-            class="update-toast glass-strong workspace-animated-block">
+            class="update-toast workspace-animated-block">
             <div class="update-toast-copy">
               <p class="eyebrow">版本更新</p>
               <strong class="content-animated-value">发现新版本 v{{ latestVersion }}</strong>
@@ -2880,24 +2774,24 @@ activeSection.value = normalizeSectionKey(activeSection.value);
           <header class="workspace-header workspace-animated-header">
             <div>
               <p class="eyebrow">{{ headerEyebrow }}</p>
-              <h2 class="content-animated-value">{{ activeTitle }}</h2>
+              <h1 id="workspace-title" class="content-animated-value">{{ activeTitle }}</h1>
               <p class="muted content-animated-value">{{ activeDescription }}</p>
             </div>
           </header>
 
           <section v-if="activeSection === 'overview'" class="overview-panel section-animated-panel">
             <section class="about-dashboard section-animated-block">
-              <article class="about-card glass-medium">
+              <article class="about-card">
                 <div class="about-dashboard-head">
                   <div class="about-card-head">
                     <p class="eyebrow">处理统计</p>
-                    <h4>累计处理概览</h4>
+                    <h2>累计处理概览</h2>
                   </div>
                   <p class="muted">{{ aboutSummary }}</p>
                 </div>
                 <div class="about-dashboard-body">
                   <div class="about-chart-wrap">
-                    <div class="about-chart glass-medium" :style="aboutChartStyle">
+                    <div class="about-chart" :style="aboutChartStyle">
                       <div class="about-chart-core">
                         <strong class="content-animated-value">{{ aboutAnimatedStats.total }}</strong>
                         <span>累计处理</span>
@@ -2910,23 +2804,23 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     </div>
                   </div>
                   <div class="about-metric-stack">
-                    <div class="about-metric about-metric-wide total glass-medium">
+                    <div class="about-metric about-metric-wide total">
                       <strong class="content-animated-value">{{ aboutAnimatedStats.total }}</strong>
                       <span>总数</span>
                       <small>占比 100%</small>
                     </div>
                     <div class="about-metric-row">
-                      <div class="about-metric success glass-medium" :style="aboutMetricDistribution.success.style">
+                      <div class="about-metric success" :style="aboutMetricDistribution.success.style">
                         <strong class="content-animated-value">{{ aboutAnimatedStats.success }}</strong>
                         <span>成功</span>
                         <small>占比 {{ aboutMetricDistribution.success.percent }}</small>
                       </div>
-                      <div class="about-metric skip glass-medium" :style="aboutMetricDistribution.skipped.style">
+                      <div class="about-metric skip" :style="aboutMetricDistribution.skipped.style">
                         <strong class="content-animated-value">{{ aboutAnimatedStats.skipped }}</strong>
                         <span>跳过</span>
                         <small>占比 {{ aboutMetricDistribution.skipped.percent }}</small>
                       </div>
-                      <div class="about-metric error glass-medium" :style="aboutMetricDistribution.failed.style">
+                      <div class="about-metric error" :style="aboutMetricDistribution.failed.style">
                         <strong class="content-animated-value">{{ aboutAnimatedStats.failed }}</strong>
                         <span>失败</span>
                         <small>占比 {{ aboutMetricDistribution.failed.percent }}</small>
@@ -2937,15 +2831,15 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </article>
             </section>
             <section v-for="group in overviewGroups" :key="group.label"
-              class="overview-group section-animated-block glass-medium">
+              class="overview-group section-animated-block">
               <div class="overview-group-head">
                 <div>
                   <p class="eyebrow">{{ group.label }}</p>
-                  <h3>{{ group.description }}</h3>
+                  <h2>{{ group.description }}</h2>
                 </div>
               </div>
               <div class="overview-card-grid">
-                <button v-for="item in group.items" :key="item.key" class="overview-task-card glass-soft" type="button"
+                <button v-for="item in group.items" :key="item.key" class="overview-task-card" type="button"
                   @click="activeSection = item.key">
                   <strong>{{ item.label }}</strong>
                   <span>{{ item.description }}</span>
@@ -2959,156 +2853,54 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               :file-count="files.length" @drag-state="dragActive = $event" @drop-files="handleDropZoneFiles"
               @pick-files="pickFiles" @scan-directory="scanInputDirectory" @clear="clearFiles" />
 
-            <section ref="masonryBoardRef" class="masonry-board content-animated-grid"
-              :style="{ '--masonry-columns': String(masonryColumnsCount) }">
+            <section ref="masonryBoardRef" class="masonry-board"
+              :style="{ '--masonry-columns': String(masonryColumnsCount) }" aria-label="任务工作区">
               <div v-for="(column, columnIndex) in masonryColumns" :key="`masonry-col-${columnIndex}`"
                 class="masonry-column">
-                <template v-for="card in column" :key="card.key">
-                  <article v-if="card.key === 'task-config'"
-                    class="panel task-panel glass-medium content-animated-block"
-                    :class="{ 'task-panel-menu-open': chineseDirectionMenuOpen }">
+                <template v-for="card in column" :key="card">
+                  <article v-if="card === 'file-queue'" class="panel queue-panel content-animated-block">
                     <div class="panel-head">
                       <div>
-                        <p class="eyebrow">任务配置</p>
-                        <h3>输出与执行</h3>
+                        <h2>文件队列</h2>
                       </div>
-                      <div v-if="platformCapabilities.supportsDirectoryPicker" class="panel-actions">
-                        <button class="ghost-btn task-action-btn" type="button" @click="pickOutputDirectory">
-                          选择输出目录
-                        </button>
-                        <button class="ghost-btn task-action-btn" type="button" @click="resetOutput">
-                          重置输出路径
-                        </button>
-                      </div>
+                      <span class="queue-count">{{ files.length }} 个文件</span>
                     </div>
 
-                    <div class="settings-stack">
-                      <p v-if="isMobile" class="muted">结果暂存在应用内。处理完成后，点击结果文件导出到保存位置。</p>
-                      <label v-else class="field glass-soft task-field-card">
-                        <span>输出目录</span>
-                        <input :value="outputDir || '默认：源文件同级目录'" readonly type="text" />
-                      </label>
-
-                      <div class="task-callout glass-soft">
-                        <strong class="content-animated-value">{{ activeTaskLabel }}</strong>
-                        <span class="content-animated-value">{{ activeTaskDescription }}</span>
+                    <div class="file-table">
+                      <div v-if="files.length === 0" class="empty-state">
+                        队列为空。添加 EPUB 后，文件会显示在这里。
                       </div>
-
-                      <button v-if="activeTask === 'replace_cover'" class="secondary-btn wide" type="button"
-                        :disabled="taskRunning || !files.length" @click="pickCoverForFiles([...files])">
-                        选择统一封面
-                      </button>
-
-                      <div v-if="activeTask === 'image_compress'" class="font-advanced-options glass-soft">
-                        <SettingSlider label="JPEG 质量" v-model="newTaskSettings.jpegQuality"
-                          :display-value="String(newTaskSettings.jpegQuality)"
-                          :fill-percent="qualitySliderPercent(newTaskSettings.jpegQuality)" />
-                        <SettingSlider label="WebP 质量" v-model="newTaskSettings.webpQuality"
-                          :display-value="String(newTaskSettings.webpQuality)"
-                          :fill-percent="qualitySliderPercent(newTaskSettings.webpQuality)" />
-                        <label class="font-option toggle-option image-toggle-option">
-                          <span>将无透明通道 PNG 尝试转换为 JPEG</span>
-                          <span class="toggle-switch">
-                            <input v-model="newTaskSettings.pngToJpg" type="checkbox" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
+                      <div v-for="file in files" :key="file.path" class="file-row"
+                        :class="{ active: file.path === selectedFilePath }">
+                        <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
+                          <span class="file-row-head">
+                            <strong>{{ file.name }}</strong>
+                            <span v-if="file.path === selectedFilePath" class="file-tag">当前</span>
                           </span>
-                        </label>
-                        <label class="font-option toggle-option image-toggle-option">
-                          <span>PNG 降色到 256 色（减小体积）</span>
-                          <span class="toggle-switch">
-                            <input v-model="newTaskSettings.imageCompressQuantizePng" type="checkbox" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
-                          </span>
-                        </label>
-                        <p class="muted">降色仅作用于仍以 PNG 保存的图片；开启后会损失部分颜色细节。</p>
-                      </div>
-
-                      <div v-else-if="activeTask === 'webp_to_img'" class="font-advanced-options glass-soft">
-                        <SettingSlider label="JPEG 质量" v-model="newTaskSettings.webpToImageQuality"
-                          :display-value="String(newTaskSettings.webpToImageQuality)"
-                          :fill-percent="qualitySliderPercent(newTaskSettings.webpToImageQuality)" />
-                        <label class="font-option toggle-option image-toggle-option">
-                          <span>透明 PNG 降色到 256 色（减小体积）</span>
-                          <span class="toggle-switch">
-                            <input v-model="newTaskSettings.webpToImageQuantizePng" type="checkbox" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
-                          </span>
-                        </label>
-                        <p class="muted">JPEG 质量仅影响非透明 WebP；透明 WebP 默认无损转 PNG，开启降色会损失部分颜色细节。</p>
-                      </div>
-
-                      <div v-else-if="activeTask === 'image_to_webp'" class="font-advanced-options glass-soft">
-                        <SettingSlider label="WebP 质量" v-model="newTaskSettings.imageWebpQuality"
-                          :display-value="String(newTaskSettings.imageWebpQuality)"
-                          :fill-percent="qualitySliderPercent(newTaskSettings.imageWebpQuality)" />
-                        <p class="muted">兼容性提示：EPUB 2 与旧版阅读器可能无法显示 WebP。</p>
-                      </div>
-
-                      <div v-else-if="activeTask === 'chinese_convert'" class="font-advanced-options glass-soft">
-                        <div class="font-setting-field">
-                          <span id="chinese-direction-label">转换方向</span>
-                          <div ref="chineseDirectionMenuRef" class="font-select"
-                            :class="{ open: chineseDirectionMenuOpen }">
-                            <button aria-haspopup="listbox" :aria-expanded="chineseDirectionMenuOpen"
-                              aria-labelledby="chinese-direction-label" class="font-select-trigger" type="button"
-                              @click="toggleChineseDirectionMenu"
-                              @keydown.down.prevent="chineseDirectionMenuOpen = true"
-                              @keydown.escape.stop.prevent="closeChineseDirectionMenu">
-                              <span>{{ selectedChineseDirectionOption.label }}</span>
-                              <span class="font-select-chevron" aria-hidden="true"></span>
-                            </button>
-                            <div v-if="chineseDirectionMenuOpen" aria-labelledby="chinese-direction-label"
-                              class="font-select-menu" role="listbox">
-                              <button v-for="option in chineseDirectionOptions" :key="option.value"
-                                :aria-selected="option.value === newTaskSettings.chineseDirection"
-                                class="font-select-option"
-                                :class="{ selected: option.value === newTaskSettings.chineseDirection }" role="option"
-                                type="button" @click="selectChineseDirection(option.value)">
-                                <span class="font-select-option-copy">
-                                  <strong>{{ option.label }}</strong>
-                                  <small>{{ option.description }}</small>
-                                </span>
-                                <span class="font-select-option-mark" aria-hidden="true"></span>
-                              </button>
-                            </div>
-                          </div>
+                          <span class="file-path">{{ file.path }}</span>
+                        </button>
+                        <button class="ghost-btn" type="button" :aria-label="`移除 ${file.name}`"
+                          @click.stop="removeFile(file.path)">
+                          移除
+                        </button>
+                        <div v-if="activeTask === 'replace_cover'" class="panel-actions file-cover-actions">
+                          <img v-if="file.coverPreviewUrl" :src="file.coverPreviewUrl" alt="封面预览"
+                            style="width: 42px; height: 56px; object-fit: cover; border-radius: 6px" />
+                          <button class="ghost-btn task-action-btn" type="button" @click="pickCoverForFile(file)">
+                            {{ file.coverPath ? "更换封面" : "选择封面" }}
+                          </button>
                         </div>
                       </div>
-
-                      <div v-if="isViewingRunningTask || isViewingFontLoad" class="task-progress glass-soft">
-                        <div class="task-progress-head">
-                          <strong class="content-animated-value">{{ visibleProgressText }}</strong>
-                          <span class="content-animated-value">{{ formattedVisibleProgress }}%</span>
-                        </div>
-                        <div class="task-progress-track">
-                          <div class="task-progress-fill" :style="{ width: `${visibleProgressValue}%` }" />
-                        </div>
-                        <p v-if="visibleProgressMessage" class="task-progress-message">
-                          <span class="content-animated-value">{{ visibleProgressMessage }}</span>
-                        </p>
-                      </div>
-
-                      <p v-if="activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr" class="muted">
-                        当前平台尚未接入 ONNX Runtime，字体 OCR 解密暂不可用。
-                      </p>
-                      <button class="primary-btn wide"
-                        :disabled="taskRunning || isViewingFontLoad || files.length === 0 || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
-                        type="button" @click="runSelectedTask">
-                        {{ taskRunning ? (isViewingRunningTask ? "处理中..." : "其他任务处理中...") : (isViewingFontLoad
-                          ? "正在读取字体..." : (activeTask === "decrypt_font" &&
-                            !platformCapabilities.supportsFontOcr
-                            ? "当前平台不可用" : "开始执行")) }}
-                      </button>
                     </div>
                   </article>
 
-                  <section v-else-if="card.key === 'font-panel'"
-                    class="panel font-panel glass-medium content-animated-block"
+                  <section v-else-if="card === 'font-panel'"
+                    class="panel font-panel content-animated-block"
                     :class="{ 'font-panel-menu-open': ocrPolicyMenuOpen }">
                     <div class="panel-head">
                       <div>
                         <p class="eyebrow">字体范围</p>
-                        <h3>文件级选择</h3>
+                        <h2>文件级选择</h2>
                         <p class="muted">
                           {{ selectedFile ? `当前聚焦：${selectedFile.name}` : "先从右侧队列选择一本 EPUB。" }}
                         </p>
@@ -3120,7 +2912,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         </button>
                       </div>
                     </div>
-                    <div v-if="activeTask === 'decrypt_font'" class="font-advanced-options glass-soft">
+                    <div v-if="activeTask === 'decrypt_font'" class="font-advanced-options">
                       <div class="font-setting-grid">
                         <div class="font-setting-field">
                           <span id="ocr-policy-label">OCR 字符范围</span>
@@ -3158,7 +2950,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       <div v-if="!selectedFile" class="empty-state">
                         队列为空，暂时没有可配置的字体目标。
                       </div>
-                      <div v-else class="font-card font-card-focus glass-soft">
+                      <div v-else class="font-card font-card-focus">
                         <strong>{{ selectedFile.name }}</strong>
                         <p>{{ selectedFile.fontFamilies.length }} 个可选字体</p>
                         <label v-for="family in selectedFile.fontFamilies" :key="`${selectedFile.path}-${family}`"
@@ -3178,64 +2970,162 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     </div>
                   </section>
 
-                  <article v-else-if="card.key === 'file-queue'"
-                    class="panel task-panel glass-medium content-animated-block">
+                  <article v-else-if="card === 'task-config'" class="panel task-config content-animated-block"
+                    :class="{ 'task-panel-menu-open': chineseDirectionMenuOpen }">
                     <div class="panel-head">
                       <div>
-                        <p class="eyebrow">文件队列</p>
-                        <h3>待处理列表</h3>
+                        <p class="eyebrow">任务配置</p>
+                        <h2>输出与执行</h2>
                       </div>
                     </div>
 
-                    <div class="file-table">
-                      <div v-if="files.length === 0" class="empty-state">
-                        还没有加入 EPUB 文件。
+                    <div class="settings-stack">
+                      <p v-if="isMobile" class="muted">结果暂存在应用内。处理完成后，点击结果文件导出到保存位置。</p>
+                      <label v-else class="field task-field-card">
+                        <span>输出目录</span>
+                        <input :value="outputDir || '默认：源文件同级目录'" readonly type="text" />
+                      </label>
+
+                      <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
+                        <button class="secondary-btn" type="button" @click="pickOutputDirectory">
+                          选择输出目录
+                        </button>
+                        <button class="ghost-btn" type="button" :disabled="!outputDir" @click="resetOutput">
+                          重置为默认
+                        </button>
                       </div>
-                      <div v-for="file in files" :key="file.path" class="file-row"
-                        :class="{ active: file.path === selectedFilePath }">
-                        <button class="file-select" type="button" @click="selectFile(file.path)">
-                          <span class="file-row-head">
-                            <strong>{{ file.name }}</strong>
-                            <span v-if="file.path === selectedFilePath" class="file-tag">当前</span>
+
+                      <button v-if="activeTask === 'replace_cover'" class="secondary-btn wide" type="button"
+                        :disabled="taskRunning || !files.length" @click="pickCoverForFiles([...files])">
+                        选择统一封面
+                      </button>
+
+                      <div v-if="activeTask === 'image_compress'" class="font-advanced-options">
+                        <SettingSlider label="JPEG 质量" v-model="newTaskSettings.jpegQuality"
+                          :display-value="String(newTaskSettings.jpegQuality)"
+                          :fill-percent="qualitySliderPercent(newTaskSettings.jpegQuality)" />
+                        <SettingSlider label="WebP 质量" v-model="newTaskSettings.webpQuality"
+                          :display-value="String(newTaskSettings.webpQuality)"
+                          :fill-percent="qualitySliderPercent(newTaskSettings.webpQuality)" />
+                        <label class="font-option toggle-option image-toggle-option">
+                          <span>将无透明通道 PNG 尝试转换为 JPEG</span>
+                          <span class="toggle-switch">
+                            <input v-model="newTaskSettings.pngToJpg" type="checkbox" />
+                            <span class="toggle-switch-track" aria-hidden="true"></span>
                           </span>
-                          <p>{{ file.path }}</p>
-                        </button>
-                        <div v-if="activeTask === 'replace_cover'" class="panel-actions">
-                          <img v-if="file.coverPreviewUrl" :src="file.coverPreviewUrl" alt="封面预览"
-                            style="width: 42px; height: 56px; object-fit: cover; border-radius: 6px" />
-                          <button class="ghost-btn task-action-btn" type="button" @click="pickCoverForFile(file)">
-                            {{ file.coverPath ? "更换封面" : "选择封面" }}
-                          </button>
-                        </div>
-                        <button class="ghost-btn" type="button" @click.stop="removeFile(file.path)">
-                          移除
-                        </button>
+                        </label>
+                        <label class="font-option toggle-option image-toggle-option">
+                          <span>PNG 降色到 256 色（减小体积）</span>
+                          <span class="toggle-switch">
+                            <input v-model="newTaskSettings.imageCompressQuantizePng" type="checkbox" />
+                            <span class="toggle-switch-track" aria-hidden="true"></span>
+                          </span>
+                        </label>
+                        <p class="muted">降色仅作用于仍以 PNG 保存的图片；开启后会损失部分颜色细节。</p>
                       </div>
+
+                      <div v-else-if="activeTask === 'webp_to_img'" class="font-advanced-options">
+                        <SettingSlider label="JPEG 质量" v-model="newTaskSettings.webpToImageQuality"
+                          :display-value="String(newTaskSettings.webpToImageQuality)"
+                          :fill-percent="qualitySliderPercent(newTaskSettings.webpToImageQuality)" />
+                        <label class="font-option toggle-option image-toggle-option">
+                          <span>透明 PNG 降色到 256 色（减小体积）</span>
+                          <span class="toggle-switch">
+                            <input v-model="newTaskSettings.webpToImageQuantizePng" type="checkbox" />
+                            <span class="toggle-switch-track" aria-hidden="true"></span>
+                          </span>
+                        </label>
+                        <p class="muted">JPEG 质量仅影响非透明 WebP；透明 WebP 默认无损转 PNG，开启降色会损失部分颜色细节。</p>
+                      </div>
+
+                      <div v-else-if="activeTask === 'image_to_webp'" class="font-advanced-options">
+                        <SettingSlider label="WebP 质量" v-model="newTaskSettings.imageWebpQuality"
+                          :display-value="String(newTaskSettings.imageWebpQuality)"
+                          :fill-percent="qualitySliderPercent(newTaskSettings.imageWebpQuality)" />
+                        <p class="muted">兼容性提示：EPUB 2 与旧版阅读器可能无法显示 WebP。</p>
+                      </div>
+
+                      <div v-else-if="activeTask === 'chinese_convert'" class="font-advanced-options">
+                        <div class="font-setting-field">
+                          <span id="chinese-direction-label">转换方向</span>
+                          <div ref="chineseDirectionMenuRef" class="font-select"
+                            :class="{ open: chineseDirectionMenuOpen }">
+                            <button aria-haspopup="listbox" :aria-expanded="chineseDirectionMenuOpen"
+                              aria-labelledby="chinese-direction-label" class="font-select-trigger" type="button"
+                              @click="toggleChineseDirectionMenu"
+                              @keydown.down.prevent="chineseDirectionMenuOpen = true"
+                              @keydown.escape.stop.prevent="closeChineseDirectionMenu">
+                              <span>{{ selectedChineseDirectionOption.label }}</span>
+                              <span class="font-select-chevron" aria-hidden="true"></span>
+                            </button>
+                            <div v-if="chineseDirectionMenuOpen" aria-labelledby="chinese-direction-label"
+                              class="font-select-menu" role="listbox">
+                              <button v-for="option in chineseDirectionOptions" :key="option.value"
+                                :aria-selected="option.value === newTaskSettings.chineseDirection"
+                                class="font-select-option"
+                                :class="{ selected: option.value === newTaskSettings.chineseDirection }" role="option"
+                                type="button" @click="selectChineseDirection(option.value)">
+                                <span class="font-select-option-copy">
+                                  <strong>{{ option.label }}</strong>
+                                  <small>{{ option.description }}</small>
+                                </span>
+                                <span class="font-select-option-mark" aria-hidden="true"></span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div v-if="isViewingRunningTask || isViewingFontLoad" class="task-progress">
+                        <div class="task-progress-head">
+                          <strong class="content-animated-value">{{ visibleProgressText }}</strong>
+                          <span class="content-animated-value">{{ formattedVisibleProgress }}%</span>
+                        </div>
+                        <div class="task-progress-track" role="progressbar" :aria-label="visibleProgressText"
+                          :aria-valuenow="visibleProgressValue">
+                          <div class="task-progress-fill" :style="{ width: `${visibleProgressValue}%` }" />
+                        </div>
+                        <p v-if="visibleProgressMessage" class="task-progress-message">
+                          <span class="content-animated-value">{{ visibleProgressMessage }}</span>
+                        </p>
+                      </div>
+
+                      <p v-if="activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr" class="muted">
+                        当前平台尚未接入 ONNX Runtime，字体 OCR 解密暂不可用。
+                      </p>
+                      <button class="primary-btn wide"
+                        :disabled="taskRunning || isViewingFontLoad || files.length === 0 || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
+                        type="button" @click="runSelectedTask">
+                        {{ taskRunning ? (isViewingRunningTask ? "处理中..." : "其他任务处理中...") : (isViewingFontLoad
+                          ? "正在读取字体..." : (activeTask === "decrypt_font" &&
+                            !platformCapabilities.supportsFontOcr
+                            ? "当前平台不可用" : "开始处理")) }}
+                      </button>
                     </div>
                   </article>
 
-                  <TaskLogPanel v-else-if="card.key === 'task-log'" :logs="logs"
+                  <TaskResultPanel v-else-if="card === 'task-result'" :result="result" :is-mobile="isMobile"
+                    @open-output="openOutputFolder" />
+
+                  <TaskLogPanel v-else-if="card === 'task-log'" :logs="logs"
                     :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
                     @clear-log="clearLogs" />
-
-                  <TaskResultPanel v-else-if="card.key === 'task-result'" :result="result" :is-mobile="isMobile"
-                    @open-output="openOutputFolder" />
                 </template>
               </div>
             </section>
           </template>
 
           <section v-if="activeSection === 'engine'" class="settings-panel section-animated-panel">
-            <section class="settings-block section-animated-block glass-medium">
+            <section class="settings-block section-animated-block">
               <div class="settings-block-head">
                 <div>
                   <p class="eyebrow">处理引擎</p>
-                  <h3>Rust 处理引擎</h3>
+                  <h2>Rust 处理引擎</h2>
                   <p class="muted">所有平台都在应用进程内直接执行同一个 Rust 任务核心。</p>
                 </div>
               </div>
               <div class="engine-control-grid">
-                <article class="engine-status-card glass-medium" :class="`state-${engineStatus.state}`">
+                <article class="engine-status-card" :class="`state-${engineStatus.state}`">
                   <strong class="engine-card-title">运行状态</strong>
                   <div class="engine-status-content">
                     <span class="engine-card-value engine-status-value">
@@ -3245,7 +3135,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     <p>{{ engineStatus.message }}</p>
                   </div>
                 </article>
-                <div class="settings-log-card glass-medium">
+                <div class="settings-log-card">
                   <strong class="engine-card-title">执行模式</strong>
                   <span class="engine-card-value">应用进程内执行</span>
                 </div>
@@ -3254,11 +3144,11 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 最近错误：{{ engineStatus.lastError }}
               </p>
             </section>
-            <section class="settings-block section-animated-block glass-medium">
+            <section class="settings-block section-animated-block">
               <div class="settings-block-head settings-block-head-split">
                 <div>
                   <p class="eyebrow">历史</p>
-                  <h3>最近任务</h3>
+                  <h2>最近任务</h2>
                 </div>
                 <button class="ghost-btn settings-action-btn history-action-btn" type="button" @click="clearHistory">
                   清空历史
@@ -3270,7 +3160,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   还没有已完成任务记录。
                 </div>
                 <div v-for="entry in recentHistory" :key="entry.id"
-                  class="history-row settings-interactive-card glass-medium">
+                  class="history-row settings-interactive-card">
                   <div>
                     <strong>{{ formatTaskType(entry.taskType) }}</strong>
                     <p>
@@ -3288,15 +3178,15 @@ activeSection.value = normalizeSectionKey(activeSection.value);
           </section>
 
           <section v-if="activeSection === 'settings'" class="settings-panel section-animated-panel">
-            <section class="settings-block section-animated-block glass-medium">
+            <section class="settings-block section-animated-block">
               <div class="settings-block-head">
                 <div>
                   <p class="eyebrow">更新</p>
-                  <h3>版本更新</h3>
+                  <h2>版本更新</h2>
                   <p class="muted">支持手动检查 GitHub Release、设置启动时自动检查，并直接跳转到最新下载页。</p>
                 </div>
               </div>
-              <div class="settings-update-card settings-interactive-card glass-medium">
+              <div class="settings-update-card settings-interactive-card">
                 <div class="settings-update-copy">
                   <strong :key="`current-version-${currentVersion}`" class="content-animated-value">
                     当前版本 v{{ currentVersion }}
@@ -3331,17 +3221,17 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </div>
             </section>
 
-            <section class="settings-block section-animated-block glass-medium">
+            <section class="settings-block section-animated-block">
               <div class="settings-block-head">
                 <div>
                   <p class="eyebrow">偏好设置</p>
-                  <h3>使用偏好</h3>
+                  <h2>使用偏好</h2>
                   <p class="muted">控制任务完成后的自动行为和最近任务的保留数量。</p>
                 </div>
               </div>
               <div class="settings-preference-grid">
                 <label v-if="platformCapabilities.supportsOpenPath"
-                  class="settings-preference-card settings-interactive-card glass-medium">
+                  class="settings-preference-card settings-interactive-card">
                   <div>
                     <strong>自动打开输出文件夹</strong>
                     <p>任务完成后直接定位到输出目录。</p>
@@ -3352,7 +3242,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   </span>
                 </label>
                 <label v-if="platformCapabilities.supportsOpenPath"
-                  class="settings-preference-card settings-interactive-card glass-medium">
+                  class="settings-preference-card settings-interactive-card">
                   <div>
                     <strong>自动打开处理日志</strong>
                     <p>便于立刻回看处理细节。</p>
@@ -3363,7 +3253,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   </span>
                 </label>
                 <label
-                  class="settings-preference-card settings-preference-card-number settings-interactive-card glass-medium">
+                  class="settings-preference-card settings-preference-card-number settings-interactive-card">
                   <div>
                     <strong>历史记录条数</strong>
                     <p>控制最近任务列表的保留上限。</p>
@@ -3373,27 +3263,27 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </div>
             </section>
 
-            <section class="settings-block section-animated-block glass-medium">
+            <section class="settings-block section-animated-block">
               <div class="settings-block-head">
                 <div>
                   <p class="eyebrow">{{ isMobile ? "日志工具" : "路径工具" }}</p>
-                  <h3>{{ isMobile ? "处理日志" : "日志与设置文件" }}</h3>
+                  <h2>{{ isMobile ? "处理日志" : "日志与设置文件" }}</h2>
                   <p class="muted">{{ isMobile ? "处理日志保存在应用内，可导出到设备存储。" : "开发态写入仓库根目录，打包版分别写入系统日志目录和应用配置目录。" }}</p>
                 </div>
               </div>
               <div class="settings-path-grid">
-                <button v-if="!isMobile" class="settings-log-card settings-path-card glass-medium"
+                <button v-if="!isMobile" class="settings-log-card settings-path-card"
                   :disabled="!currentLogPath || !platformCapabilities.supportsOpenPath" type="button"
                   @click="currentLogPath && openPath(currentLogPath)">
                   <span>当前日志文件</span>
                   <strong>{{ currentLogPath || "暂未获取日志文件路径。" }}</strong>
                 </button>
-                <button v-if="isMobile" class="settings-log-card settings-path-card glass-medium" type="button"
+                <button v-if="isMobile" class="settings-log-card settings-path-card" type="button"
                   @click="exportLogFile">
                   <span>日志导出</span>
                   <strong>导出到设备存储</strong>
                 </button>
-                <button v-if="!isMobile" class="settings-log-card settings-path-card glass-medium"
+                <button v-if="!isMobile" class="settings-log-card settings-path-card"
                   :disabled="!currentPersistedStorePath || !platformCapabilities.supportsOpenPath" type="button"
                   @click="openPersistedStoreFile">
                   <span>当前设置文件</span>
@@ -3405,34 +3295,34 @@ activeSection.value = normalizeSectionKey(activeSection.value);
           </section>
 
           <section v-if="activeSection === 'about'" class="about-panel section-animated-panel">
-            <section class="about-hero glass-medium section-animated-block">
+            <section class="about-hero section-animated-block">
               <p class="eyebrow">软件说明</p>
-              <h3>Epub Tool 能做什么</h3>
+              <h2>Epub Tool 能做什么</h2>
               <p class="muted">
                 应用围绕文件导入、任务执行、结果回看、日志与历史统计组织工作流，所有处理能力都通过同一套任务页交互完成。
               </p>
             </section>
 
             <section class="about-summary-grid section-animated-block">
-              <article class="about-summary-card glass-medium">
+              <article class="about-summary-card">
                 <strong>处理能力</strong>
                 <span>已启用 {{ availableTaskCount }} 项 EPUB 处理任务</span>
               </article>
-              <article class="about-summary-card glass-medium">
+              <article class="about-summary-card">
                 <strong>统一任务视图</strong>
                 <span>文件导入、任务队列、处理日志与结果摘要</span>
               </article>
-              <article class="about-summary-card glass-medium">
+              <article class="about-summary-card">
                 <strong>{{ isMobile ? "结果导出" : "独立输出记忆" }}</strong>
                 <span>{{ isMobile ? "通过系统保存对话框导出处理结果" : "每个子功能分别保存默认输出目录" }}</span>
               </article>
             </section>
 
             <section class="about-grid section-animated-block">
-              <article class="about-card glass-medium">
+              <article class="about-card">
                 <div class="about-card-head">
                   <p class="eyebrow">任务体系</p>
-                  <h4>统一执行与按需扩展</h4>
+                  <h2>统一执行与按需扩展</h2>
                 </div>
                 <div class="about-list">
                   <span>各项处理能力共用文件导入、任务队列、执行进度、处理日志和结果摘要。</span>
@@ -3442,41 +3332,41 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </article>
             </section>
 
-            <article class="about-card glass-medium section-animated-block">
+            <article class="about-card section-animated-block">
               <div class="about-card-head">
                 <p class="eyebrow">输出规则</p>
-                <h4>{{ isMobile ? "保存处理结果" : "子功能输出目录" }}</h4>
+                <h2>{{ isMobile ? "保存处理结果" : "子功能输出目录" }}</h2>
               </div>
               <p v-if="isMobile" class="muted">处理结果暂存在应用缓存中，请在结果区点击“导出”并选择保存位置。</p>
               <p v-else class="muted">每个子功能都会独立记住上一次输出位置，未设置时默认输出到源文件同级目录。</p>
               <div v-if="!isMobile" class="about-path-grid">
-                <div v-for="item in outputDirectorySummary" :key="item.taskType" class="about-path-card glass-medium">
+                <div v-for="item in outputDirectorySummary" :key="item.taskType" class="about-path-card">
                   <strong>{{ item.label }}</strong>
                   <p>{{ item.path }}</p>
                 </div>
               </div>
             </article>
 
-            <article v-if="!isMobile" class="about-card glass-medium section-animated-block">
+            <article v-if="!isMobile" class="about-card section-animated-block">
               <div class="about-card-head">
                 <p class="eyebrow">日志说明</p>
-                <h4>日志文件位置</h4>
+                <h2>日志文件位置</h2>
               </div>
               <div class="about-list">
                 <span v-if="currentLogPath">当前实际日志文件：{{ currentLogPath }}</span>
                 <span v-else>开发环境默认写入仓库根目录的 log.txt，打包版按系统平台写入应用日志目录，并可从设置页直接打开。</span>
               </div>
               <div class="about-path-grid about-path-grid-compact">
-                <div v-for="item in defaultLogPaths" :key="item.platform" class="about-path-card glass-medium">
+                <div v-for="item in defaultLogPaths" :key="item.platform" class="about-path-card">
                   <strong>{{ item.platform }}</strong>
                   <p>{{ item.path }}</p>
                 </div>
               </div>
             </article>
-            <article v-if="!isMobile" class="about-card glass-medium section-animated-block">
+            <article v-if="!isMobile" class="about-card section-animated-block">
               <div class="about-card-head">
                 <p class="eyebrow">持久化说明</p>
-                <h4>设置文件位置</h4>
+                <h2>设置文件位置</h2>
               </div>
               <div class="about-list">
                 <span v-if="currentPersistedStorePath">
@@ -3488,15 +3378,15 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </div>
               <div class="about-path-grid about-path-grid-compact">
                 <div v-for="item in defaultPersistedStorePaths" :key="item.platform"
-                  class="about-path-card glass-medium">
+                  class="about-path-card">
                   <strong>{{ item.platform }}</strong>
                   <p>{{ item.path }}</p>
                 </div>
               </div>
             </article>
           </section>
-        </main>
-      </div>
+        </div>
+      </main>
       <div ref="workspaceScrollbarTrackRef" class="custom-scrollbar custom-scrollbar-workspace"
         :class="{ visible: workspaceScrollbarVisible }" aria-hidden="true">
         <div class="custom-scrollbar-thumb" :style="{

@@ -35,11 +35,11 @@ const detailGroups = computed<DetailGroup[]>(() => {
 </script>
 
 <template>
-  <article class="panel panel-result glass-medium content-animated-block">
+  <article class="panel panel-result content-animated-block">
     <div class="panel-head">
       <div>
         <p class="eyebrow">结果</p>
-        <h3>最近一次执行摘要</h3>
+        <h2>最近一次执行摘要</h2>
       </div>
     </div>
 
@@ -70,7 +70,7 @@ const detailGroups = computed<DetailGroup[]>(() => {
           <span class="content-animated-value">{{ outputs.length }} 项</span>
         </div>
         <div class="result-output-list">
-          <button v-for="output in outputs" :key="output" class="result-output-row success glass-soft" type="button"
+          <button v-for="output in outputs" :key="output" class="result-output-row success" type="button"
             @click="emit('open-output', output)">
             <div class="result-row-head">
               <strong>{{ displayName(output) }}</strong>
@@ -88,7 +88,7 @@ const detailGroups = computed<DetailGroup[]>(() => {
         </div>
         <div class="result-detail-list">
           <div v-for="item in group.items" :key="`${item.inputFile}-${item.message}`"
-            class="result-detail-row glass-soft" :class="group.key">
+            class="result-detail-row" :class="group.key">
             <div class="result-row-head">
               <strong>{{ displayName(item.inputFile) }}</strong>
               <span class="result-status-tag" :class="group.key">{{ group.label }}</span>

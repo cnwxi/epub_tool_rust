@@ -35,28 +35,35 @@ const handleDrop = (event: DragEvent) => {
 
 <template>
   <section
-    class="dropzone glass-medium content-animated-block"
+    class="dropzone content-animated-block"
     :class="{ active: isActive }"
     @dragenter.prevent="handleDragEnter"
     @dragleave.prevent="handleDragLeave"
     @dragover.prevent="handleDragEnter"
     @drop.prevent="handleDrop"
   >
-    <div>
-      <p class="eyebrow">输入源</p>
-      <h2>{{ supportsDirectoryScan ? "拖入 EPUB、文件夹或直接从系统选择" : "从系统选择 EPUB" }}</h2>
-      <p class="muted">
-        {{ supportsDirectoryScan ? "支持单文件、多文件、拖拽文件夹或目录扫描。" : "支持从系统文件选择器添加多个 EPUB。" }}当前队列 {{ fileCount }} 个文件。
-      </p>
+    <div class="dropzone-copy">
+      <span class="dropzone-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+          stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 15V4m-4 4 4-4 4 4M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5" />
+        </svg>
+      </span>
+      <div>
+        <h2>{{ isActive ? "松开以添加 EPUB" : "添加 EPUB" }}</h2>
+        <p class="muted">
+          {{ supportsDirectoryScan ? "拖入 EPUB 或文件夹，也可以选择文件或扫描目录。" : "从文件选择器添加一本或多本 EPUB。" }}
+        </p>
+      </div>
     </div>
     <div class="dropzone-actions">
-      <button class="primary-btn" type="button" @click="emit('pick-files')">
+      <button class="secondary-btn dropzone-pick" type="button" @click="emit('pick-files')">
         选择文件
       </button>
-      <button v-if="supportsDirectoryScan" class="secondary-btn" type="button" @click="emit('scan-directory')">
+      <button v-if="supportsDirectoryScan" class="ghost-btn" type="button" @click="emit('scan-directory')">
         扫描目录
       </button>
-      <button class="ghost-btn task-action-btn" type="button" @click="emit('clear')">
+      <button class="ghost-btn" type="button" :disabled="fileCount === 0" @click="emit('clear')">
         清空队列
       </button>
     </div>
