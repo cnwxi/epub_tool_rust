@@ -24,10 +24,10 @@ Epub Tool 是批量处理 EPUB 的工作台。设计优先回答三个问题：*
 | 导航选中背景／前景 | `--accent` / `--on-accent` | `#26576B` / `#FFFFFF` | 当前导航项 |
 | 轻选中背景／前景／描边 | `--accent-soft` / `--accent-dark` / `--accent-border` | `#DFEDF1` / `#194454` / `#8DAEB9` | 当前文件、拖入反馈和选中标签 |
 | 键盘焦点 | `--focus` | `#25576B` | `:focus-visible` 轮廓，不以悬停代替焦点 |
-| 成功 | `--success` / `--success-soft` | `#236047` / `#EAF5EE` | 成功标签、统计和状态 |
-| 跳过／警告 | `--warning` / `--warning-soft` | `#795010` / `#FBF1DC` | 跳过标签、统计和警告 |
-| 失败 | `--danger` / `--danger-soft` | `#982F3C` / `#FAECEE` | 失败标签、统计和错误详情 |
-| 图表 | `--chart-success` / `--chart-warning` / `--chart-danger` | `#ADD2C1` / `#EAD5A9` / `#E2B6BD` | 概览圆环及图例，使用低饱和状态色 |
+| 成功 | `--success` / `--success-soft` | `#236047` / `#D8EDE1` | 成功标签、统计和状态 |
+| 跳过／警告 | `--warning` / `--warning-soft` | `#795010` / `#F5E7C5` | 跳过标签、统计和警告 |
+| 失败 | `--danger` / `--danger-soft` | `#982F3C` / `#F2D9DC` | 失败标签、统计和错误详情 |
+| 图表 | `--chart-success` / `--chart-warning` / `--chart-danger` | 与对应的 `--*-soft` 状态底色相同 | 概览圆环、图例和右侧状态卡共用同一填色 |
 
 上表是浅色模式默认值。深色模式通过同名 token 覆盖：画布 `#10181C`、导航 `#152329`、主面板 `#1B2A30`、凹入背景 `#22353B`、正文 `#EDF5F6`、次级文字 `#B6C8CC`、强调色 `#31758B`。成功、警告和失败状态改用较亮的文字色及低明度底色；完整值以 `frontend/src/theme.css` 为准。
 

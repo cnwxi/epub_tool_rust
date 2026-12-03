@@ -1751,8 +1751,8 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 .about-dashboard-body {
   display: grid;
   grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
-  gap: var(--layout-gap-6);
-  align-items: start;
+  gap: var(--layout-gap-4);
+  align-items: stretch;
 }
 
 .about-dashboard-head {
@@ -1766,16 +1766,21 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .about-chart-wrap {
   display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   place-items: center;
-  gap: var(--layout-gap-3);
+  gap: var(--layout-gap-2);
 }
 
 .about-chart {
   display: grid;
   place-items: center;
-  width: 180px;
-  height: 180px;
-  padding: 18px;
+  width: min(100%, 168px);
+  height: auto;
+  aspect-ratio: 1;
+  padding: 14px;
   border-radius: 50%;
   border: 1px solid var(--border-subtle);
   transition:
@@ -1816,7 +1821,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .about-chart-legend {
   display: flex;
-  gap: 14px;
+  gap: 10px;
   flex-wrap: wrap;
   justify-content: center;
 }
@@ -1850,7 +1855,9 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .about-metric-stack {
   display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
   gap: var(--layout-gap-3);
+  min-height: 0;
 }
 
 .about-metric-row {
@@ -1858,12 +1865,13 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   gap: var(--layout-gap-3);
   align-items: stretch;
   flex-wrap: wrap;
+  min-height: 0;
 }
 
 .about-metric {
   display: grid;
   gap: 4px;
-  padding: var(--layout-pad-md) var(--layout-pad-lg);
+  padding: var(--layout-pad-sm) var(--layout-pad-md);
   min-width: 120px;
   border-radius: var(--layout-radius-md);
   border: 1px solid var(--border-subtle);
@@ -2637,6 +2645,15 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   .settings-path-grid,
   .overview-card-grid {
     grid-template-columns: 1fr;
+  }
+
+  .about-chart-wrap {
+    height: auto;
+    grid-template-rows: auto auto;
+  }
+
+  .about-metric-stack {
+    grid-template-rows: none;
   }
 
   .theme-preference-card {

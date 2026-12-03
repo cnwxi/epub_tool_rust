@@ -24,16 +24,16 @@
 
   /* Result semantics; pair with explicit labels */
   --success: #236047;
-  --success-soft: #eaf5ee;
+  --success-soft: #d8ede1;
   --warning: #795010;
-  --warning-soft: #fbf1dc;
+  --warning-soft: #f5e7c5;
   --danger: #982f3c;
-  --danger-soft: #faecee;
+  --danger-soft: #f2d9dc;
 
-  /* Muted fills for the overview chart and its legend */
-  --chart-success: #add2c1;
-  --chart-warning: #ead5a9;
-  --chart-danger: #e2b6bd;
+  /* Chart and status cards share the exact same fills in both themes. */
+  --chart-success: var(--success-soft);
+  --chart-warning: var(--warning-soft);
+  --chart-danger: var(--danger-soft);
 
   --shadow-subtle: 0 1px 2px rgb(24 44 54 / 0.05);
   --shadow-raised: 0 8px 22px rgb(24 44 54 / 0.11);
@@ -62,15 +62,11 @@
   --on-accent: #f5fbfc;
 
   --success: #6fc29b;
-  --success-soft: #18382d;
+  --success-soft: #2c5948;
   --warning: #e4b96e;
-  --warning-soft: #3b301d;
+  --warning-soft: #51401f;
   --danger: #e1838d;
-  --danger-soft: #40262c;
-
-  --chart-success: #78bca0;
-  --chart-warning: #c8a96a;
-  --chart-danger: #c9828c;
+  --danger-soft: #523038;
 
   --shadow-subtle: 0 1px 2px rgb(0 0 0 / 0.28);
   --shadow-raised: 0 12px 28px rgb(0 0 0 / 0.32);

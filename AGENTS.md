@@ -163,6 +163,12 @@ npm run build:verify-ocr-model
 
 测试中的 `runtime/files/staging` 在宿主机执行 Android 使用的实际流暂存函数；不需要伪造 `cfg(mobile)`。核心集成回归位于 `epub_tool_core/tests/core_regression.rs`。Android 合并时的验证记录见 `assets/docs/ANDROID_MERGE_VALIDATION.md`。
 
+## Conventional Commits
+
+- 提交信息遵循 Conventional Commits 格式：`<type>(<scope>): <description>`。
+- 提交描述优先使用中文；`type` 和 `scope` 保留 Conventional Commits 的英文约定。
+- 提交标题应简洁说明行为变化，避免只描述修改了哪些文件。
+
 ## Codex 执行规范
 
 - 开辟新分支不要使用 `codex/` 前缀。
