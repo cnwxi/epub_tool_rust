@@ -5,7 +5,11 @@ use blitz_dom::{node::SpecialElementData, DocumentConfig, StyleThreading};
 use blitz_html::HtmlDocument;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 use dom_query::Document as QueryDocument;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 use style::font_face::{ComputedFontStyleDescriptor, FontStyle as FaceStyle, Source as FaceSource};
 #[cfg(test)]
 use style::shared_lock::SharedRwLockReadGuard;
@@ -151,14 +155,21 @@ pub(crate) fn normalize_font_family(value: &str) -> String {
 /// Computed font properties keyed by stable markers added only to the
 /// temporary DOM. The original XHTML is never serialized through an HTML
 /// parser, so entity spelling and unrelated markup remain byte-for-byte intact.
+/// Identical computed requests are interned, so a large book stores one shared
+/// request per distinct style instead of a fresh family list per element.
 #[derive(Debug, Default, Clone)]
 pub struct ComputedFontMap {
-    by_marker: BTreeMap<usize, FontRequest>,
+    by_marker: BTreeMap<usize, Arc<FontRequest>>,
 }
 
 impl ComputedFontMap {
+    #[cfg(test)]
     pub fn get(&self, marker: usize) -> Option<&FontRequest> {
-        self.by_marker.get(&marker)
+        self.by_marker.get(&marker).map(Arc::as_ref)
+    }
+
+    pub(crate) fn get_shared(&self, marker: usize) -> Option<Arc<FontRequest>> {
+        self.by_marker.get(&marker).cloned()
     }
 
     #[cfg(test)]
@@ -196,26 +207,31 @@ pub fn compute_font_map(
 /// Resolve an EPUB document with only its linked and inline stylesheets. CSS
 /// resources, including recursive `@import` requests, are served from the EPUB
 /// member map without network or filesystem access.
+#[cfg(test)]
 pub fn compute_epub_font_document(
     xhtml: &str,
     document_member: &str,
     members: &BTreeMap<String, Vec<u8>>,
 ) -> Result<ComputedFontDocument, String> {
+    let provider = EpubStylesheetProvider::from_members(members)?;
+    compute_epub_font_document_with_provider(xhtml, document_member, provider)
+}
+
+/// Computes font styles while reusing one decoded EPUB stylesheet set across
+/// every document in the book. Decoding and copying every CSS resource once per
+/// chapter dominated style-plan time on large EPUBs.
+pub(crate) fn compute_epub_font_document_with_provider(
+    xhtml: &str,
+    document_member: &str,
+    provider: Arc<EpubStylesheetProvider>,
+) -> Result<ComputedFontDocument, String> {
     let annotated = annotate_elements(xhtml)?;
     let document_source = prepare_epub_document_styles(&annotated);
-    let stylesheets = members
-        .iter()
-        .filter(|(member, _)| member.to_ascii_lowercase().ends_with(".css"))
-        .map(|(member, data)| {
-            decode_epub_text(data, TextKind::Css, member)
-                .map(|text| (member.clone(), encode_epub_text(&text, TextKind::Css)))
-        })
-        .collect::<Result<BTreeMap<_, _>, _>>()?;
     compute_document_font_styles(
         &document_source,
         DocumentConfig {
             base_url: Some(stylesheet_base_url(document_member)),
-            net_provider: Some(Arc::new(EpubStylesheetProvider { stylesheets })),
+            net_provider: Some(provider),
             style_threading: StyleThreading::Sequential,
             ..DocumentConfig::default()
         },
@@ -231,6 +247,7 @@ fn compute_document_font_styles(
     document.resolve_stylist(0.0);
 
     let mut by_marker = BTreeMap::new();
+    let mut interned: HashMap<u64, Vec<Arc<FontRequest>>> = HashMap::new();
     for (_, node) in document.tree().iter() {
         let Some(marker) = node.attrs().and_then(|attributes| {
             attributes
@@ -258,21 +275,43 @@ fn compute_document_font_styles(
         } else {
             FontStyle::Oblique(computed_style.oblique_degrees())
         };
-        by_marker.insert(
-            marker,
-            FontRequest {
-                families,
-                weight: font.clone_font_weight().value(),
-                style,
-                stretch: font.clone_font_stretch().to_percentage().0,
-            },
-        );
+        let request = FontRequest {
+            families,
+            weight: font.clone_font_weight().value(),
+            style,
+            stretch: font.clone_font_stretch().to_percentage().0,
+        };
+        let bucket = interned.entry(font_request_hash(&request)).or_default();
+        let request = if let Some(existing) = bucket.iter().find(|item| item.as_ref() == &request) {
+            Arc::clone(existing)
+        } else {
+            let shared = Arc::new(request);
+            bucket.push(Arc::clone(&shared));
+            shared
+        };
+        by_marker.insert(marker, request);
     }
     let faces = active_font_faces(&mut document)?;
     Ok(ComputedFontDocument {
         styles: ComputedFontMap { by_marker },
         faces,
     })
+}
+
+fn font_request_hash(request: &FontRequest) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    request.families.hash(&mut hasher);
+    request.weight.to_bits().hash(&mut hasher);
+    match request.style {
+        FontStyle::Normal => 0_u8.hash(&mut hasher),
+        FontStyle::Italic => 1_u8.hash(&mut hasher),
+        FontStyle::Oblique(angle) => {
+            2_u8.hash(&mut hasher);
+            angle.to_bits().hash(&mut hasher);
+        }
+    }
+    request.stretch.to_bits().hash(&mut hasher);
+    hasher.finish()
 }
 
 fn active_font_faces(document: &mut HtmlDocument) -> Result<Vec<FontFace>, String> {
@@ -307,8 +346,26 @@ fn active_font_faces(document: &mut HtmlDocument) -> Result<Vec<FontFace>, Strin
     Ok(faces)
 }
 
-struct EpubStylesheetProvider {
-    stylesheets: BTreeMap<String, Vec<u8>>,
+/// Decoded, percent-safe CSS bytes shared by every XHTML document in one task.
+pub(crate) struct EpubStylesheetProvider {
+    stylesheets: BTreeMap<String, Bytes>,
+}
+
+impl EpubStylesheetProvider {
+    pub(crate) fn from_members(members: &BTreeMap<String, Vec<u8>>) -> Result<Arc<Self>, String> {
+        let stylesheets = members
+            .iter()
+            .filter(|(member, _)| member.to_ascii_lowercase().ends_with(".css"))
+            .map(|(member, data)| {
+                let text = decode_epub_text(data, TextKind::Css, member)?;
+                Ok((
+                    member.clone(),
+                    Bytes::from(encode_epub_text(&text, TextKind::Css)),
+                ))
+            })
+            .collect::<Result<BTreeMap<_, _>, String>>()?;
+        Ok(Arc::new(Self { stylesheets }))
+    }
 }
 
 impl NetProvider for EpubStylesheetProvider {
@@ -323,7 +380,7 @@ impl NetProvider for EpubStylesheetProvider {
             .and_then(|member| self.stylesheets.get(member))
             .cloned()
             .unwrap_or_default();
-        handler.bytes(request.url.to_string(), Bytes::from(data));
+        handler.bytes(request.url.to_string(), data);
     }
 }
 

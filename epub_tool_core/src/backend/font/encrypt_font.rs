@@ -4,8 +4,8 @@ use super::{
     font_cmap::{rewrite_unicode_cmap, unicode_cmap},
     font_obfuscation::{build_obfuscation_mapping, html_entity_mapping, split_obfuscation_text},
     font_style::{
-        compute_epub_font_document, normalize_font_family, ComputedFontMap, FontFace,
-        FontFaceResolver, FontRequest,
+        compute_epub_font_document_with_provider, normalize_font_family, ComputedFontMap,
+        EpubStylesheetProvider, FontFace, FontFaceResolver, FontRequest,
     },
 };
 use crate::backend::{epub::EpubWorkspace, EpubTask, TaskOutcome, TaskUpdate};
@@ -16,7 +16,7 @@ use regex::Regex;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    sync::LazyLock,
+    sync::{Arc, LazyLock},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,7 +47,7 @@ pub(crate) struct FontEncryptionPlan {
 #[derive(Debug, Clone)]
 struct ElementContext {
     name: String,
-    font_request: Option<FontRequest>,
+    font_request: Option<Arc<FontRequest>>,
     rewrites_text: bool,
 }
 
@@ -156,10 +156,19 @@ impl FontEncryptionPlan {
         let mut computed_fonts = BTreeMap::new();
         let mut font_resolvers = BTreeMap::new();
         let mut active_faces = Vec::<FontFace>::new();
+        let stylesheet_provider = EpubStylesheetProvider::from_members(&workspace.members)?;
         for member in &xhtml_members {
             let source = text_member(workspace, member, "XHTML")?;
-            let document = compute_epub_font_document(&source, member, &workspace.members)?;
-            active_faces.extend(document.faces.iter().cloned());
+            let document = compute_epub_font_document_with_provider(
+                &source,
+                member,
+                Arc::clone(&stylesheet_provider),
+            )?;
+            for face in &document.faces {
+                if !active_faces.contains(face) {
+                    active_faces.push(face.clone());
+                }
+            }
             computed_fonts.insert(member.clone(), document.styles);
             font_resolvers.insert(member.clone(), FontFaceResolver::new(document.faces));
         }
@@ -406,7 +415,7 @@ fn transform_xhtml(
             if context.rewrites_text {
                 let request = context
                     .font_request
-                    .as_ref()
+                    .as_deref()
                     .ok_or_else(|| format!("Stylo 未返回 <{}> 的计算字体样式", context.name))?;
                 result.push_str(&rewrite_text_with_resolver(
                     text,
@@ -464,7 +473,7 @@ fn transform_xhtml(
         let current_marker = marker;
         marker += 1;
         if !empty {
-            let font_request = computed_fonts.get(current_marker).cloned();
+            let font_request = computed_fonts.get_shared(current_marker);
             stack.push(ElementContext {
                 rewrites_text: !is_non_rendered_text_element(&name),
                 name,

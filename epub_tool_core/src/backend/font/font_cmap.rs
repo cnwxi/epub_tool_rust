@@ -9,8 +9,19 @@ pub fn unicode_cmap(data: &[u8]) -> Result<BTreeMap<u32, u16>, String> {
     unicode_cmap_sfnt(&decoded.sfnt)
 }
 
+#[cfg(test)]
 pub fn sfnt_data(data: &[u8]) -> Result<Vec<u8>, String> {
     decode_font_container(data).map(|decoded| decoded.sfnt)
+}
+
+/// Consumes font bytes and returns sfnt data, reusing the allocation for
+/// already-uncompressed fonts.
+pub fn sfnt_data_owned(data: Vec<u8>) -> Result<Vec<u8>, String> {
+    if data.get(..4) == Some(b"wOFF") || data.get(..4) == Some(b"wOF2") {
+        decode_font_container(&data).map(|decoded| decoded.sfnt)
+    } else {
+        Ok(data)
+    }
 }
 
 fn unicode_cmap_sfnt(data: &[u8]) -> Result<BTreeMap<u32, u16>, String> {
