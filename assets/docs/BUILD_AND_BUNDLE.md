@@ -53,14 +53,23 @@ cargo run --locked --manifest-path xtask/Cargo.toml -- prepare-android-ort armv7
 
 ### 依赖归档发布
 
-macOS 与 Android 的 ONNX Runtime 归档都托管在本项目的 prerelease，构建链路只读这些预发布，不再访问上游 CDN 或 Maven Central。macOS 归档已经发布在 `deps-onnxruntime-c-1.24.3`；Android 归档由 `.github/workflows/publish-deps.yml` 发布（`workflow_dispatch`，需要 `contents: write`）：从 Maven Central 镜像下载**未修改**的 AAR、校验固定 SHA-256，再创建或更新 `deps-onnxruntime-android-1.24.3` 的 prerelease 资产。
+macOS 与 Android 的 ONNX Runtime 归档都托管在本项目的 prerelease，构建链路只读这些预发布，不再访问上游 CDN 或 Maven Central。
 
 | Release tag | 资产 | 用途 |
 | --- | --- | --- |
 | `deps-onnxruntime-c-1.24.3` | `pod-archive-onnxruntime-c-1.24.3.zip` | macOS 静态链接 |
 | `deps-onnxruntime-android-1.24.3` | `onnxruntime-android-1.24.3.aar` | Android 四个 ABI |
 
-首次创建 Android 预发布前，`npm run tauri:android:prepare` 会因 GitHub 资产不存在而失败；先手动触发该 workflow（或手动上传本地 `src-tauri/.android-runtime/archives/onnxruntime-android-1.24.3.aar`）。更新依赖版本时，需要同时更新 `xtask` 中的 URL、SHA-256 与 workflow 中的 tag/资产名。
+两个资产均来自上游未修改文件，并在 `xtask` 中固定 SHA-256。更新或恢复资产时，先用同一 SHA-256 校验本地缓存（或从上游下载未修改文件），再覆盖上传：
+
+```bash
+gh release upload deps-onnxruntime-android-1.24.3 \
+  src-tauri/.android-runtime/archives/onnxruntime-android-1.24.3.aar --clobber
+gh release upload deps-onnxruntime-c-1.24.3 \
+  src-tauri/.desktop-runtime/archives/onnxruntime-c-1.24.3.zip --clobber
+```
+
+首次引导或资产缺失时，`npm run tauri:android:prepare` 会明确提示缺少 prerelease 资产；`EPUB_TOOL_ORT_ANDROID_ARCHIVE` / `EPUB_TOOL_ORT_MACOS_ARCHIVE` 可指向本地归档。更新依赖版本时，需要同步修改 `xtask` 中的 URL、SHA-256 与 prerelease tag/资产名。
 
 ## 质量门槛
 

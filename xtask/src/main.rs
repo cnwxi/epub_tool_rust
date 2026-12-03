@@ -15,7 +15,7 @@ mod ort_android {
 
 const ORT_VERSION: &str = "1.24.3";
 // 依赖归档只从项目自己的 GitHub prerelease 读取；构建链路不访问上游 CDN。
-// 归档由 `.github/workflows/publish-deps.yml` 校验并发布。
+// 资产更新时用 `gh release upload` 发布，并保持固定 SHA-256 校验。
 const MACOS_URLS: &[&str] = &[
     "https://github.com/cnwxi/epub_tool_rust/releases/download/deps-onnxruntime-c-1.24.3/pod-archive-onnxruntime-c-1.24.3.zip",
 ];
