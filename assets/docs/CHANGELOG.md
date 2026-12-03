@@ -24,6 +24,7 @@ ZIP 成员流式复制在声明长度后继续读取到 EOF，损坏成员会触
 EPUB 重写后的 XHTML、CSS、NCX 与 OPF 复用工作区常驻策略，超过 2 MiB 的文本写入 spool，避免多章大文本在写出前累积占用内存。<br>
 Android OCR 的 NNAPI/XNNPACK 注册改为显式失败：注册失败会按 NNAPI、XNNPACK、CPU 的顺序继续回退，不再把 CPU 会话误报为 NNAPI。<br>
 Android 支持选择目标文件夹批量导出全部处理结果；结果缓存按历史记录条数自动清理，超出保留条数的旧结果和不再被队列引用的导入暂存会被删除，已导出文件不受影响。<br>
+修复 Android `armv7`、`x86_64` 与 `x86` 构建失败：四个 ABI 改用官方 ONNX Runtime Android AAR 中的 `libonnxruntime.so`，由 `src-tauri/build.rs` 按目标 ABI 链接并同步到 `jniLibs`，不再依赖仅覆盖 `aarch64` 的 `ort-sys` 预编译包，同时保留 NNAPI 与 XNNPACK。<br>
 ### 26.11.30
 将桌面端和 Android 共用的 `epub_tool_core` 源码并入应用仓库，通过本地 Cargo 路径依赖构建，不再依赖独立仓库的 Git tag。<br>
 EPUB 重排、文件名加密与解密时，未在 OPF 清单登记且未发现静态引用的附加文件（例如 `*-downloaded` 标记）会按原包内路径和原始字节保留；检测到引用或输出路径冲突时会报错，不会静默删除或覆盖。<br>

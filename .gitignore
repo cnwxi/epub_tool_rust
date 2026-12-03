@@ -18,6 +18,7 @@ src-tauri/target/
 epub_tool_core/target/
 src-tauri/gen/
 src-tauri/.desktop-runtime/
+src-tauri/.android-runtime/
 src-tauri/.icon-build/
 xtask/target/
 src-tauri/binaries/*

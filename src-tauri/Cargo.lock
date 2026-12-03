@@ -1104,6 +1104,7 @@ dependencies = [
  "image",
  "ndarray",
  "ort",
+ "ort-sys",
  "percent-encoding",
  "png 0.18.1",
  "rand",
