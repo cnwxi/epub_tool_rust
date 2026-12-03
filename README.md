@@ -15,11 +15,27 @@
 
 <table>
   <tr>
-    <td align="center" valign="middle" width="76%">
-      <img src="./assets/img/desktop.png" alt="Epub Tool 桌面端界面预览" width="100%">
+    <th align="center" width="76%">桌面端</th>
+    <th align="center" width="24%">Android</th>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <strong>浅色模式</strong><br>
+      <img src="./assets/img/desktop.png" alt="Epub Tool 桌面端浅色模式" width="100%">
     </td>
-    <td align="center" valign="middle" width="24%">
-      <img src="./assets/img/mobile.png" alt="Epub Tool 安卓端界面预览" width="100%">
+    <td align="center" valign="top">
+      <strong>浅色模式</strong><br>
+      <img src="./assets/img/mobile.png" alt="Epub Tool Android 浅色模式" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <strong>深色模式</strong><br>
+      <img src="./assets/img/desktop-dark.png" alt="Epub Tool 桌面端深色模式" width="100%">
+    </td>
+    <td align="center" valign="top">
+      <strong>深色模式</strong><br>
+      <img src="./assets/img/mobile-dark.png" alt="Epub Tool Android 深色模式" width="100%">
     </td>
   </tr>
 </table>
