@@ -217,10 +217,10 @@ button:focus:not(:focus-visible) {
 }
 
 .nav-group-title {
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--text-secondary);
+  letter-spacing: 0;
+  color: var(--text-primary);
 }
 
 .nav-group-chevron {
@@ -238,37 +238,18 @@ button:focus:not(:focus-visible) {
 }
 
 .brand-block {
-  display: grid;
-  place-items: center;
-  height: 112px;
-  padding: 14px 12px;
-  border-radius: var(--layout-radius-lg);
-  background: var(--surface-panel);
-  border: 1px solid var(--border-subtle);
-}
-
-.brand-title {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  line-height: 1;
-  justify-items: center;
-  text-align: center;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 4px 6px 2px;
+  line-height: 1.2;
 }
 
 .brand-title-main {
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 760;
-  letter-spacing: -0.025em;
-}
-
-.brand-title-alias {
-  font-size: 11px;
-  font-weight: 700;
-  padding-top: 5px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--accent);
+  letter-spacing: 0;
 }
 
 .brand-author {
@@ -1157,11 +1138,14 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   gap: var(--layout-gap-3);
 }
 
+.engine-control-grid > * {
+  align-content: start;
+}
+
 .engine-status-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  min-height: 96px;
+  gap: var(--layout-gap-1);
   padding: var(--layout-pad-md) var(--layout-pad-lg);
   border: 1px solid var(--border-subtle);
   border-radius: var(--layout-radius-md);
@@ -1390,11 +1374,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .settings-preference-card p {
   margin: 4px 0 0;
-}
-
-.engine-control-grid .settings-log-card {
-  min-height: 96px;
-  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .engine-card-value {
@@ -2699,9 +2678,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
     padding: 10px;
     gap: 4px;
     align-content: center;
-    background: var(--surface-panel);
-    border: 1px solid var(--border-control);
-    border-radius: 6px;
+    background: transparent;
   }
 
   .compact-nav-menu-toggle span {

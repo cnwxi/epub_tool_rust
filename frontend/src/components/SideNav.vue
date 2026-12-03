@@ -118,7 +118,8 @@ watch(
         <span class="compact-brand-name">Epub Tool</span>
         <span class="brand-author">BY CNWXI</span>
       </button>
-      <button ref="compactMenuToggle" class="compact-nav-menu-toggle" type="button" aria-label="切换导航菜单" aria-controls="compact-navigation"
+      <button ref="compactMenuToggle" class="compact-nav-menu-toggle" type="button"
+        :aria-label="compactMenuOpen ? '关闭导航菜单' : '打开导航菜单'" aria-controls="compact-navigation"
         :aria-expanded="compactMenuOpen" @click="compactMenuOpen = !compactMenuOpen">
         <span aria-hidden="true"></span>
         <span aria-hidden="true"></span>
@@ -128,11 +129,8 @@ watch(
 
     <section class="nav-group nav-group-brand nav-animated-block">
       <div class="brand-block">
-        <div class="brand-title">
-          <span class="brand-title-main">Epub Tool</span>
-          <span class="brand-title-alias">E-Book Thor</span>
-          <span class="brand-author">BY CNWXI</span>
-        </div>
+        <span class="brand-title-main">Epub Tool</span>
+        <span class="brand-author">BY CNWXI</span>
       </div>
     </section>
 
