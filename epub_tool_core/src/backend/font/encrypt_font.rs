@@ -74,11 +74,9 @@ impl EpubTask for EncryptFontTask {
         let mut replacements = BTreeMap::<String, BTreeMap<char, char>>::new();
         let mut rng = rand::thread_rng();
         for font_path in plan.target_fonts() {
-            let Some(font_data) = workspace.members.get(font_path) else {
-                return Err(format!("EPUB 缺少目标字体: {font_path}"));
-            };
+            let font_data = workspace.read_member(font_path)?;
             let text = text_by_font.get(font_path).map_or("", String::as_str);
-            let obfuscated = obfuscate_font_data(font_data, text, &mut rng)?;
+            let obfuscated = obfuscate_font_data(&font_data, text, &mut rng)?;
             if obfuscated.html_replacements.is_empty() {
                 continue;
             }
@@ -87,17 +85,17 @@ impl EpubTask for EncryptFontTask {
                 .into_iter()
                 .map(|(source, entity)| Ok((source, entity_target_char(&entity)?)))
                 .collect::<Result<BTreeMap<_, _>, String>>()?;
-            workspace.members.insert(font_path.clone(), obfuscated.data);
+            workspace.insert_member(font_path.clone(), obfuscated.data)?;
             replacements.insert(font_path.clone(), mapping);
         }
 
         for member in plan.xhtml_members() {
             let source = text_member(workspace, member, "XHTML")?;
             let rewritten = plan.rewrite_xhtml(member, &source, &replacements)?;
-            workspace.members.insert(
+            workspace.insert_member(
                 member.clone(),
                 encode_epub_text(&rewritten, text_kind_for_path(member)),
-            );
+            )?;
         }
         update(TaskUpdate::message(format!(
             "Rust 字体加密完成：处理 {} 个字体、{} 个 XHTML 文件。",
@@ -135,20 +133,20 @@ impl FontEncryptionPlan {
         tolerate_missing_fonts: bool,
         allow_empty_xhtml: bool,
     ) -> Result<Self, String> {
-        for (member, data) in &workspace.members {
+        for member in workspace.member_names() {
             if !member.to_ascii_lowercase().ends_with(".css") {
                 continue;
             }
-            decode_epub_text(data, TextKind::Css, member)?;
+            let data = workspace.read_member(&member)?;
+            decode_epub_text(&data, TextKind::Css, &member)?;
         }
         let xhtml_members: Vec<_> = workspace
-            .members
-            .keys()
+            .member_names()
+            .into_iter()
             .filter(|member| {
                 let lower = member.to_ascii_lowercase();
                 lower.ends_with(".xhtml") || lower.ends_with(".html") || lower.ends_with(".htm")
             })
-            .cloned()
             .collect();
         if xhtml_members.is_empty() && !allow_empty_xhtml {
             return Err("EPUB 没有 XHTML 文件，当前 Rust 实现暂不支持".to_string());
@@ -156,7 +154,7 @@ impl FontEncryptionPlan {
         let mut computed_fonts = BTreeMap::new();
         let mut font_resolvers = BTreeMap::new();
         let mut active_faces = Vec::<FontFace>::new();
-        let stylesheet_provider = EpubStylesheetProvider::from_members(&workspace.members)?;
+        let stylesheet_provider = EpubStylesheetProvider::from_workspace(workspace)?;
         for member in &xhtml_members {
             let source = text_member(workspace, member, "XHTML")?;
             let document = compute_epub_font_document_with_provider(
@@ -175,7 +173,7 @@ impl FontEncryptionPlan {
         let available_font_paths = active_faces
             .iter()
             .flat_map(|face| face.sources.iter())
-            .filter(|source| workspace.members.contains_key(*source))
+            .filter(|source| workspace.contains_member(source))
             .cloned()
             .collect::<BTreeSet<_>>();
         let mut target_fonts = BTreeSet::new();
@@ -390,11 +388,12 @@ fn selected_families(
 }
 
 fn text_member(workspace: &EpubWorkspace, member: &str, label: &str) -> Result<String, String> {
-    let data = workspace
-        .members
-        .get(member)
-        .ok_or_else(|| format!("EPUB 缺少 {label} 文件: {member}"))?;
-    decode_epub_text(data, text_kind_for_path(member), member)
+    if !workspace.contains_member(member) {
+        return Err(format!("EPUB 缺少 {label} 文件: {member}"));
+    }
+    workspace.with_member_bytes(member, |data| {
+        decode_epub_text(data, text_kind_for_path(member), member)
+    })
 }
 
 fn entity_target_char(entity: &str) -> Result<char, String> {
@@ -722,8 +721,8 @@ mod tests {
 
     #[test]
     fn maps_processed_font_files_to_their_requested_families() {
-        let workspace = EpubWorkspace {
-            members: BTreeMap::from([
+        let workspace = EpubWorkspace::from_members(
+            BTreeMap::from([
                 (
                     "OPS/Text/chapter.xhtml".to_string(),
                     br#"<html><head><link rel="stylesheet" href="../Styles/book.css"/></head><body><p class="first">one</p></body></html>"#.to_vec(),
@@ -735,8 +734,8 @@ mod tests {
                 ("OPS/Fonts/first.ttf".to_string(), b"font".to_vec()),
                 ("OPS/Fonts/second.ttf".to_string(), b"font".to_vec()),
             ]),
-            opf_path: "OPS/package.opf".to_string(),
-        };
+            "OPS/package.opf".to_string(),
+        );
         let options = TaskOptions::Font(FontTaskOptions {
             target_font_families: vec!["First".to_string(), "Second".to_string()],
             ..Default::default()

@@ -97,6 +97,7 @@ Vue / generated TypeScript protobuf types
 - TTF、OTF、WOFF、WOFF2 必须以原容器格式读取、改写 cmap 并回写。
 - OCR 低置信度或非单字结果不得猜测替换；必须保留状态码、置信度、Top-K 候选与字形图片供复核。
 - CSS/OPF 中已解密字体引用的清理只能消费字体决策结果，不得自行决定元素或字符使用哪个字体。
+- `EpubWorkspace` 默认只让 CSS 与 XHTML/HTML 常驻内存；图片、字体和其他资产必须通过按需读取或临时 spool 流式处理，禁止在加载阶段把整包资产解压进内存。
 
 ## 前端构建
 

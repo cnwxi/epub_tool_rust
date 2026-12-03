@@ -336,7 +336,7 @@ fn run_file(
             *update_error.borrow_mut() = Some(error);
         }
     };
-    let mut workspace = epub::EpubWorkspace::load(input, |message| {
+    let mut workspace = epub::EpubWorkspace::load(input, config.temp_dir(), |message| {
         update(TaskUpdate::message(message));
     })?;
     take_update_error(&update_error)?;

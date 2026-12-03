@@ -1,6 +1,9 @@
 //! Shared Stylo-backed computed font styles for EPUB XHTML.
 
-use crate::encoding::{decode_epub_text, encode_epub_text, TextKind};
+use crate::{
+    backend::epub::EpubWorkspace,
+    encoding::{decode_epub_text, encode_epub_text, TextKind},
+};
 use blitz_dom::{node::SpecialElementData, DocumentConfig, StyleThreading};
 use blitz_html::HtmlDocument;
 use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
@@ -389,6 +392,21 @@ pub(crate) struct EpubStylesheetProvider {
 }
 
 impl EpubStylesheetProvider {
+    pub(crate) fn from_workspace(workspace: &EpubWorkspace) -> Result<Arc<Self>, String> {
+        let stylesheets = workspace
+            .member_names()
+            .into_iter()
+            .filter(|member| member.to_ascii_lowercase().ends_with(".css"))
+            .map(|member| {
+                let data = workspace.read_member(&member)?;
+                let text = decode_epub_text(&data, TextKind::Css, &member)?;
+                Ok((member, Bytes::from(encode_epub_text(&text, TextKind::Css))))
+            })
+            .collect::<Result<BTreeMap<_, _>, String>>()?;
+        Ok(Arc::new(Self { stylesheets }))
+    }
+
+    #[cfg(test)]
     pub(crate) fn from_members(members: &BTreeMap<String, Vec<u8>>) -> Result<Arc<Self>, String> {
         let stylesheets = members
             .iter()

@@ -6,7 +6,7 @@ use super::{
         ParsedBook, ResourceType,
     },
     unmanifested::OpaqueMembers,
-    workspace::{resolve_reference, EpubWorkspace},
+    workspace::{resolve_reference, EpubWorkspace, MemberStorage},
 };
 use crate::encoding::{decode_epub_text, encode_epub_text, text_kind_for_path, TextKind};
 use regex::{Captures, Regex};
@@ -30,8 +30,8 @@ struct Target {
 
 pub fn is_encrypted_layout(book: &ParsedBook, workspace: &EpubWorkspace) -> bool {
     workspace
-        .members
-        .keys()
+        .member_names()
+        .iter()
         .any(|path| path.eq_ignore_ascii_case("META-INF/encryption.xml"))
         || book
             .items
@@ -45,12 +45,12 @@ pub fn supports_rewrite(workspace: &EpubWorkspace, mode: RewriteMode) -> Result<
     Ok(())
 }
 
-fn prepare_rewrite<'a>(
+fn prepare_rewrite(
     book: &ParsedBook,
-    workspace: &'a EpubWorkspace,
+    workspace: &EpubWorkspace,
     mode: RewriteMode,
     log: &mut dyn FnMut(String),
-) -> Result<(RewritePlan, OpaqueMembers<'a>), String> {
+) -> Result<(RewritePlan, OpaqueMembers), String> {
     let mut source_paths = BTreeSet::new();
     let opaque = OpaqueMembers::new(book, workspace);
     for item in &book.items {
@@ -91,23 +91,27 @@ pub fn rewrite(
     }
     let (plan, opaque) = prepare_rewrite(&book, workspace, mode, log)?;
     let mut output = BTreeMap::new();
-    output.insert("mimetype".to_string(), b"application/epub+zip".to_vec());
+    output.insert(
+        "mimetype".to_string(),
+        MemberStorage::Memory(b"application/epub+zip".to_vec()),
+    );
     output.insert(
         "META-INF/container.xml".to_string(),
-        rewrite_container_rootfile(&book.container)?,
+        MemberStorage::Memory(rewrite_container_rootfile(&book.container)?),
     );
 
     for item in &book.items {
         if Some(item.id.as_str()) == book.toc_id.as_deref() {
-            let toc = workspace
-                .members
-                .get(&item.source_path)
-                .ok_or_else(|| format!("EPUB 缺少目录文件: {}", item.source_path))?;
-            let toc = decode_epub_text(toc, TextKind::Xml, &item.source_path)?;
+            let toc = workspace.read_member(&item.source_path)?;
+            let toc = decode_epub_text(&toc, TextKind::Xml, &item.source_path)?;
             output.insert(
                 "OEBPS/toc.ncx".to_string(),
-                encode_epub_text(&rewrite_toc(&toc, &item.source_path, &plan), TextKind::Xml),
+                MemberStorage::Memory(encode_epub_text(
+                    &rewrite_toc(&toc, &item.source_path, &plan),
+                    TextKind::Xml,
+                )),
             );
+            workspace.take_member_storage(&item.source_path);
             continue;
         }
         let target = plan
@@ -115,46 +119,50 @@ pub fn rewrite(
             .get(&item.source_path)
             .ok_or_else(|| format!("缺少资源改写计划: {}", item.source_path))?;
         let destination = target.output_path();
-        let data = workspace
-            .members
-            .get(&item.source_path)
-            .ok_or_else(|| format!("EPUB 缺少资源: {}", item.source_path))?;
-        let data = match item.resource_type {
-            ResourceType::Text => encode_epub_text(
-                &rewrite_xhtml(
-                    &decode_epub_text(
-                        data,
-                        text_kind_for_path(&item.source_path),
+        if matches!(item.resource_type, ResourceType::Text | ResourceType::Css) {
+            let data = workspace.read_member(&item.source_path)?;
+            let rewritten = match item.resource_type {
+                ResourceType::Text => encode_epub_text(
+                    &rewrite_xhtml(
+                        &decode_epub_text(
+                            &data,
+                            text_kind_for_path(&item.source_path),
+                            &item.source_path,
+                        )?,
                         &item.source_path,
-                    )?,
-                    &item.source_path,
-                    &plan,
+                        &plan,
+                    ),
+                    text_kind_for_path(&item.source_path),
                 ),
-                text_kind_for_path(&item.source_path),
-            ),
-            ResourceType::Css => encode_epub_text(
-                &rewrite_css(
-                    &decode_epub_text(data, TextKind::Css, &item.source_path)?,
-                    &item.source_path,
-                    &plan,
+                ResourceType::Css => encode_epub_text(
+                    &rewrite_css(
+                        &decode_epub_text(&data, TextKind::Css, &item.source_path)?,
+                        &item.source_path,
+                        &plan,
+                    ),
+                    TextKind::Css,
                 ),
-                TextKind::Css,
-            ),
-            _ => data.clone(),
-        };
-        output.insert(destination, data);
+                _ => unreachable!("only text resources are rewritten"),
+            };
+            output.insert(destination, MemberStorage::Memory(rewritten));
+            workspace.take_member_storage(&item.source_path);
+        } else {
+            let storage = workspace
+                .take_member_storage(&item.source_path)
+                .ok_or_else(|| format!("EPUB 缺少资源: {}", item.source_path))?;
+            output.insert(destination, storage);
+        }
     }
     output.insert(
         "OEBPS/content.opf".to_string(),
-        encode_epub_text(&rewrite_opf(&book, &plan)?, TextKind::Xml),
+        MemberStorage::Memory(encode_epub_text(&rewrite_opf(&book, &plan)?, TextKind::Xml)),
     );
     let opaque_paths = opaque.into_paths();
     for path in &opaque_paths {
-        let data = workspace
-            .members
-            .remove(path)
+        let storage = workspace
+            .take_member_storage(path)
             .expect("planned opaque member");
-        output.insert(path.clone(), data);
+        output.insert(path.clone(), storage);
     }
     if !opaque_paths.is_empty() {
         log(format!(
@@ -162,7 +170,7 @@ pub fn rewrite(
             opaque_paths.len()
         ));
     }
-    workspace.members = output;
+    workspace.replace_members(output);
     workspace.opf_path = "OEBPS/content.opf".to_string();
     log("已使用 Rust EPUB 重写引擎完成资源路径重构。".to_string());
     Ok(())

@@ -9,6 +9,7 @@ use super::paths::workspace_root;
 pub struct RuntimeResources {
     pub opencc_dir: Option<PathBuf>,
     pub ocr_model_dir: Option<PathBuf>,
+    pub temp_dir: Option<PathBuf>,
 }
 
 #[cfg(not(target_os = "android"))]
@@ -16,6 +17,7 @@ pub fn prepare(app: &AppHandle) -> Result<RuntimeResources, String> {
     Ok(RuntimeResources {
         opencc_dir: resolve_opencc_dir(app),
         ocr_model_dir: resolve_ocr_model_dir(app),
+        temp_dir: None,
     })
 }
 
@@ -131,9 +133,15 @@ pub fn prepare(app: &AppHandle) -> Result<RuntimeResources, String> {
         })?;
     }
 
+    let temp_dir = app
+        .path()
+        .app_cache_dir()
+        .map(|directory| directory.join("workspace-temp"))
+        .unwrap_or_else(|_| root.join("workspace-temp"));
     Ok(RuntimeResources {
         opencc_dir: Some(opencc_dir),
         ocr_model_dir: Some(ocr_model_dir),
+        temp_dir: Some(temp_dir),
     })
 }
 

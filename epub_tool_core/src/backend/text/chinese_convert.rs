@@ -213,7 +213,7 @@ impl EpubTask for ChineseConvertTask {
             .opencc_dir()
             .ok_or_else(|| "未提供 Rust OpenCC 词典资源目录".to_string())?;
         let converter = converter(direction.as_str(), directory)?;
-        let member_names: Vec<String> = workspace.members.keys().cloned().collect();
+        let member_names: Vec<String> = workspace.member_names();
         let mut changed_files = 0;
         for name in member_names {
             if !matches!(
@@ -222,13 +222,10 @@ impl EpubTask for ChineseConvertTask {
             ) {
                 continue;
             }
-            let data = workspace
-                .members
-                .get(&name)
-                .ok_or_else(|| format!("EPUB 文本成员丢失: {name}"))?;
-            let converted = convert_xml(data, &name, &converter)?;
-            if converted != *data {
-                workspace.members.insert(name, converted);
+            let data = workspace.read_member(&name)?;
+            let converted = convert_xml(&data, &name, &converter)?;
+            if converted != data {
+                workspace.insert_member(name, converted)?;
                 changed_files += 1;
             }
         }

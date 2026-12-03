@@ -1,10 +1,13 @@
 use crate::encoding::{decode_epub_text, encode_epub_text, TextKind};
 use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, CONTROLS};
 use std::{
+    cell::RefCell,
     collections::BTreeMap,
-    fs,
-    io::{Read, Write},
+    fmt,
+    fs::{self, File, OpenOptions},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
@@ -12,6 +15,8 @@ const MIMETYPE: &[u8] = b"application/epub+zip";
 const MAX_MEMBER_SIZE: u64 = 128 * 1024 * 1024;
 const MAX_TOTAL_SIZE: u64 = 768 * 1024 * 1024;
 const MAX_COMPRESSION_RATIO: u64 = 1000;
+const MEMBER_COPY_BUFFER: usize = 64 * 1024;
+static NEXT_WORKSPACE_ID: AtomicU64 = AtomicU64::new(0);
 const URL_PATH_ENCODE_SET: &AsciiSet = &CONTROLS
     .add(b' ')
     .add(b'"')
@@ -21,15 +26,67 @@ const URL_PATH_ENCODE_SET: &AsciiSet = &CONTROLS
     .add(b'#')
     .add(b'?');
 
-#[derive(Debug)]
+/// Storage backing one EPUB member.
+///
+/// CSS and HTML stay in memory because nearly every task reads and rewrites
+/// them. Other resources remain compressed in the input ZIP until a task asks
+/// for their bytes, or are appended to one workspace spool file when a task
+/// produces new data. This keeps image-heavy EPUBs from holding every asset in
+/// RAM while still allowing random access and byte-exact round trips.
+#[derive(Debug, Clone)]
+pub(crate) enum MemberStorage {
+    Memory(Vec<u8>),
+    Zip { index: usize, size: u64 },
+    Spool { offset: u64, size: u64 },
+}
+
+impl MemberStorage {
+    #[cfg(test)]
+    fn size(&self) -> u64 {
+        match self {
+            Self::Memory(data) => data.len() as u64,
+            Self::Zip { size, .. } | Self::Spool { size, .. } => *size,
+        }
+    }
+}
+
 pub struct EpubWorkspace {
-    pub members: BTreeMap<String, Vec<u8>>,
+    members: BTreeMap<String, MemberStorage>,
     pub opf_path: String,
+    input_path: Option<PathBuf>,
+    input_archive: RefCell<Option<ZipArchive<File>>>,
+    spool_file: RefCell<Option<File>>,
+    workspace_dir: PathBuf,
+}
+
+impl fmt::Debug for EpubWorkspace {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("EpubWorkspace")
+            .field("opf_path", &self.opf_path)
+            .field("members", &self.member_names())
+            .finish()
+    }
+}
+
+impl Drop for EpubWorkspace {
+    fn drop(&mut self) {
+        if self.workspace_dir.is_dir() {
+            let _ = fs::remove_dir_all(&self.workspace_dir);
+        }
+    }
 }
 
 impl EpubWorkspace {
-    pub fn load(input_path: &Path, mut log: impl FnMut(String)) -> Result<Self, String> {
-        let file = fs::File::open(input_path)
+    /// Loads an EPUB. Only CSS and HTML are decompressed up front; every other
+    /// member is read lazily from the input ZIP or spilled to the workspace
+    /// spool when modified.
+    pub fn load(
+        input_path: &Path,
+        temp_dir: Option<&Path>,
+        mut log: impl FnMut(String),
+    ) -> Result<Self, String> {
+        let file = File::open(input_path)
             .map_err(|error| format!("无法打开 EPUB {}: {error}", input_path.display()))?;
         let mut archive =
             ZipArchive::new(file).map_err(|error| format!("无效 EPUB ZIP: {error}"))?;
@@ -69,24 +126,119 @@ impl EpubWorkspace {
             {
                 return Err(format!("EPUB 成员压缩比异常: {name}"));
             }
-            let mut data = Vec::with_capacity(entry.size() as usize);
-            entry
-                .read_to_end(&mut data)
-                .map_err(|error| format!("读取 EPUB 成员 {name} 失败: {error}"))?;
-            members.insert(name, data);
+            let storage = if is_in_memory_member(&name) {
+                let mut data = Vec::with_capacity(entry.size() as usize);
+                entry
+                    .read_to_end(&mut data)
+                    .map_err(|error| format!("读取 EPUB 成员 {name} 失败: {error}"))?;
+                MemberStorage::Memory(data)
+            } else {
+                MemberStorage::Zip {
+                    index,
+                    size: entry.size(),
+                }
+            };
+            members.insert(name, storage);
         }
 
         if !first_is_mimetype || !mimetype_stored {
             log("输入 EPUB 的 mimetype 不是未压缩的首个 ZIP 成员；本次允许兼容读取，输出时将自动规范化。".to_string());
         }
-        if members.get("mimetype").map(Vec::as_slice) != Some(MIMETYPE) {
+        let workspace_dir = workspace_directory(temp_dir);
+        let mut workspace = Self {
+            members,
+            opf_path: String::new(),
+            input_path: Some(input_path.to_path_buf()),
+            input_archive: RefCell::new(Some(archive)),
+            spool_file: RefCell::new(None),
+            workspace_dir,
+        };
+        if workspace.read_member("mimetype")?.as_slice() != MIMETYPE {
             return Err("EPUB mimetype 缺失或内容不正确".to_string());
         }
-        let container = members
-            .get("META-INF/container.xml")
-            .ok_or_else(|| "EPUB 缺少 META-INF/container.xml".to_string())?;
-        let opf_path = find_opf_path(container, &members)?;
-        Ok(Self { members, opf_path })
+        let container = workspace.read_member("META-INF/container.xml")?;
+        let opf_path = find_opf_path(&container, |name| workspace.contains_member(name))?;
+        workspace.opf_path = opf_path;
+        Ok(workspace)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_members(members: BTreeMap<String, Vec<u8>>, opf_path: String) -> Self {
+        Self {
+            members: members
+                .into_iter()
+                .map(|(name, data)| (name, MemberStorage::Memory(data)))
+                .collect(),
+            opf_path,
+            input_path: None,
+            input_archive: RefCell::new(None),
+            spool_file: RefCell::new(None),
+            workspace_dir: workspace_directory(None),
+        }
+    }
+
+    pub fn member_names(&self) -> Vec<String> {
+        self.members.keys().cloned().collect()
+    }
+
+    pub fn contains_member(&self, name: &str) -> bool {
+        self.members.contains_key(name)
+    }
+
+    pub fn read_member(&self, name: &str) -> Result<Vec<u8>, String> {
+        let storage = self
+            .members
+            .get(name)
+            .ok_or_else(|| format!("EPUB 缺少成员: {name}"))?;
+        self.read_storage(name, storage)
+    }
+
+    pub fn with_member_bytes<T>(
+        &self,
+        name: &str,
+        read: impl FnOnce(&[u8]) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let storage = self
+            .members
+            .get(name)
+            .ok_or_else(|| format!("EPUB 缺少成员: {name}"))?;
+        match storage {
+            MemberStorage::Memory(data) => read(data),
+            _ => {
+                let data = self.read_storage(name, storage)?;
+                read(&data)
+            }
+        }
+    }
+
+    pub fn insert_member(&mut self, name: String, data: Vec<u8>) -> Result<(), String> {
+        let storage = if is_in_memory_member(&name) {
+            MemberStorage::Memory(data)
+        } else {
+            self.spill_member(&data)?
+        };
+        self.members.insert(name, storage);
+        Ok(())
+    }
+
+    pub fn remove_member(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        let Some(storage) = self.members.remove(name) else {
+            return Ok(None);
+        };
+        self.read_storage(name, &storage).map(Some)
+    }
+
+    pub(crate) fn take_member_storage(&mut self, name: &str) -> Option<MemberStorage> {
+        self.members.remove(name)
+    }
+
+    pub(crate) fn replace_members(&mut self, members: BTreeMap<String, MemberStorage>) {
+        self.members = members;
+    }
+
+    #[cfg(test)]
+    pub fn members_size(&self) -> u64 {
+        self.members.values().map(MemberStorage::size).sum()
     }
 
     pub fn write(&self, output_path: &Path, mut log: impl FnMut(String)) -> Result<(), String> {
@@ -121,7 +273,7 @@ impl EpubWorkspace {
             archive
                 .write_all(MIMETYPE)
                 .map_err(|error| format!("写入 EPUB mimetype 内容失败: {error}"))?;
-            for (name, data) in &self.members {
+            for (name, storage) in &self.members {
                 if name == "mimetype" {
                     continue;
                 }
@@ -132,9 +284,17 @@ impl EpubWorkspace {
                             .compression_method(CompressionMethod::Deflated),
                     )
                     .map_err(|error| format!("写入 EPUB 成员 {name} 失败: {error}"))?;
-                archive
-                    .write_all(data)
-                    .map_err(|error| format!("写入 EPUB 成员 {name} 内容失败: {error}"))?;
+                match storage {
+                    MemberStorage::Memory(data) => archive
+                        .write_all(data)
+                        .map_err(|error| format!("写入 EPUB 成员 {name} 内容失败: {error}"))?,
+                    MemberStorage::Spool { offset, size } => self
+                        .copy_spool_to(*offset, *size, &mut archive)
+                        .map_err(|error| format!("写入 EPUB 成员 {name} 内容失败: {error}"))?,
+                    MemberStorage::Zip { index, size } => self
+                        .copy_zip_to(*index, *size, &mut archive)
+                        .map_err(|error| format!("写入 EPUB 成员 {name} 内容失败: {error}"))?,
+                }
             }
             archive
                 .finish()
@@ -151,18 +311,149 @@ impl EpubWorkspace {
     }
 
     pub fn mark_generated_by_tool(&mut self) -> Result<(), String> {
-        let opf = self
-            .members
-            .get(&self.opf_path)
-            .ok_or_else(|| format!("EPUB 缺少 OPF 文件: {}", self.opf_path))?;
-        let text = decode_epub_text(opf, TextKind::Xml, &self.opf_path)?;
+        let opf = self.read_member(&self.opf_path.clone())?;
+        let text = decode_epub_text(&opf, TextKind::Xml, &self.opf_path)?;
         let updated = add_tool_metadata(&text)?;
-        self.members.insert(
-            self.opf_path.clone(),
-            encode_epub_text(&updated, TextKind::Xml),
-        );
+        let opf_path = self.opf_path.clone();
+        self.insert_member(opf_path, encode_epub_text(&updated, TextKind::Xml))
+    }
+
+    fn read_storage(&self, name: &str, storage: &MemberStorage) -> Result<Vec<u8>, String> {
+        match storage {
+            MemberStorage::Memory(data) => Ok(data.clone()),
+            MemberStorage::Spool { offset, size } => {
+                let mut spool = self.spool_file.borrow_mut();
+                let file = spool
+                    .as_mut()
+                    .ok_or_else(|| format!("EPUB 工作区临时文件缺失: {name}"))?;
+                file.seek(SeekFrom::Start(*offset))
+                    .map_err(|error| format!("定位工作区成员 {name} 失败: {error}"))?;
+                let mut data = vec![0_u8; *size as usize];
+                file.read_exact(&mut data)
+                    .map_err(|error| format!("读取工作区成员 {name} 失败: {error}"))?;
+                Ok(data)
+            }
+            MemberStorage::Zip { index, size } => self.with_input_archive(|archive| {
+                let mut entry = archive
+                    .by_index(*index)
+                    .map_err(|error| format!("读取 EPUB 成员 {name} 失败: {error}"))?;
+                let mut data = Vec::with_capacity(*size as usize);
+                entry
+                    .read_to_end(&mut data)
+                    .map_err(|error| format!("读取 EPUB 成员 {name} 失败: {error}"))?;
+                Ok(data)
+            }),
+        }
+    }
+
+    fn with_input_archive<T>(
+        &self,
+        read: impl FnOnce(&mut ZipArchive<File>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let mut slot = self.input_archive.borrow_mut();
+        if slot.is_none() {
+            let path = self
+                .input_path
+                .as_ref()
+                .ok_or_else(|| "EPUB 工作区没有输入 ZIP".to_string())?;
+            let file = File::open(path)
+                .map_err(|error| format!("无法重新打开 EPUB {}: {error}", path.display()))?;
+            *slot = Some(ZipArchive::new(file).map_err(|error| format!("无效 EPUB ZIP: {error}"))?);
+        }
+        read(slot.as_mut().expect("input archive initialized"))
+    }
+
+    fn copy_spool_to(&self, offset: u64, size: u64, output: &mut impl Write) -> Result<(), String> {
+        let mut spool = self.spool_file.borrow_mut();
+        let file = spool
+            .as_mut()
+            .ok_or_else(|| "EPUB 工作区临时文件缺失".to_string())?;
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|error| format!("定位工作区成员失败: {error}"))?;
+        copy_exact(file, output, size)
+    }
+
+    fn copy_zip_to(&self, index: usize, size: u64, output: &mut impl Write) -> Result<(), String> {
+        self.with_input_archive(|archive| {
+            let mut entry = archive
+                .by_index(index)
+                .map_err(|error| format!("读取 EPUB 成员失败: {error}"))?;
+            copy_exact(&mut entry, output, size)
+        })
+    }
+
+    fn spill_member(&self, data: &[u8]) -> Result<MemberStorage, String> {
+        self.ensure_spool()?;
+        let mut spool = self.spool_file.borrow_mut();
+        let file = spool
+            .as_mut()
+            .ok_or_else(|| "EPUB 工作区临时文件缺失".to_string())?;
+        let offset = file
+            .seek(SeekFrom::End(0))
+            .map_err(|error| format!("定位工作区临时文件失败: {error}"))?;
+        file.write_all(data)
+            .map_err(|error| format!("写入工作区临时文件失败: {error}"))?;
+        Ok(MemberStorage::Spool {
+            offset,
+            size: data.len() as u64,
+        })
+    }
+
+    fn ensure_spool(&self) -> Result<(), String> {
+        if self.spool_file.borrow().is_some() {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.workspace_dir).map_err(|error| {
+            format!(
+                "创建工作区临时目录 {} 失败: {error}",
+                self.workspace_dir.display()
+            )
+        })?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(self.workspace_dir.join("members.bin"))
+            .map_err(|error| format!("创建工作区临时文件失败: {error}"))?;
+        *self.spool_file.borrow_mut() = Some(file);
         Ok(())
     }
+}
+
+fn is_in_memory_member(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".xhtml", ".html", ".htm", ".css"]
+        .iter()
+        .any(|extension| lower.ends_with(extension))
+}
+
+fn workspace_directory(base: Option<&Path>) -> PathBuf {
+    let base = base.map_or_else(std::env::temp_dir, Path::to_path_buf);
+    let id = NEXT_WORKSPACE_ID.fetch_add(1, Ordering::Relaxed);
+    base.join(format!(".epub-tool-workspace-{}-{id}", std::process::id()))
+}
+
+fn copy_exact(
+    input: &mut impl Read,
+    output: &mut impl Write,
+    mut remaining: u64,
+) -> Result<(), String> {
+    let mut buffer = vec![0_u8; MEMBER_COPY_BUFFER];
+    while remaining > 0 {
+        let limit = remaining.min(buffer.len() as u64) as usize;
+        let read = input
+            .read(&mut buffer[..limit])
+            .map_err(|error| format!("读取 EPUB 成员失败: {error}"))?;
+        if read == 0 {
+            return Err("EPUB 成员长度与 ZIP 目录不一致".to_string());
+        }
+        output
+            .write_all(&buffer[..read])
+            .map_err(|error| format!("写入 EPUB 成员失败: {error}"))?;
+        remaining -= read as u64;
+    }
+    Ok(())
 }
 
 /// Decode a ZIP member path.
@@ -246,7 +537,10 @@ pub fn media_type_for(path: &str) -> &'static str {
     }
 }
 
-fn find_opf_path(container: &[u8], members: &BTreeMap<String, Vec<u8>>) -> Result<String, String> {
+fn find_opf_path(
+    container: &[u8],
+    contains_member: impl Fn(&str) -> bool,
+) -> Result<String, String> {
     let container = decode_epub_text(container, TextKind::Xml, "META-INF/container.xml")?;
     let marker = "full-path";
     let value_start = container
@@ -268,7 +562,7 @@ fn find_opf_path(container: &[u8], members: &BTreeMap<String, Vec<u8>>) -> Resul
         .find(quote)
         .ok_or_else(|| "container.xml 的 OPF 路径无效".to_string())?;
     let opf_path = normalize_member_path(&rest[..end])?;
-    if !members.contains_key(&opf_path) {
+    if !contains_member(&opf_path) {
         return Err(format!("EPUB 缺少 OPF 文件: {opf_path}"));
     }
     Ok(opf_path)
@@ -355,11 +649,11 @@ fn temporary_output_path(output_path: &Path) -> PathBuf {
 mod tests {
     use super::{
         add_tool_metadata, decode_zip_member_name, normalize_member_path, relative_member_path,
-        resolve_reference, EpubWorkspace,
+        resolve_reference, EpubWorkspace, MemberStorage,
     };
     use std::{
         fs,
-        io::{Cursor, Write},
+        io::{Cursor, Read, Write},
         time::{SystemTime, UNIX_EPOCH},
     };
     use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
@@ -393,6 +687,141 @@ mod tests {
             add_tool_metadata(opf).unwrap(),
             "<metadata>\n    <meta name=\"cover\" content=\"cover.jpg\"/>\n    <meta name=\"generator\" content=\"Epub Tool\" />\n  </metadata>"
         );
+    }
+
+    #[test]
+    fn keeps_only_css_and_html_in_memory_and_streams_assets() {
+        let path = std::env::temp_dir().join(format!(
+            "epub-tool-stream-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        let epub_path = path.join("book.epub");
+        let image = (0..2 * 1024 * 1024)
+            .map(|index: usize| (index.wrapping_mul(2654435761) % 251) as u8)
+            .collect::<Vec<_>>();
+        let font = (0..1024 * 1024)
+            .map(|index: usize| (index.wrapping_mul(40503) % 253) as u8)
+            .collect::<Vec<_>>();
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        archive
+            .start_file::<_, ()>(
+                "mimetype",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+            )
+            .unwrap();
+        archive.write_all(b"application/epub+zip").unwrap();
+        for (name, content) in [
+            (
+                "META-INF/container.xml",
+                br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.as_slice(),
+            ),
+            (
+                "OEBPS/content.opf",
+                br#"<package><manifest><item id="chapter" href="Text/chapter.xhtml" media-type="application/xhtml+xml"/><item id="css" href="Styles/book.css" media-type="text/css"/><item id="image" href="Images/large.bin" media-type="image/png"/><item id="font" href="Fonts/book.ttf" media-type="font/ttf"/></manifest></package>"#.as_slice(),
+            ),
+            (
+                "OEBPS/Text/chapter.xhtml",
+                br#"<html><body><img src="../Images/large.bin"/></body></html>"#.as_slice(),
+            ),
+            (
+                "OEBPS/Styles/book.css",
+                b"body { color: #000; }".as_slice(),
+            ),
+        ] {
+            archive
+                .start_file::<_, ()>(
+                    name,
+                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+                )
+                .unwrap();
+            archive.write_all(content).unwrap();
+        }
+        for (name, content) in [
+            ("OEBPS/Images/large.bin", image.as_slice()),
+            ("OEBPS/Fonts/book.ttf", font.as_slice()),
+        ] {
+            archive
+                .start_file::<_, ()>(
+                    name,
+                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+                )
+                .unwrap();
+            archive.write_all(content).unwrap();
+        }
+        fs::write(&epub_path, archive.finish().unwrap().into_inner()).unwrap();
+
+        let mut workspace = EpubWorkspace::load(&epub_path, Some(&path), |_| {}).unwrap();
+        assert!(matches!(
+            workspace.members.get("OEBPS/Text/chapter.xhtml"),
+            Some(MemberStorage::Memory(_))
+        ));
+        assert!(matches!(
+            workspace.members.get("OEBPS/Styles/book.css"),
+            Some(MemberStorage::Memory(_))
+        ));
+        for lazy in [
+            "OEBPS/content.opf",
+            "OEBPS/Images/large.bin",
+            "OEBPS/Fonts/book.ttf",
+        ] {
+            assert!(
+                matches!(workspace.members.get(lazy), Some(MemberStorage::Zip { .. })),
+                "{lazy} should stay compressed until read"
+            );
+        }
+        assert_eq!(
+            workspace.read_member("OEBPS/Images/large.bin").unwrap(),
+            image
+        );
+        assert_eq!(workspace.read_member("OEBPS/Fonts/book.ttf").unwrap(), font);
+        assert!(workspace.members_size() >= image.len() as u64 + font.len() as u64);
+
+        let replacement = vec![0x7e_u8; 3 * 1024 * 1024];
+        workspace
+            .insert_member("OEBPS/Images/extra.bin".to_string(), replacement.clone())
+            .unwrap();
+        assert!(matches!(
+            workspace.members.get("OEBPS/Images/extra.bin"),
+            Some(MemberStorage::Spool { .. })
+        ));
+        assert_eq!(
+            workspace.read_member("OEBPS/Images/extra.bin").unwrap(),
+            replacement
+        );
+
+        let output = path.join("out.epub");
+        workspace.write(&output, |_| {}).unwrap();
+        let mut archive = ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
+        let mut restored_image = Vec::new();
+        archive
+            .by_name("OEBPS/Images/large.bin")
+            .unwrap()
+            .read_to_end(&mut restored_image)
+            .unwrap();
+        assert_eq!(restored_image, image);
+        let mut restored_extra = Vec::new();
+        archive
+            .by_name("OEBPS/Images/extra.bin")
+            .unwrap()
+            .read_to_end(&mut restored_extra)
+            .unwrap();
+        assert_eq!(restored_extra, replacement);
+        drop(archive);
+        drop(workspace);
+        assert!(
+            fs::read_dir(&path).unwrap().all(|entry| !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".epub-tool-workspace-")),
+            "workspace spool directory should be removed on drop"
+        );
+        fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
@@ -440,8 +869,8 @@ mod tests {
             Some("OEBPS/Fonts/华文隶书.ttf".as_bytes())
         );
 
-        let workspace = EpubWorkspace::load(&epub_path, |_| {}).unwrap();
-        assert!(workspace.members.contains_key("OEBPS/Fonts/华文隶书.ttf"));
+        let workspace = EpubWorkspace::load(&epub_path, None, |_| {}).unwrap();
+        assert!(workspace.contains_member("OEBPS/Fonts/华文隶书.ttf"));
         fs::remove_dir_all(path).unwrap();
     }
 

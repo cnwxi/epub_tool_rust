@@ -5,7 +5,7 @@ use std::path::Path;
 /// Lists packaged font families from the same document-scoped Stylo results
 /// used by font encryption and decryption.
 pub fn list_font_targets(input: &Path) -> Result<Vec<String>, String> {
-    let workspace = EpubWorkspace::load(input, |_| {})?;
+    let workspace = EpubWorkspace::load(input, None, |_| {})?;
     list_workspace_font_targets(&workspace)
 }
 
@@ -22,13 +22,13 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn workspace(members: impl IntoIterator<Item = (&'static str, &'static str)>) -> EpubWorkspace {
-        EpubWorkspace {
-            members: members
+        EpubWorkspace::from_members(
+            members
                 .into_iter()
                 .map(|(path, data)| (path.to_string(), data.as_bytes().to_vec()))
                 .collect::<BTreeMap<_, _>>(),
-            opf_path: "OPS/package.opf".to_string(),
-        }
+            "OPS/package.opf".to_string(),
+        )
     }
 
     #[test]

@@ -53,16 +53,9 @@ pub struct ParsedBook {
 
 impl ParsedBook {
     pub fn parse(workspace: &EpubWorkspace) -> Result<Self, String> {
-        let opf = workspace
-            .members
-            .get(&workspace.opf_path)
-            .ok_or_else(|| "EPUB 缺少 OPF 文件".to_string())?;
-        let opf = decode_epub_text(opf, TextKind::Xml, &workspace.opf_path)?;
-        let container = workspace
-            .members
-            .get("META-INF/container.xml")
-            .ok_or_else(|| "EPUB 缺少 META-INF/container.xml".to_string())?
-            .clone();
+        let opf = workspace.read_member(&workspace.opf_path)?;
+        let opf = decode_epub_text(&opf, TextKind::Xml, &workspace.opf_path)?;
+        let container = workspace.read_member("META-INF/container.xml")?;
         let manifest = extract_tag_block(&opf, "manifest")
             .ok_or_else(|| "OPF 缺少 manifest，当前 Rust 实现暂不支持".to_string())?;
         static ITEM_PATTERN: LazyLock<Regex> =
@@ -83,7 +76,7 @@ impl ParsedBook {
             let source_path = resolve_reference(&workspace.opf_path, &href)?.ok_or_else(|| {
                 "manifest href 不是 EPUB 内路径，当前 Rust 实现暂不支持".to_string()
             })?;
-            if !workspace.members.contains_key(&source_path) {
+            if !workspace.contains_member(&source_path) {
                 return Err(format!("manifest 资源不存在: {source_path}"));
             }
             items.push(ManifestItem {

@@ -156,14 +156,8 @@ impl EpubTask for DecryptFontTask {
 
         let mut failure_markup_by_directory = BTreeMap::new();
         for member in plan.xhtml_members() {
-            let source = decode_epub_text(
-                workspace
-                    .members
-                    .get(member)
-                    .ok_or_else(|| format!("EPUB 缺少 XHTML 文件: {member}"))?,
-                text_kind_for_path(member),
-                member,
-            )?;
+            let data = workspace.read_member(member)?;
+            let source = decode_epub_text(&data, text_kind_for_path(member), member)?;
             let directory = member
                 .rsplit_once('/')
                 .map_or("", |(directory, _)| directory)
@@ -177,40 +171,28 @@ impl EpubTask for DecryptFontTask {
                 &ocr_plan.replacements,
                 failure_markup,
             )?;
-            workspace.members.insert(
+            workspace.insert_member(
                 member.clone(),
                 encode_epub_text(
                     &ensure_ocr_failure_style(rewritten),
                     text_kind_for_path(member),
                 ),
-            );
+            )?;
         }
         let css_members = workspace
-            .members
-            .keys()
+            .member_names()
+            .into_iter()
             .filter(|member| member.to_ascii_lowercase().ends_with(".css"))
-            .cloned()
             .collect::<Vec<_>>();
         for member in css_members {
-            let data = workspace
-                .members
-                .get(&member)
-                .ok_or_else(|| format!("EPUB 缺少 CSS 文件: {member}"))?;
-            let css = decode_epub_text(data, TextKind::Css, &member)?;
+            let data = workspace.read_member(&member)?;
+            let css = decode_epub_text(&data, TextKind::Css, &member)?;
             let cleaned = clean_decrypted_css_font_references(&css, &processed_families)?;
-            workspace
-                .members
-                .insert(member, encode_epub_text(&cleaned, TextKind::Css));
+            workspace.insert_member(member, encode_epub_text(&cleaned, TextKind::Css))?;
         }
         let opf_path = workspace.opf_path.clone();
-        let opf = decode_epub_text(
-            workspace
-                .members
-                .get(&opf_path)
-                .ok_or_else(|| format!("EPUB 缺少 OPF 文件: {opf_path}"))?,
-            TextKind::Xml,
-            &opf_path,
-        )?;
+        let opf_data = workspace.read_member(&opf_path)?;
+        let opf = decode_epub_text(&opf_data, TextKind::Xml, &opf_path)?;
         let updated_opf = add_ocr_failure_images_to_manifest(
             &clean_decrypted_opf_font_manifest(
                 &opf,
@@ -219,14 +201,16 @@ impl EpubTask for DecryptFontTask {
             &ocr_plan.failure_images,
             &opf_path,
         );
-        workspace.members.insert(
+        workspace.insert_member(
             opf_path.clone(),
             encode_epub_text(&updated_opf, TextKind::Xml),
-        );
+        )?;
         for font_path in &processed_fonts {
-            workspace.members.remove(font_path);
+            let _ = workspace.remove_member(font_path)?;
         }
-        workspace.members.extend(ocr_plan.failure_images);
+        for (path, data) in ocr_plan.failure_images {
+            workspace.insert_member(path, data)?;
+        }
         update(TaskUpdate::message(format!(
             "Rust 字体 OCR 解密完成：处理 {} 个字体、{} 个 XHTML 文件。",
             processed_fonts.len(),
@@ -608,25 +592,19 @@ fn take_fonts_for_ocr(
 ) -> Result<Vec<PreparedOcrFont>, String> {
     let mut prepared = Vec::new();
     for font_path in target_fonts {
-        let (cmap, candidates) = {
-            let font_data = workspace
-                .members
-                .get(font_path)
-                .ok_or_else(|| format!("EPUB 缺少目标字体: {font_path}"))?;
-            let cmap = unicode_cmap(font_data)
-                .map_err(|error| format!("读取待解密字体 cmap 失败 {font_path}: {error}"))?;
-            let text = text_by_font.get(font_path).map_or("", String::as_str);
-            (cmap, ocr_candidate_text(text, char_policy))
-        };
+        let font_data = workspace.read_member(font_path)?;
+        let cmap = unicode_cmap(&font_data)
+            .map_err(|error| format!("读取待解密字体 cmap 失败 {font_path}: {error}"))?;
+        let text = text_by_font.get(font_path).map_or("", String::as_str);
+        let candidates = ocr_candidate_text(text, char_policy);
         if !candidates
             .chars()
             .any(|character| cmap.contains_key(&(character as u32)))
         {
             continue;
         }
-        let font_data = workspace
-            .members
-            .remove(font_path)
+        workspace
+            .take_member_storage(font_path)
             .ok_or_else(|| format!("EPUB 缺少目标字体: {font_path}"))?;
         prepared.push(PreparedOcrFont {
             font_path: font_path.clone(),
@@ -1748,10 +1726,10 @@ mod tests {
             .contains_key(&u32::from('A')));
         let used = "OPS/Fonts/used.ttf".to_string();
         let unused = "OPS/Fonts/unused.ttf".to_string();
-        let mut workspace = EpubWorkspace {
-            members: BTreeMap::from([(used.clone(), font.clone()), (unused.clone(), font)]),
-            opf_path: "OPS/package.opf".to_string(),
-        };
+        let mut workspace = EpubWorkspace::from_members(
+            BTreeMap::from([(used.clone(), font.clone()), (unused.clone(), font)]),
+            "OPS/package.opf".to_string(),
+        );
         let targets = BTreeSet::from([used.clone(), unused.clone()]);
         let text_by_font = BTreeMap::from([(used.clone(), "A".to_string())]);
 
@@ -1765,9 +1743,9 @@ mod tests {
 
         assert_eq!(prepared.len(), 1);
         assert_eq!(prepared[0].font_path, used);
-        assert!(!workspace.members.contains_key(&used));
+        assert!(!workspace.contains_member(&used));
         assert!(
-            workspace.members.contains_key(&unused),
+            workspace.contains_member(&unused),
             "selected fonts without OCR candidates must stay in the output"
         );
     }
@@ -1777,10 +1755,10 @@ mod tests {
         let font = true_type_fixture();
         let first = "OPS/Fonts/first.ttf".to_string();
         let second = "OPS/Fonts/second.ttf".to_string();
-        let mut workspace = EpubWorkspace {
-            members: BTreeMap::from([(first.clone(), font.clone()), (second.clone(), font)]),
-            opf_path: "OPS/package.opf".to_string(),
-        };
+        let mut workspace = EpubWorkspace::from_members(
+            BTreeMap::from([(first.clone(), font.clone()), (second.clone(), font)]),
+            "OPS/package.opf".to_string(),
+        );
         let targets = BTreeSet::from([first.clone(), second.clone()]);
 
         let prepared = take_fonts_for_ocr(
@@ -1792,8 +1770,8 @@ mod tests {
         .expect("prepare OCR fonts");
 
         assert!(prepared.is_empty());
-        assert!(workspace.members.contains_key(&first));
-        assert!(workspace.members.contains_key(&second));
+        assert!(workspace.contains_member(&first));
+        assert!(workspace.contains_member(&second));
     }
 
     #[test]
