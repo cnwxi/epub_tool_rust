@@ -40,6 +40,19 @@ macOS 使用官方 ONNX Runtime `1.24.3` xcframework 的 `macos-arm64_x86_64` �
 
 如果官方 CDN 不可用（包括 TLS 证书主机名不匹配），下载会回退到本项目的[依赖 Release `deps-onnxruntime-c-1.24.3`](https://github.com/cnwxi/epub_tool_rust/releases/tag/deps-onnxruntime-c-1.24.3) 中备份的同一归档。该 Release 标为预发布，不作为应用的 Latest Release。两个下载源均要求 HTTPS 证书验证，只有匹配上述固定 SHA-256 的文件才会进入缓存；本地归档也须通过同一校验。
 
+## Android ONNX Runtime
+
+Android 使用 Maven Central 上微软官方 `com.microsoft.onnxruntime:onnxruntime-android:1.24.3` AAR 中四个 ABI 的 `libonnxruntime.so`。`ort-sys` 自带的 Android 预编译包只覆盖 `aarch64-linux-android`，因此四个 ABI 统一改为链接 AAR：
+
+```bash
+# 可选；mobile-build / mobile-dev 会自动执行
+npm run tauri:android:prepare
+# 只准备指定 ABI
+cargo run --locked --manifest-path xtask/Cargo.toml -- prepare-android-ort armv7 x86_64
+```
+
+`xtask` 会校验 AAR 的 SHA-256（`67397e4a970e75617f765d2015ceaf911917e1d822276cfb5792744e8085cbce`），按 ABI 提取到已忽略的 `src-tauri/.android-runtime/`；离线时可用 `EPUB_TOOL_ORT_ANDROID_ARCHIVE` 指向同一归档。`src-tauri/build.rs` 根据 Cargo 的 `TARGET` 输出 `-lonnxruntime` 链接参数，并把运行库同步到 `gen/android/app/src/main/jniLibs/<abi>/`。该 AAR 带 NNAPI 与 XNNPACK、静态链接 libc++，且满足 16KB 页对齐。
+
 ## 质量门槛
 
 提交前应执行以下检查（发布 workflow 的打包成功不替代这些检查）：
@@ -78,7 +91,7 @@ npm run tauri -- android init --ci --skip-targets-install
 cargo run --locked --manifest-path xtask/Cargo.toml -- mobile-build android aarch64 --split-per-abi --apk --ci
 ```
 
-`xtask` 初始化生成工程并同步 launcher 图标，`tauri.android.conf.json` 选择移动资源构建。基础配置包含 OpenCC；Android overlay 额外打包 int8 OCR 模型，各桌面 overlay 打包 float OCR 模型。Android 的 ONNX Runtime 通过 `ort-sys` 的 Android 预编译静态库链接，生成的库依赖 NDK 的 `libc++_shared.so`；Tauri/cargo-mobile2 会将该库复制到 `jniLibs`，打包后可在 APK 的 `lib/<abi>/` 下确认。Tauri 的 `macos-private-api` feature 与配置保持一致，仅在 macOS 上生效。
+`xtask` 初始化生成工程并同步 launcher 图标，`tauri.android.conf.json` 选择移动资源构建。基础配置包含 OpenCC；Android overlay 额外打包 int8 OCR 模型，各桌面 overlay 打包 float OCR 模型。Android 的 ONNX Runtime 使用官方 AAR 中四个 ABI 的 `libonnxruntime.so`：`xtask` 下载并校验 AAR，`src-tauri/build.rs` 按当前 `TARGET` 输出链接参数并同步到 `gen/android/app/src/main/jniLibs/<abi>/`（见「Android ONNX Runtime」）。打包后可在 APK 的 `lib/<abi>/` 下确认 `libonnxruntime.so`。Tauri 的 `macos-private-api` feature 与配置保持一致，仅在 macOS 上生效。
 
 Android 构建前可单独校验移动模型：
 

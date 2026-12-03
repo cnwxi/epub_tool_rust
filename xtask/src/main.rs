@@ -8,6 +8,11 @@ use std::{
 };
 use zip::ZipArchive;
 
+#[allow(dead_code)]
+mod ort_android {
+    include!("../../src-tauri/build-support/ort_android.rs");
+}
+
 const ORT_VERSION: &str = "1.24.3";
 const MACOS_URLS: &[&str] = &[
     "https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.24.3.zip",
@@ -32,6 +37,7 @@ fn run(arguments: Vec<String>) -> Result<(), String> {
         return Err(usage());
     };
     match command {
+        "prepare-android-ort" => prepare_android_ort_command(&arguments[1..]),
         "verify-ocr-model" => verify_ocr_model(arguments.get(1).map(String::as_str)),
         "desktop-dev" => desktop_dev(&arguments[1..]),
         "desktop-build" => desktop_build(&arguments[1..]),
@@ -67,8 +73,16 @@ fn mobile_command(action: &str, arguments: &[String]) -> Result<(), String> {
     let informational = arguments
         .iter()
         .any(|arg| matches!(arg.as_str(), "--help" | "-h" | "--version" | "-V"));
-    if action == "build" && !informational {
-        ensure_android_project_icon()?;
+    if !informational {
+        if action == "build" {
+            // 先初始化 `gen/android`，随后准备 ONNX Runtime 时即可同步
+            // `jniLibs`；`tauri android init` 本身不会编译 Rust。
+            ensure_android_project_icon()?;
+        }
+        // Tauri 会在 Gradle 内部按目标 ABI 调用 Cargo；先把四个 ABI 的
+        // ONNX Runtime 运行库准备好，构建脚本再按 TARGET 选择并链接。
+        let abis = ort_android::android_abi_list().collect::<Vec<_>>();
+        prepare_android_ort(&abis)?;
     }
     let status = npm_command()
         .current_dir(repo_root()?)
@@ -82,8 +96,120 @@ fn mobile_command(action: &str, arguments: &[String]) -> Result<(), String> {
     }
 }
 
+fn prepare_android_ort_command(arguments: &[String]) -> Result<(), String> {
+    let mut abis = Vec::new();
+    if arguments.is_empty() {
+        abis.extend(ort_android::android_abi_list());
+    } else {
+        for value in arguments {
+            let abi = ort_android::android_abi_for_tauri_target(value)
+                .or_else(|| ort_android::android_abi_for_rust_target(value))
+                .ok_or_else(|| {
+                    format!("未知的 Android ABI: {value}（可用 aarch64、armv7、x86_64、i686）")
+                })?;
+            abis.push(abi);
+        }
+    }
+    for path in prepare_android_ort(&abis)? {
+        println!("Android ONNX Runtime: {}", path.display());
+    }
+    Ok(())
+}
+
+/// 下载并校验官方 ONNX Runtime Android AAR，再按 ABI 提取
+/// `jni/<abi>/libonnxruntime.so`。缓存位于已忽略的
+/// `src-tauri/.android-runtime/`，离线时可用
+/// `EPUB_TOOL_ORT_ANDROID_ARCHIVE` 指向同一个归档。
+fn prepare_android_ort(abis: &[&'static str]) -> Result<Vec<PathBuf>, String> {
+    // 与 `.desktop-runtime/` 一致，缓存放在 src-tauri 下；build.rs 也以
+    // `CARGO_MANIFEST_DIR`（src-tauri）为基准解析同一路径。
+    let root = repo_root()?.join("src-tauri");
+    let archive = root.join(ort_android::android_ort_archive_relative_path());
+    if !archive.is_file() {
+        println!(
+            "下载 Android ONNX Runtime {} AAR ...",
+            ort_android::ORT_ANDROID_VERSION
+        );
+    }
+    let archive = verified_archive(
+        "EPUB_TOOL_ORT_ANDROID_ARCHIVE",
+        ort_android::ORT_ANDROID_URLS,
+        ort_android::ORT_ANDROID_SHA256,
+        &archive,
+    )?;
+    let mut libraries = Vec::with_capacity(abis.len());
+    for abi in abis {
+        let destination = root.join(ort_android::android_ort_lib_relative_path(abi));
+        extract_android_ort_lib(&archive, abi, &destination)?;
+        // 工程已存在时同步 jniLibs；不存在时由 `tauri android init` 之后的
+        // `src-tauri/build.rs` 在 Cargo 构建阶段补齐。
+        ort_android::sync_android_jni_lib(&root, &destination, abi)
+            .map_err(|error| format!("同步 Android jniLibs 失败: {error}"))?;
+        libraries.push(destination);
+    }
+    Ok(libraries)
+}
+
+fn extract_android_ort_lib(archive: &Path, abi: &str, destination: &Path) -> Result<(), String> {
+    if destination.is_file()
+        && fs::metadata(destination)
+            .map(|value| value.len() > 0)
+            .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    let entry_name = format!("jni/{abi}/libonnxruntime.so");
+    let file = File::open(archive).map_err(|error| {
+        format!(
+            "打开 Android ONNX Runtime AAR 失败 {}: {error}",
+            archive.display()
+        )
+    })?;
+    let mut zip = ZipArchive::new(file).map_err(|error| {
+        format!(
+            "读取 Android ONNX Runtime AAR 失败 {}: {error}",
+            archive.display()
+        )
+    })?;
+    let mut entry = zip.by_name(&entry_name).map_err(|_| {
+        format!(
+            "Android ONNX Runtime AAR 缺少 {entry_name}: {}",
+            archive.display()
+        )
+    })?;
+    let parent = destination
+        .parent()
+        .ok_or_else(|| format!("解压路径无父目录: {}", destination.display()))?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("创建目录失败 {}: {error}", parent.display()))?;
+    let temporary = destination.with_extension("so.download");
+    {
+        let mut output = File::create(&temporary)
+            .map_err(|error| format!("创建文件失败 {}: {error}", temporary.display()))?;
+        io::copy(&mut entry, &mut output)
+            .map_err(|error| format!("解压 {entry_name} 失败: {error}"))?;
+    }
+    fs::rename(&temporary, destination).map_err(|error| {
+        format!(
+            "保存 Android ONNX Runtime 原生库失败 {}: {error}",
+            destination.display()
+        )
+    })?;
+    if fs::metadata(destination)
+        .map(|value| value.len() == 0)
+        .unwrap_or(true)
+    {
+        let _ = fs::remove_file(destination);
+        return Err(format!(
+            "解压出的 Android ONNX Runtime 原生库为空: {}",
+            destination.display()
+        ));
+    }
+    Ok(())
+}
+
 fn usage() -> String {
-    "Usage:\n  cargo run --locked --manifest-path xtask/Cargo.toml -- verify-ocr-model [model-name]\n  cargo run --locked --manifest-path xtask/Cargo.toml -- desktop-dev [Tauri dev options]\n  cargo run --locked --manifest-path xtask/Cargo.toml -- desktop-build [Tauri build options]\n  cargo run --locked --manifest-path xtask/Cargo.toml -- mobile-dev android [device] [options]\n  cargo run --locked --manifest-path xtask/Cargo.toml -- mobile-build android [target] [options]".to_string()
+    "Usage:\n  cargo run --locked --manifest-path xtask/Cargo.toml -- prepare-android-ort [abi...]\n  cargo run --locked --manifest-path xtask/Cargo.toml -- verify-ocr-model [model-name]\n  cargo run --locked --manifest-path xtask/Cargo.toml -- desktop-dev [Tauri dev options]\n  cargo run --locked --manifest-path xtask/Cargo.toml -- desktop-build [Tauri build options]\n  cargo run --locked --manifest-path xtask/Cargo.toml -- mobile-dev android [device] [options]\n  cargo run --locked --manifest-path xtask/Cargo.toml -- mobile-build android [target] [options]".to_string()
 }
 
 fn repo_root() -> Result<PathBuf, String> {
@@ -520,7 +646,12 @@ fn copy_directory_contents(source: &Path, destination: &Path) -> std::io::Result
 
 #[cfg(test)]
 mod tests {
-    use super::mobile_tauri_arguments;
+    use super::{
+        extract_android_ort_lib, mobile_tauri_arguments,
+        ort_android::{
+            android_abi_for_rust_target, android_abi_for_tauri_target, sync_android_jni_lib,
+        },
+    };
 
     fn arguments(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
@@ -584,5 +715,73 @@ mod tests {
         );
         assert!(mobile_tauri_arguments("build", &[]).is_err());
         assert!(mobile_tauri_arguments("build", &arguments(&["ios"])).is_err());
+    }
+
+    #[test]
+    fn android_ort_abis_cover_every_release_target() {
+        for (tauri, rust, abi) in [
+            ("aarch64", "aarch64-linux-android", "arm64-v8a"),
+            ("armv7", "armv7-linux-androideabi", "armeabi-v7a"),
+            ("x86_64", "x86_64-linux-android", "x86_64"),
+            ("i686", "i686-linux-android", "x86"),
+        ] {
+            assert_eq!(android_abi_for_tauri_target(tauri), Some(abi));
+            assert_eq!(android_abi_for_rust_target(rust), Some(abi));
+        }
+        assert_eq!(android_abi_for_tauri_target("riscv64"), None);
+        assert_eq!(android_abi_for_rust_target("riscv64-linux-android"), None);
+    }
+
+    #[test]
+    fn extracts_android_ort_library_from_aar() {
+        use std::io::Write;
+
+        let root =
+            std::env::temp_dir().join(format!("epub-tool-ort-extract-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let archive = root.join("test.aar");
+        {
+            let file = std::fs::File::create(&archive).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file("jni/x86_64/libonnxruntime.so", options)
+                .unwrap();
+            zip.write_all(b"fake-onnxruntime").unwrap();
+            zip.finish().unwrap();
+        }
+        let destination = root.join("lib/x86_64/libonnxruntime.so");
+        extract_android_ort_lib(&archive, "x86_64", &destination).unwrap();
+        assert_eq!(std::fs::read(&destination).unwrap(), b"fake-onnxruntime");
+        assert!(extract_android_ort_lib(
+            &archive,
+            "arm64-v8a",
+            &root.join("lib/arm64-v8a/libonnxruntime.so")
+        )
+        .is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn syncs_android_ort_library_only_after_android_project_exists() {
+        let root =
+            std::env::temp_dir().join(format!("epub-tool-ort-jnilibs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let library = root.join("cache/libonnxruntime.so");
+        std::fs::create_dir_all(library.parent().unwrap()).unwrap();
+        std::fs::write(&library, b"fake-so").unwrap();
+
+        assert!(!sync_android_jni_lib(&root, &library, "x86_64").unwrap());
+        std::fs::create_dir_all(root.join("gen/android/app/src/main")).unwrap();
+        assert!(sync_android_jni_lib(&root, &library, "x86_64").unwrap());
+        assert_eq!(
+            std::fs::read(root.join("gen/android/app/src/main/jniLibs/x86_64/libonnxruntime.so"))
+                .unwrap(),
+            b"fake-so"
+        );
+        assert!(sync_android_jni_lib(&root, &library, "x86_64").unwrap());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

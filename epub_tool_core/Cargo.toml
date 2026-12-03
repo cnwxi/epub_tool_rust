@@ -19,6 +19,7 @@ font = [
     "dep:icu_properties",
     "dep:ndarray",
     "dep:ort",
+    "dep:ort-sys",
     "dep:rand",
     "dep:sha1",
     "dep:serde_json",
@@ -56,8 +57,12 @@ ttf-parser = { version = "0.25", optional = true }
 woff = { version = "0.6.3", optional = true }
 write-fonts = { version = "0.51", features = ["read"], optional = true }
 
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+[target.'cfg(all(not(target_os = "macos"), not(target_os = "android")))'.dependencies]
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "download-binaries", "tls-native", "copy-dylibs", "api-24"], optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
-ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "download-binaries", "tls-native", "copy-dylibs", "api-24", "nnapi", "xnnpack"], optional = true }
+# Android 的四个 ABI 统一链接微软官方 AAR 中的 libonnxruntime.so（由
+# src-tauri/build.rs 按 TARGET 提供），不再依赖 ort-sys 的预编译下载；
+# 该预编译包只覆盖 aarch64-linux-android 且不含 XNNPACK。
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "ndarray", "api-24", "nnapi", "xnnpack"], optional = true }
+ort-sys = { version = "=2.0.0-rc.12", default-features = false, features = ["disable-linking"], optional = true }

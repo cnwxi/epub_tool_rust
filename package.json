@@ -18,9 +18,10 @@
     "tauri:dev": "cargo run --locked --manifest-path xtask/Cargo.toml -- desktop-dev",
     "tauri:build": "cargo run --locked --manifest-path xtask/Cargo.toml -- desktop-build",
     "tauri:android:init": "npm run tauri -- android init",
+    "tauri:android:prepare": "cargo run --locked --manifest-path xtask/Cargo.toml -- prepare-android-ort",
     "tauri:android:dev": "cargo run --locked --manifest-path xtask/Cargo.toml -- mobile-dev android",
     "tauri:android:build": "cargo run --locked --manifest-path xtask/Cargo.toml -- mobile-build android",
-    "tauri:android:check": "npm run tauri -- android build --debug"
+    "tauri:android:check": "npm run tauri:android:prepare && npm run tauri -- android build --debug"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.2.5"
