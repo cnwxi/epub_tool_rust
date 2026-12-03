@@ -107,24 +107,43 @@ impl EpubTask for EncryptFontTask {
 }
 
 impl FontEncryptionPlan {
+    /// Encryption keeps skipping `display: none` subtrees so hidden navigation
+    /// stays plaintext for readers that build the table of contents from it.
     pub(crate) fn build(
         workspace: &EpubWorkspace,
         input: &Path,
         options: &TaskOptions,
     ) -> Result<Self, String> {
-        Self::build_for_font_formats(workspace, selected_families(input, options)?, false, false)
+        Self::build_for_font_formats(
+            workspace,
+            selected_families(input, options)?,
+            false,
+            false,
+            false,
+        )
     }
 
+    /// Decryption must rewrite hidden text as well. If only visible body text
+    /// were OCR'd, the processed font would be removed while hidden navigation
+    /// kept its ciphertext, corrupting the table of contents.
     pub(crate) fn build_for_decryption(
         workspace: &EpubWorkspace,
         input: &Path,
         options: &TaskOptions,
     ) -> Result<Self, String> {
-        Self::build_for_font_formats(workspace, selected_families(input, options)?, true, false)
+        Self::build_for_font_formats(
+            workspace,
+            selected_families(input, options)?,
+            true,
+            false,
+            true,
+        )
     }
 
+    /// The font picker only advertises families used by rendered content, so
+    /// this scan keeps skipping `display: none` subtrees.
     pub(crate) fn build_for_target_scan(workspace: &EpubWorkspace) -> Result<Self, String> {
-        Self::build_for_font_formats(workspace, None, true, true)
+        Self::build_for_font_formats(workspace, None, true, true, false)
     }
 
     fn build_for_font_formats(
@@ -132,6 +151,7 @@ impl FontEncryptionPlan {
         requested_families: Option<BTreeSet<String>>,
         tolerate_missing_fonts: bool,
         allow_empty_xhtml: bool,
+        include_hidden_content: bool,
     ) -> Result<Self, String> {
         for member in workspace.member_names() {
             if !member.to_ascii_lowercase().ends_with(".css") {
@@ -161,6 +181,7 @@ impl FontEncryptionPlan {
                 &source,
                 member,
                 Arc::clone(&stylesheet_provider),
+                include_hidden_content,
             )?;
             for face in &document.faces {
                 if !active_faces.contains(face) {
@@ -751,6 +772,67 @@ mod tests {
             plan.families_for_fonts(&BTreeSet::from(["OPS/Fonts/first.ttf".to_string()])),
             BTreeSet::from(["first".to_string()])
         );
+    }
+
+    #[test]
+    fn decryption_rewrites_hidden_navigation_text_with_the_same_font_plan() {
+        let xhtml = r#"<html><head><link rel="stylesheet" href="../Styles/book.css"/></head><body><nav hidden=""><a href="ch1.xhtml">甲</a></nav><p>甲</p></body></html>"#;
+        let workspace = EpubWorkspace::from_members(
+            BTreeMap::from([
+                (
+                    "OPS/Text/chapter.xhtml".to_string(),
+                    xhtml.as_bytes().to_vec(),
+                ),
+                (
+                    "OPS/Styles/book.css".to_string(),
+                    br#"@font-face { font-family: Target; src: url(../Fonts/target.ttf); } nav a, p { font-family: Target; }"#.to_vec(),
+                ),
+                ("OPS/Fonts/target.ttf".to_string(), b"font".to_vec()),
+            ]),
+            "OPS/package.opf".to_string(),
+        );
+        let options = TaskOptions::Font(FontTaskOptions {
+            target_font_families: vec!["Target".to_string()],
+            ..Default::default()
+        });
+        let encryption_plan =
+            FontEncryptionPlan::build(&workspace, Path::new("/tmp/book.epub"), &options)
+                .expect("encryption plan");
+        assert_eq!(
+            encryption_plan
+                .collect_target_text(&workspace)
+                .expect("encryption target text")
+                .get("OPS/Fonts/target.ttf")
+                .map(String::as_str),
+            Some("甲"),
+            "encryption intentionally skips non-rendered navigation text"
+        );
+
+        let decryption_plan = FontEncryptionPlan::build_for_decryption(
+            &workspace,
+            Path::new("/tmp/book.epub"),
+            &options,
+        )
+        .expect("decryption plan");
+        assert_eq!(
+            decryption_plan
+                .collect_target_text(&workspace)
+                .expect("decryption target text")
+                .get("OPS/Fonts/target.ttf")
+                .map(String::as_str),
+            Some("甲甲"),
+            "OCR decryption must see hidden navigation text"
+        );
+
+        let replacements = BTreeMap::from([(
+            "OPS/Fonts/target.ttf".to_string(),
+            BTreeMap::from([('甲', '乙')]),
+        )]);
+        let rewritten = decryption_plan
+            .rewrite_xhtml("OPS/Text/chapter.xhtml", xhtml, &replacements)
+            .expect("rewritten XHTML");
+        assert_eq!(rewritten.matches('乙').count(), 2);
+        assert!(!rewritten.contains('甲'));
     }
 
     #[test]

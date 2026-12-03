@@ -202,6 +202,15 @@ pub fn compute_font_map(
     xhtml: &str,
     author_stylesheets: &[&str],
 ) -> Result<ComputedFontMap, String> {
+    compute_font_map_with_hidden_content(xhtml, author_stylesheets, false)
+}
+
+#[cfg(test)]
+fn compute_font_map_with_hidden_content(
+    xhtml: &str,
+    author_stylesheets: &[&str],
+    include_hidden_content: bool,
+) -> Result<ComputedFontMap, String> {
     let annotated = annotate_elements(xhtml)?;
     let document_source = inject_author_stylesheets(&annotated, author_stylesheets)?;
     compute_document_font_styles(
@@ -211,6 +220,7 @@ pub fn compute_font_map(
             style_threading: StyleThreading::Sequential,
             ..DocumentConfig::default()
         },
+        include_hidden_content,
     )
     .map(|document| document.styles)
 }
@@ -225,16 +235,23 @@ pub fn compute_epub_font_document(
     members: &BTreeMap<String, Vec<u8>>,
 ) -> Result<ComputedFontDocument, String> {
     let provider = EpubStylesheetProvider::from_members(members)?;
-    compute_epub_font_document_with_provider(xhtml, document_member, provider)
+    compute_epub_font_document_with_provider(xhtml, document_member, provider, false)
 }
 
 /// Computes font styles while reusing one decoded EPUB stylesheet set across
 /// every document in the book. Decoding and copying every CSS resource once per
 /// chapter dominated style-plan time on large EPUBs.
+///
+/// `include_hidden_content` forces Stylo to compute styles inside
+/// `display: none` subtrees. Font properties do not depend on `display`, so
+/// text that readers still consume (for example a hidden EPUB navigation
+/// document used as the table of contents) gets the same exact cascade as
+/// rendered text.
 pub(crate) fn compute_epub_font_document_with_provider(
     xhtml: &str,
     document_member: &str,
     provider: Arc<EpubStylesheetProvider>,
+    include_hidden_content: bool,
 ) -> Result<ComputedFontDocument, String> {
     let annotated = annotate_elements(xhtml)?;
     let document_source = prepare_epub_document_styles(&annotated);
@@ -246,14 +263,24 @@ pub(crate) fn compute_epub_font_document_with_provider(
             style_threading: StyleThreading::Sequential,
             ..DocumentConfig::default()
         },
+        include_hidden_content,
     )
 }
 
 fn compute_document_font_styles(
     document_source: &str,
     config: DocumentConfig,
+    include_hidden_content: bool,
 ) -> Result<ComputedFontDocument, String> {
     let mut document = HtmlDocument::from_html(document_source, config);
+    if include_hidden_content {
+        // Stylo stops styling descendants of a `display: none` element, which
+        // would leave hidden navigation text without a computed font. Display
+        // does not participate in font selection, so overriding it here keeps
+        // the single Stylo cascade while making every text node styleable.
+        // UA `!important` wins over author declarations of every specificity.
+        document.add_user_agent_stylesheet("* { display: block !important; }");
+    }
     document.handle_messages();
     document.resolve_stylist(0.0);
 
@@ -797,8 +824,8 @@ fn tag_end(source: &str, start: usize) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        compute_epub_font_document, compute_font_map, parse_font_faces, FontFaceResolver,
-        FontRequest, FontStyle, FontStyleRange,
+        compute_epub_font_document, compute_font_map, compute_font_map_with_hidden_content,
+        parse_font_faces, FontFaceResolver, FontRequest, FontStyle, FontStyleRange,
     };
     use std::collections::BTreeMap;
 
@@ -832,6 +859,37 @@ mod tests {
         assert!(!map.is_suppressed(8), "visible paragraph");
         assert_eq!(
             map.get(8).expect("visible paragraph").families[0],
+            "Visible"
+        );
+    }
+
+    #[test]
+    fn computes_hidden_subtree_fonts_when_text_rewriting_includes_them() {
+        let xhtml = r#"<html><head><title>Title</title></head><body><nav hidden=""><h1>hidden</h1></nav><div class="off"><p>off</p></div><p>visible</p></body></html>"#;
+        let css = r#".off { display: none !important; } h1 { font-family: Hidden; } p { font-family: Visible; }"#;
+        let map = compute_font_map_with_hidden_content(xhtml, &[css], true).expect("Stylo styles");
+
+        assert!(!map.is_suppressed(4), "hidden nav");
+        assert!(!map.is_suppressed(5), "h1 inside hidden nav");
+        assert_eq!(map.get(5).expect("hidden heading").families[0], "Hidden");
+        assert_eq!(
+            map.get(7).expect("paragraph in display:none div").families[0],
+            "Visible"
+        );
+    }
+
+    #[test]
+    fn hidden_content_probe_styles_template_and_hidden_text() {
+        let xhtml = r#"<html><head></head><body><template><p>template</p></template><nav hidden=""><p>hidden</p></nav><p>visible</p></body></html>"#;
+        let map =
+            compute_font_map_with_hidden_content(xhtml, &["p { font-family: Visible; }"], true)
+                .expect("hidden content styles");
+        assert_eq!(
+            map.get(4).expect("template paragraph").families[0],
+            "Visible"
+        );
+        assert_eq!(
+            map.get(6).expect("hidden navigation paragraph").families[0],
             "Visible"
         );
     }
