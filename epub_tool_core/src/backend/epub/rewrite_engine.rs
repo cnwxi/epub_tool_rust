@@ -104,12 +104,12 @@ pub fn rewrite(
         if Some(item.id.as_str()) == book.toc_id.as_deref() {
             let toc = workspace.read_member(&item.source_path)?;
             let toc = decode_epub_text(&toc, TextKind::Xml, &item.source_path)?;
+            let toc_path = "OEBPS/toc.ncx".to_string();
+            let toc_data =
+                encode_epub_text(&rewrite_toc(&toc, &item.source_path, &plan), TextKind::Xml);
             output.insert(
-                "OEBPS/toc.ncx".to_string(),
-                MemberStorage::Memory(encode_epub_text(
-                    &rewrite_toc(&toc, &item.source_path, &plan),
-                    TextKind::Xml,
-                )),
+                toc_path.clone(),
+                workspace.member_storage(&toc_path, toc_data)?,
             );
             workspace.take_member_storage(&item.source_path);
             continue;
@@ -144,7 +144,10 @@ pub fn rewrite(
                 ),
                 _ => unreachable!("only text resources are rewritten"),
             };
-            output.insert(destination, MemberStorage::Memory(rewritten));
+            output.insert(
+                destination.clone(),
+                workspace.member_storage(&destination, rewritten)?,
+            );
             workspace.take_member_storage(&item.source_path);
         } else {
             let storage = workspace
@@ -153,9 +156,13 @@ pub fn rewrite(
             output.insert(destination, storage);
         }
     }
+    let opf_output = "OEBPS/content.opf".to_string();
     output.insert(
-        "OEBPS/content.opf".to_string(),
-        MemberStorage::Memory(encode_epub_text(&rewrite_opf(&book, &plan)?, TextKind::Xml)),
+        opf_output.clone(),
+        workspace.member_storage(
+            &opf_output,
+            encode_epub_text(&rewrite_opf(&book, &plan)?, TextKind::Xml),
+        )?,
     );
     let opaque_paths = opaque.into_paths();
     for path in &opaque_paths {
@@ -591,9 +598,60 @@ fn rewrite_opf(book: &ParsedBook, plan: &RewritePlan) -> Result<String, String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{decrypted_filename, encrypted_filename, rewrite_container_rootfile};
+    use super::{
+        decrypted_filename, encrypted_filename, rewrite, rewrite_container_rootfile, RewriteMode,
+    };
     use crate::backend::epub::task_base::ManifestItem;
+    use crate::backend::epub::workspace::{EpubWorkspace, MemberStorage};
     use std::collections::BTreeMap;
+
+    const MAX_RESIDENT_MEMBER: usize = 2 * 1024 * 1024;
+
+    #[test]
+    fn spills_large_rewritten_text_instead_of_keeping_it_resident() {
+        let members = BTreeMap::from([
+            (
+                "mimetype".to_string(),
+                b"application/epub+zip".to_vec(),
+            ),
+            (
+                "META-INF/container.xml".to_string(),
+                br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.to_vec(),
+            ),
+            (
+                "OEBPS/content.opf".to_string(),
+                br#"<package><metadata/><manifest><item id="ch" href="Text/big.xhtml" media-type="application/xhtml+xml"/><item id="css" href="Styles/big.css" media-type="text/css"/></manifest><spine><itemref idref="ch"/></spine></package>"#.to_vec(),
+            ),
+            (
+                "OEBPS/Text/big.xhtml".to_string(),
+                format!(
+                    "<html><body><p>{}</p></body></html>",
+                    "甲".repeat(MAX_RESIDENT_MEMBER)
+                )
+                .into_bytes(),
+            ),
+            (
+                "OEBPS/Styles/big.css".to_string(),
+                format!(
+                    "body {{ color: #000; }}/*{}*/",
+                    "x".repeat(MAX_RESIDENT_MEMBER)
+                )
+                .into_bytes(),
+            ),
+        ]);
+        let mut workspace = EpubWorkspace::from_members(members, "OEBPS/content.opf".to_string());
+        rewrite(&mut workspace, RewriteMode::Reformat, &mut |_| {}).expect("rewritten EPUB");
+
+        for path in ["OEBPS/Text/big.xhtml", "OEBPS/Styles/big.css"] {
+            assert!(
+                matches!(
+                    workspace.member_storage_for_test(path),
+                    Some(MemberStorage::Spool { .. })
+                ),
+                "large rewritten {path} should be spooled instead of held in memory"
+            );
+        }
+    }
 
     #[test]
     fn keeps_stable_filename_algorithms() {
