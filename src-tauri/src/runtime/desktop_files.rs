@@ -12,6 +12,12 @@ pub fn create(app: AppHandle) -> Arc<dyn PlatformFiles> {
     Arc::new(DesktopFiles { app })
 }
 
+fn is_epub_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case("epub"))
+}
+
 fn collect_epubs_recursive(directory: &Path, result: &mut Vec<String>) -> Result<(), String> {
     let entries = fs::read_dir(directory)
         .map_err(|error| format!("读取目录失败 {}: {error}", directory.display()))?;
@@ -20,11 +26,7 @@ fn collect_epubs_recursive(directory: &Path, result: &mut Vec<String>) -> Result
         let path = entry.path();
         if path.is_dir() {
             collect_epubs_recursive(&path, result)?;
-        } else if path
-            .extension()
-            .and_then(|value| value.to_str())
-            .is_some_and(|value| value.eq_ignore_ascii_case("epub"))
-        {
+        } else if is_epub_file(&path) {
             result.push(path.to_string_lossy().to_string());
         }
     }
@@ -62,12 +64,7 @@ impl PlatformFiles for DesktopFiles {
             let path = resolve_path(&self.app, input_path)?;
             if path.is_dir() {
                 collect_epubs_recursive(&path, &mut files)?;
-            } else if path.is_file()
-                && path
-                    .extension()
-                    .and_then(|value| value.to_str())
-                    .is_some_and(|value| value.eq_ignore_ascii_case("epub"))
-            {
+            } else if path.is_file() && is_epub_file(&path) {
                 files.push(path.to_string_lossy().to_string());
             }
         }

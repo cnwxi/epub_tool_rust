@@ -12,6 +12,7 @@ pub fn workspace_root() -> Option<PathBuf> {
     root.exists().then_some(root)
 }
 
+#[cfg(not(target_os = "android"))]
 fn resolve_runtime_root(app: &AppHandle) -> Result<PathBuf, String> {
     if let Some(root) = workspace_root() {
         return Ok(root);
@@ -42,6 +43,9 @@ pub fn resolve_log_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(log_dir.join("log.txt"))
 }
 
+/// Resolves a user-supplied path on desktop targets. Android receives content
+/// URIs and stages them instead, so it never uses this helper.
+#[cfg(not(target_os = "android"))]
 pub fn resolve_path(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
     let path_buf = PathBuf::from(path);
     if path_buf.is_absolute() {
