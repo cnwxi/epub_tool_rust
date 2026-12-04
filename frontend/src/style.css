@@ -26,13 +26,9 @@
   --layout-gap-2: 10px;
   --layout-gap-3: 12px;
   --layout-gap-4: 14px;
-  --layout-gap-5: 16px;
-  --layout-gap-6: 18px;
-  --layout-gap-7: 20px;
 
   --layout-radius-sm: 8px;
   --layout-radius-md: 8px;
-  --layout-radius-lg: 8px;
   --layout-radius-xl: 8px;
 
   --layout-pad-sm: 8px;
@@ -508,8 +504,7 @@ button:focus:not(:focus-visible) {
 
 .workspace-header,
 .dropzone,
-.panel,
-.console-grid {
+.panel {
   animation: rise-in 280ms ease;
 }
 
@@ -2040,15 +2035,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   z-index: 70;
 }
 
-.font-advanced-head {
-  display: grid;
-  gap: 2px;
-}
-
-.font-advanced-head h4 {
-  margin: 0;
-}
-
 .font-setting-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
@@ -3011,7 +2997,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   .nav-group-toggle,
   .result-output-row,
   .settings-action-btn,
-  .update-check-btn,
   .font-select-trigger,
   .file-select,
   .theme-option {

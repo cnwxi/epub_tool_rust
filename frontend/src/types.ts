@@ -1,14 +1,21 @@
-export type TaskType =
-  | "reformat_epub"
-  | "decrypt_epub"
-  | "encrypt_epub"
-  | "encrypt_font"
-  | "decrypt_font"
-  | "webp_to_img"
-  | "image_compress"
-  | "image_to_webp"
-  | "chinese_convert"
-  | "replace_cover";
+export const TASK_TYPES = [
+  "reformat_epub",
+  "decrypt_epub",
+  "encrypt_epub",
+  "decrypt_font",
+  "encrypt_font",
+  "image_compress",
+  "webp_to_img",
+  "image_to_webp",
+  "replace_cover",
+  "chinese_convert",
+] as const;
+
+export type TaskType = (typeof TASK_TYPES)[number];
+
+export const isTaskType = (value: string): value is TaskType =>
+  (TASK_TYPES as readonly string[]).includes(value);
+
 export type SectionKey = TaskType | "overview" | "engine" | "settings" | "about";
 export type ThemeMode = "light" | "dark" | "system";
 export type FontLoadStatus = "idle" | "loading" | "loaded" | "error";
