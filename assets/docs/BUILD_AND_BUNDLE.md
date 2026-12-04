@@ -51,6 +51,8 @@ cargo run --locked --manifest-path xtask/Cargo.toml -- prepare-android-ort armv7
 
 `xtask` 只从项目的依赖预发布 [`deps-onnxruntime-android-1.24.3`](https://github.com/cnwxi/epub_tool_rust/releases/tag/deps-onnxruntime-android-1.24.3) 下载 AAR，校验 SHA-256（`67397e4a970e75617f765d2015ceaf911917e1d822276cfb5792744e8085cbce`），再按 ABI 提取到已忽略的 `src-tauri/.android-runtime/`；离线时可用 `EPUB_TOOL_ORT_ANDROID_ARCHIVE` 指向同一归档，同样必须通过 SHA-256 校验。`src-tauri/build.rs` 根据 Cargo 的 `TARGET` 输出 `-lonnxruntime` 链接参数，并把运行库同步到 `gen/android/app/src/main/jniLibs/<abi>/`。该 AAR 带 NNAPI 与 XNNPACK、静态链接 libc++，且满足 16KB 页对齐。
 
+`gen/android` 由 `tauri android init` 生成且不提交。`xtask` 会在每次 Android 构建前检查生成工程，为 `buildSrc` 补上带 `pluginManagement` 的 `settings.gradle.kts`，并在根 `build.gradle.kts` 与 `buildSrc/build.gradle.kts` 的 repositories 里优先加入 Google Maven Central 镜像和阿里云镜像。这样 GitHub Actions 的共享出口 IP 访问 Maven Central 被 429 时，Kotlin/AGP 依赖仍能从镜像解析，不会在 APK 组装阶段失败。
+
 ### 依赖归档发布
 
 macOS 与 Android 的 ONNX Runtime 归档都托管在本项目的 prerelease，构建链路只读这些预发布，不再访问上游 CDN 或 Maven Central。

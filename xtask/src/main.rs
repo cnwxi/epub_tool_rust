@@ -21,6 +21,15 @@ const MACOS_URLS: &[&str] = &[
 ];
 const MACOS_SHA256: &str = "b7eedc45932bac758ffd057cac0feb3f682269e47750b159e4c865145cbf0a8e";
 const DEFAULT_OCR_MODEL: &str = "PP-OCRv6_small_rec";
+// 生成的 Android Gradle 工程默认只声明 google()/mavenCentral()；
+// GitHub Actions 的共享出口 IP 访问 Maven Central 时常被 429。
+// 优先走 Google 的 Maven Central 镜像与阿里云镜像。
+const GRADLE_MIRROR_URLS: &[&str] = &[
+    "https://maven.aliyun.com/repository/google",
+    "https://maven-central.storage-download.googleapis.com/maven2/",
+    "https://maven.aliyun.com/repository/public",
+    "https://maven.aliyun.com/repository/gradle-plugin",
+];
 
 fn main() -> ExitCode {
     match run(env::args().skip(1).collect()) {
@@ -37,7 +46,10 @@ fn run(arguments: Vec<String>) -> Result<(), String> {
         return Err(usage());
     };
     match command {
-        "prepare-android-ort" => prepare_android_ort_command(&arguments[1..]),
+        "prepare-android-ort" => {
+            prepare_android_ort_command(&arguments[1..])?;
+            ensure_android_gradle_mirrors()
+        }
         "verify-ocr-model" => verify_ocr_model(arguments.get(1).map(String::as_str)),
         "desktop-dev" => desktop_dev(&arguments[1..]),
         "desktop-build" => desktop_build(&arguments[1..]),
@@ -74,11 +86,10 @@ fn mobile_command(action: &str, arguments: &[String]) -> Result<(), String> {
         .iter()
         .any(|arg| matches!(arg.as_str(), "--help" | "-h" | "--version" | "-V"));
     if !informational {
-        if action == "build" {
-            // 先初始化 `gen/android`，随后准备 ONNX Runtime 时即可同步
-            // `jniLibs`；`tauri android init` 本身不会编译 Rust。
-            ensure_android_project_icon()?;
-        }
+        // 先初始化 `gen/android`（若缺失），随后准备 ONNX Runtime 时即可
+        // 同步 `jniLibs`；`tauri android init` 本身不会编译 Rust。
+        ensure_android_project_icon()?;
+        ensure_android_gradle_mirrors()?;
         // Tauri 会在 Gradle 内部按目标 ABI 调用 Cargo；先把四个 ABI 的
         // ONNX Runtime 运行库准备好，构建脚本再按 TARGET 选择并链接。
         let abis = ort_android::android_abi_list().collect::<Vec<_>>();
@@ -637,6 +648,84 @@ fn ensure_android_project_icon() -> Result<(), String> {
     Ok(())
 }
 
+fn ensure_android_gradle_mirrors() -> Result<(), String> {
+    ensure_android_gradle_mirrors_at(&repo_root()?.join("src-tauri/gen/android"))
+}
+
+fn ensure_android_gradle_mirrors_at(project: &Path) -> Result<(), String> {
+    if !project.join("app/build.gradle.kts").is_file() {
+        return Ok(());
+    }
+    let build_src = project.join("buildSrc");
+    if build_src.is_dir() {
+        // buildSrc 是独立构建，必须有自己的 pluginManagement 才能让
+        // Kotlin DSL 插件及其依赖优先从镜像解析。
+        let settings = build_src.join("settings.gradle.kts");
+        if !settings.is_file() {
+            fs::write(&settings, build_src_settings()).map_err(|error| {
+                format!("写入 Gradle 镜像配置失败 {}: {error}", settings.display())
+            })?;
+        }
+        rewrite_gradle_mirrors(&build_src.join("build.gradle.kts"))?;
+    }
+    rewrite_gradle_mirrors(&project.join("build.gradle.kts"))?;
+    Ok(())
+}
+
+fn build_src_settings() -> String {
+    let mirrors = gradle_mirror_lines("        ");
+    format!(
+        "pluginManagement {{\n    repositories {{\n{mirrors}        gradlePluginPortal()\n        google()\n        mavenCentral()\n    }}\n}}\n"
+    )
+}
+
+fn rewrite_gradle_mirrors(path: &Path) -> Result<(), String> {
+    if !path.is_file() {
+        return Ok(());
+    }
+    let source = fs::read_to_string(path)
+        .map_err(|error| format!("读取 Gradle 配置失败 {}: {error}", path.display()))?;
+    let updated = insert_gradle_mirrors(&source);
+    if updated != source {
+        fs::write(path, updated)
+            .map_err(|error| format!("写入 Gradle 镜像配置失败 {}: {error}", path.display()))?;
+    }
+    Ok(())
+}
+
+fn gradle_mirror_lines(indent: &str) -> String {
+    GRADLE_MIRROR_URLS
+        .iter()
+        .map(|url| format!("{indent}maven {{ url = uri(\"{url}\") }}\n"))
+        .collect()
+}
+
+fn insert_gradle_mirrors(source: &str) -> String {
+    if source.contains("maven.aliyun.com") {
+        return source.to_string();
+    }
+    let mut result = String::with_capacity(source.len() + 512);
+    let mut in_repositories = false;
+    let mut inserted = false;
+    for line in source.split_inclusive('\n') {
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let trimmed = body.trim();
+        if trimmed == "repositories {" {
+            in_repositories = true;
+            inserted = false;
+        } else if in_repositories && trimmed == "}" {
+            in_repositories = false;
+        }
+        if in_repositories && trimmed == "google()" && !inserted {
+            let indent = &body[..body.len() - body.trim_start().len()];
+            result.push_str(&gradle_mirror_lines(indent));
+            inserted = true;
+        }
+        result.push_str(line);
+    }
+    result
+}
+
 fn copy_directory_contents(source: &Path, destination: &Path) -> std::io::Result<()> {
     fs::create_dir_all(destination)?;
     for entry in fs::read_dir(source)? {
@@ -655,7 +744,8 @@ fn copy_directory_contents(source: &Path, destination: &Path) -> std::io::Result
 #[cfg(test)]
 mod tests {
     use super::{
-        extract_android_ort_lib, mobile_tauri_arguments,
+        build_src_settings, ensure_android_gradle_mirrors_at, extract_android_ort_lib,
+        insert_gradle_mirrors, mobile_tauri_arguments,
         ort_android::{
             android_abi_for_rust_target, android_abi_for_tauri_target, sync_android_jni_lib,
         },
@@ -791,5 +881,73 @@ mod tests {
         assert!(sync_android_jni_lib(&root, &library, "x86_64").unwrap());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn inserts_gradle_mirrors_before_google_repositories() {
+        let source = "buildscript {\n    repositories {\n        google()\n        mavenCentral()\n    }\n}\n\nallprojects {\n    repositories {\n        google()\n        mavenCentral()\n    }\n}\n";
+        let updated = insert_gradle_mirrors(source);
+        assert!(
+            updated.contains("maven { url = uri(\"https://maven.aliyun.com/repository/google\") }")
+        );
+        assert!(updated.contains("\n        google()"));
+        assert_eq!(insert_gradle_mirrors(&updated), updated);
+        assert_eq!(
+            insert_gradle_mirrors("include ':app'\n"),
+            "include ':app'\n"
+        );
+    }
+
+    #[test]
+    fn patches_generated_android_gradle_project_with_mirrors() {
+        let root =
+            std::env::temp_dir().join(format!("epub-tool-gradle-mirrors-{}", std::process::id()));
+        let project = root.join("gen/android");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(project.join("app")).unwrap();
+        std::fs::create_dir_all(project.join("buildSrc")).unwrap();
+        std::fs::write(project.join("app/build.gradle.kts"), "// app\n").unwrap();
+        std::fs::write(
+            project.join("build.gradle.kts"),
+            "buildscript {\n    repositories {\n        google()\n        mavenCentral()\n    }\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            project.join("buildSrc/build.gradle.kts"),
+            "repositories {\n    google()\n    mavenCentral()\n}\n",
+        )
+        .unwrap();
+
+        ensure_android_gradle_mirrors_at(&project).unwrap();
+        let root_build = std::fs::read_to_string(project.join("build.gradle.kts")).unwrap();
+        let build_src = std::fs::read_to_string(project.join("buildSrc/build.gradle.kts")).unwrap();
+        let settings =
+            std::fs::read_to_string(project.join("buildSrc/settings.gradle.kts")).unwrap();
+        assert!(root_build.contains("maven.aliyun.com/repository/google"));
+        assert!(build_src.contains("maven.aliyun.com/repository/google"));
+        assert!(settings.starts_with("pluginManagement {\n"));
+        assert!(settings.contains("gradlePluginPortal()"));
+        assert!(settings.contains("maven-central.storage-download.googleapis.com"));
+
+        ensure_android_gradle_mirrors_at(&project).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(project.join("build.gradle.kts")).unwrap(),
+            root_build
+        );
+        assert_eq!(
+            std::fs::read_to_string(project.join("buildSrc/build.gradle.kts")).unwrap(),
+            build_src
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn build_src_settings_prioritizes_mirrored_plugin_repositories() {
+        let settings = build_src_settings();
+        assert!(settings.starts_with("pluginManagement {\n"));
+        assert!(settings.contains("        gradlePluginPortal()\n"));
+        assert!(settings.contains("https://maven.aliyun.com/repository/gradle-plugin"));
+        assert!(settings.contains("https://maven-central.storage-download.googleapis.com/maven2/"));
     }
 }

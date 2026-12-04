@@ -159,6 +159,6 @@ npm run tauri:android:prepare
 cargo tree --locked --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android -e features
 ```
 
-Android overlay 使用移动前端构建，并启用 core 的 `font` feature 与 int8 OCR 模型。依赖树应包含 `ort` 及字体依赖，并带有 `nnapi`/`xnnpack` feature；四个 ABI 的 ONNX Runtime 来自项目依赖预发布托管的官方 AAR（`src-tauri/.android-runtime/`），由 `src-tauri/build.rs` 按 `TARGET` 链接并写入 `jniLibs`，不再使用 `ort-sys` 的 Android 预编译下载。首次启动会把 int8 模型和 OpenCC 资源复制到应用数据目录。在 Android Studio 里直接构建前先运行 `npm run tauri:android:prepare`，否则构建脚本会提示缺少 `libonnxruntime.so`。真机验证文件选择/外部打开、批量处理、封面替换、简繁转换、字体扫描/加密/OCR 解密、NNAPI/XNNPACK 与 CPU 回退、取消导出和成功导出；确认目录扫描与路径打开入口不可用。
+Android overlay 使用移动前端构建，并启用 core 的 `font` feature 与 int8 OCR 模型。依赖树应包含 `ort` 及字体依赖，并带有 `nnapi`/`xnnpack` feature；四个 ABI 的 ONNX Runtime 来自项目依赖预发布托管的官方 AAR（`src-tauri/.android-runtime/`），由 `src-tauri/build.rs` 按 `TARGET` 链接并写入 `jniLibs`，不再使用 `ort-sys` 的 Android 预编译下载。`xtask` 还会为生成的 Gradle 工程注入 Google Maven Central 与阿里云镜像，避免 CI 访问 Maven Central 时被 429 阻断 APK 组装。首次启动会把 int8 模型和 OpenCC 资源复制到应用数据目录。在 Android Studio 里直接构建前先运行 `npm run tauri:android:prepare`，否则构建脚本会提示缺少 `libonnxruntime.so`。真机验证文件选择/外部打开、批量处理、封面替换、简繁转换、字体扫描/加密/OCR 解密、NNAPI/XNNPACK 与 CPU 回退、取消导出和成功导出；确认目录扫描与路径打开入口不可用。
 
 macOS 直接运行 Cargo 测试或 Clippy 时，先运行 `npm run build:verify-ocr-model` 准备静态库，再设置 `ORT_LIB_PATH="$PWD/src-tauri/.desktop-runtime/onnxruntime-c-1.24.3/macos-static"`。
