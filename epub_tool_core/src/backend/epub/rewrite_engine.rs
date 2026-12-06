@@ -23,6 +23,7 @@ pub enum RewriteMode {
 }
 
 /// Result of a structural rewrite request.
+#[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RewriteOutcome {
     /// Resources were rewritten and replaced in the workspace.
@@ -615,6 +616,7 @@ fn rewrite_opf(book: &ParsedBook, plan: &RewritePlan) -> Result<String, String> 
 mod tests {
     use super::{
         decrypted_filename, encrypted_filename, rewrite, rewrite_container_rootfile, RewriteMode,
+        RewriteOutcome,
     };
     use crate::backend::epub::task_base::ManifestItem;
     use crate::backend::epub::workspace::{EpubWorkspace, MemberStorage};
@@ -655,7 +657,8 @@ mod tests {
             ),
         ]);
         let mut workspace = EpubWorkspace::from_members(members, "OEBPS/content.opf".to_string());
-        rewrite(&mut workspace, RewriteMode::Reformat, &mut |_| {}).expect("rewritten EPUB");
+        let outcome = rewrite(&mut workspace, RewriteMode::Reformat, &mut |_| {});
+        assert_eq!(outcome.unwrap(), RewriteOutcome::Rewritten);
 
         for path in ["OEBPS/Text/big.xhtml", "OEBPS/Styles/big.css"] {
             assert!(
