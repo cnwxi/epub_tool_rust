@@ -62,11 +62,11 @@ impl ImageTask {
             .image()
             .ok_or_else(|| "图片任务需要 image options".to_string())?;
         let quality = if matches!(self.mode, ImageMode::Compress) {
-            options.jpeg_quality.unwrap_or(82)
+            options.jpeg_quality.unwrap_or(80)
         } else {
-            options.quality.unwrap_or(82)
+            options.quality.unwrap_or(80)
         };
-        let webp_quality = options.webp_quality.unwrap_or(82);
+        let webp_quality = options.webp_quality.unwrap_or(80);
         let png_to_jpg = options.png_to_jpg.unwrap_or(false);
         let png_quantize = options.png_quantize.unwrap_or(false);
 

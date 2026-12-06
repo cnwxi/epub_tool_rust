@@ -124,7 +124,7 @@ watch(
     </section>
 
     <div id="compact-navigation" class="nav-groups" :aria-hidden="isCompactNavigation && !compactMenuOpen">
-      <section class="nav-group nav-group-collapsible nav-group-overview nav-animated-block"
+      <section class="nav-group nav-group-collapsible nav-animated-block"
         :class="{ open: overviewOpen }">
         <button class="nav-group-toggle" type="button" :aria-expanded="overviewOpen" @click="overviewOpen = !overviewOpen">
           <span class="nav-group-title">概览</span>

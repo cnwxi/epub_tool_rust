@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { getVersion } from "@tauri-apps/api/app";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -188,14 +189,14 @@ const defaultFontDecryptSettings: FontDecryptSettings = {
   minOcrConfidence: 0.8,
 };
 const defaultNewTaskSettings: NewTaskSettings = {
-  jpegQuality: 82,
-  webpQuality: 82,
+  jpegQuality: 80,
+  webpQuality: 80,
   pngToJpg: false,
   imageCompressQuantizePng: false,
-  webpToImageQuality: 82,
+  webpToImageQuality: 80,
   webpToImageQuantizePng: false,
-  imageWebpQuality: 82,
-  chineseDirection: "s2t",
+  imageWebpQuality: 80,
+  chineseDirection: "t2s",
 };
 const normalizeImageQuality = (value: unknown, fallback: number): number => {
   const numeric = Number(value);
@@ -215,7 +216,7 @@ const normalizeNewTaskSettings = (value: unknown): NewTaskSettings => {
       ? raw.webpToImageQuantizePng
       : defaultNewTaskSettings.webpToImageQuantizePng,
     imageWebpQuality: normalizeImageQuality(raw.imageWebpQuality, defaultNewTaskSettings.imageWebpQuality),
-    chineseDirection: raw.chineseDirection === "t2s" ? "t2s" : "s2t",
+    chineseDirection: raw.chineseDirection === "s2t" ? "s2t" : "t2s",
   };
 };
 
@@ -236,8 +237,11 @@ const createOutputDirectoryMap = (): TaskOutputDirectoryMap => createTaskRecord(
 const CURRENT_FALLBACK_VERSION = __APP_VERSION__;
 const APP_IDENTIFIER = "com.cnwxi.epubtool.newui";
 const RELEASES_API_URL = "https://api.github.com/repos/cnwxi/epub_tool_rust/releases/latest";
+const FALLBACK_RELEASES_API_URL =
+  "https://data.jsdelivr.com/v1/packages/gh/cnwxi/epub_tool_rust";
 const LATEST_RELEASE_URL = "https://github.com/cnwxi/epub_tool_rust/releases/latest";
 const UPDATE_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const UPDATE_REQUEST_TIMEOUT_MS = 4_000;
 const defaultUpdateCheckState: UpdateCheckState = {
   checkedAt: "",
   latestVersion: "",
@@ -518,7 +522,7 @@ const selectedChineseDirectionOption = computed(
     ) ?? chineseDirectionOptions[0],
 );
 const formatOcrConfidenceValue = (value: number) =>
-  value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+  `${Math.round(value * 100)}%`;
 const formattedMinOcrConfidence = computed(() =>
   formatOcrConfidenceValue(
     normalizeMinOcrConfidence(fontDecryptSettings.value.minOcrConfidence),
@@ -532,8 +536,9 @@ const minOcrConfidencePercent = computed(() => {
     100
   );
 });
+const formatQualityValue = (value: number) => `${Math.round(value)}%`;
 const qualitySliderPercent = (value: number) =>
-  ((normalizeImageQuality(value, 82) - 1) / 99) * 100;
+  ((normalizeImageQuality(value, 80) - 1) / 99) * 100;
 const taskHistory = usePersistentState<TaskHistoryEntry[]>(
   "epub-tool.task-history",
   [],
@@ -901,20 +906,6 @@ if (!hasAggregateStats && taskHistory.value.length > 0) {
   );
 }
 
-const headerEyebrow = computed(() => {
-  switch (activeSection.value) {
-    case "overview":
-      return "功能导航";
-    case "engine":
-      return "处理引擎";
-    case "settings":
-      return "使用偏好";
-    case "about":
-      return "软件说明";
-    default:
-      return "功能执行";
-  }
-});
 const historyLimit = computed(() => {
   const raw = Number(settings.value.keepHistoryCount);
   if (!Number.isFinite(raw)) {
@@ -925,24 +916,6 @@ const historyLimit = computed(() => {
 const recentHistory = computed(() =>
   taskHistory.value.slice(0, historyLimit.value),
 );
-const updateStatusLabel = computed(() => {
-  switch (updateStatus.value) {
-    case "checking":
-      return "正在检查更新...";
-    case "available":
-      return latestVersion.value
-        ? `发现新版本 v${latestVersion.value}`
-        : "发现新版本";
-    case "latest":
-      return latestVersion.value
-        ? `当前已是最新版本 v${latestVersion.value}`
-        : "当前已是最新版本";
-    case "error":
-      return updateMessage.value;
-    default:
-      return updateMessage.value;
-  }
-});
 const selectedFile = computed(
   () => files.value.find((item) => item.path === selectedFilePath.value) ?? null,
 );
@@ -1467,7 +1440,10 @@ const openLatestReleasePage = () => {
   const targetUrl = latestReleaseUrl.value || LATEST_RELEASE_URL;
   updateNoticeVisible.value = false;
   if (isTauriRuntime()) {
-    void openPath(targetUrl);
+    void openUrl(targetUrl).catch((error) => {
+      updateMessage.value = toErrorMessage(error, "打开下载页面失败。");
+      updateStatus.value = "error";
+    });
     return;
   }
   if (typeof window !== "undefined") {
@@ -1513,6 +1489,69 @@ const syncPersistedUpdateStateWithCurrentVersion = () => {
   persistUpdateCheckState();
 };
 
+type ReleaseLookup = {
+  version: string;
+  url: string;
+};
+
+const fetchWithTimeout = async (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> =>
+  fetch(input, {
+    ...init,
+    signal: AbortSignal.timeout(UPDATE_REQUEST_TIMEOUT_MS),
+  });
+
+const fetchGithubRelease = async (): Promise<ReleaseLookup> => {
+  const response = await fetchWithTimeout(RELEASES_API_URL, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(
+      response.status === 403
+        ? "GitHub 更新接口当前不可用或已触发频率限制。"
+        : `更新检查失败（${response.status}）`,
+    );
+  }
+
+  const payload = (await response.json()) as {
+    tag_name?: string;
+    html_url?: string;
+    name?: string;
+  };
+  const version = normalizeVersion(payload.tag_name || payload.name || "");
+  if (!version) {
+    throw new Error("GitHub Release 缺少版本号");
+  }
+  return { version, url: payload.html_url || LATEST_RELEASE_URL };
+};
+
+const fetchFallbackRelease = async (): Promise<ReleaseLookup> => {
+  const response = await fetchWithTimeout(FALLBACK_RELEASES_API_URL, {
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) {
+    throw new Error(`备用更新接口失败（${response.status}）`);
+  }
+
+  const payload = (await response.json()) as {
+    versions?: Array<{ version?: string }>;
+  };
+  const versions = (payload.versions ?? [])
+    .map((entry) => normalizeVersion(entry.version ?? ""))
+    .filter((version) => /^\d+(?:\.\d+)*$/.test(version))
+    .sort(compareVersions);
+  const latest = versions[versions.length - 1];
+  if (!latest) {
+    throw new Error("备用更新接口没有可用版本");
+  }
+  return { version: latest, url: LATEST_RELEASE_URL };
+};
+
 const checkForUpdates = async (options?: { silent?: boolean; automatic?: boolean }) => {
   if (options?.automatic && shouldSkipAutomaticUpdateCheck()) {
     syncPersistedUpdateStateWithCurrentVersion();
@@ -1524,35 +1563,24 @@ const checkForUpdates = async (options?: { silent?: boolean; automatic?: boolean
   persistUpdateCheckState();
 
   try {
-    const response = await fetch(RELEASES_API_URL, {
-      headers: {
-        Accept: "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-    });
-    if (!response.ok) {
-      if (response.status === 403) {
-        throw new Error("GitHub 更新接口当前不可用或已触发频率限制，请稍后再试。");
+    let release: ReleaseLookup;
+    try {
+      release = await fetchGithubRelease();
+    } catch (primaryError) {
+      try {
+        release = await fetchFallbackRelease();
+      } catch {
+        throw primaryError;
       }
-      throw new Error(`更新检查失败（${response.status}）`);
     }
 
-    const payload = (await response.json()) as {
-      tag_name?: string;
-      html_url?: string;
-      name?: string;
-    };
-    const releaseVersion = normalizeVersion(
-      payload.tag_name || payload.name || currentVersion.value,
-    );
-
-    latestVersion.value = releaseVersion;
-    latestReleaseUrl.value = payload.html_url || LATEST_RELEASE_URL;
+    latestVersion.value = release.version;
+    latestReleaseUrl.value = release.url;
     updateCheckedAt.value = new Date().toISOString();
 
-    if (compareVersions(releaseVersion, currentVersion.value) > 0) {
+    if (compareVersions(release.version, currentVersion.value) > 0) {
       updateStatus.value = "available";
-      updateMessage.value = `发现新版本 v${releaseVersion}，可前往 GitHub Release 下载。`;
+      updateMessage.value = `发现新版本 v${release.version}，可前往 GitHub Release 下载。`;
       updateNoticeVisible.value = true;
       persistUpdateCheckState();
       return;
@@ -1562,16 +1590,14 @@ const checkForUpdates = async (options?: { silent?: boolean; automatic?: boolean
     updateMessage.value = `当前已是最新版本 v${currentVersion.value}。`;
     updateNoticeVisible.value = false;
     persistUpdateCheckState();
-  } catch (error) {
+  } catch {
     updateStatus.value = "error";
-    updateMessage.value = toErrorMessage(error, "检查更新失败，请稍后重试。");
+    updateMessage.value = "暂时无法自动检查更新，点击上方版本卡片前往 Release 页面查看最新版本。";
     updateCheckedAt.value = new Date().toISOString();
+    latestVersion.value = "";
     latestReleaseUrl.value = LATEST_RELEASE_URL;
     updateNoticeVisible.value = false;
     persistUpdateCheckState();
-    if (options?.silent) {
-      return;
-    }
   }
 };
 
@@ -2881,8 +2907,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               <button class="ghost-btn" type="button" @click="dismissUpdateNotice">
                 稍后
               </button>
-              <button class="primary-btn" v-if="platformCapabilities.supportsOpenPath" type="button"
-                @click="openLatestReleasePage">
+              <button class="primary-btn" type="button" @click="openLatestReleasePage">
                 前往下载
               </button>
             </div>
@@ -2890,7 +2915,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
           <header class="workspace-header workspace-animated-header">
             <div>
-              <p class="eyebrow">{{ headerEyebrow }}</p>
               <h1 id="workspace-title" class="content-animated-value">{{ activeTitle }}</h1>
               <p class="muted content-animated-value">{{ activeDescription }}</p>
             </div>
@@ -2975,7 +2999,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               <div v-for="(column, columnIndex) in masonryColumns" :key="`masonry-col-${columnIndex}`"
                 class="masonry-column">
                 <template v-for="card in column" :key="card">
-                  <article v-if="card === 'file-queue'" class="panel queue-panel content-animated-block">
+                  <article v-if="card === 'file-queue'" class="panel content-animated-block">
                     <div class="panel-head">
                       <div>
                         <h2>文件队列</h2>
@@ -3015,17 +3039,14 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     class="panel font-panel content-animated-block"
                     :class="{ 'font-panel-menu-open': ocrPolicyMenuOpen }">
                     <div class="panel-head">
-                      <div>
-                        <p class="eyebrow">字体范围</p>
-                        <h2>文件级选择</h2>
-                        <p class="muted">
-                          {{ selectedFile ? `当前聚焦：${selectedFile.name}` : "请从文件队列中选择一本 EPUB。" }}
-                        </p>
-                      </div>
+                      <h2>文件级选择</h2>
+                      <p class="muted font-panel-scope">
+                        {{ selectedFile ? `当前聚焦：${selectedFile.name}` : "请从文件队列中选择一本 EPUB。" }}
+                      </p>
                       <div class="panel-actions">
-                        <button class="ghost-btn task-action-btn" :disabled="isViewingFontLoad || files.length === 0"
+                        <button class="secondary-btn wide" :disabled="isViewingFontLoad || files.length === 0"
                           type="button" @click="loadFontFamilies({ force: true })">
-                          {{ isViewingFontLoad ? "刷新中..." : "刷新字体列表" }}
+                          {{ isViewingFontLoad ? "刷新中..." : "刷新" }}
                         </button>
                       </div>
                     </div>
@@ -3097,16 +3118,16 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
                     <div class="settings-stack">
                       <p v-if="isMobile" class="muted">结果仅暂存，请及时导出。处理完成后，点击结果文件导出到保存位置。</p>
-                      <label v-else class="field task-field-card">
-                        <span>输出目录</span>
-                        <input :value="outputDir || '默认：源文件同级目录'" readonly type="text" />
-                      </label>
+                      <div v-else class="field">
+                        <input :value="outputDir ? `输出目录：${outputDir}` : '输出目录：源文件同级目录'"
+                          :title="outputDir || '源文件同级目录'" readonly type="text" aria-label="输出目录" />
+                      </div>
 
                       <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
                         <button class="secondary-btn" type="button" @click="pickOutputDirectory">
                           选择输出目录
                         </button>
-                        <button class="ghost-btn" type="button" :disabled="!outputDir" @click="resetOutput">
+                        <button class="secondary-btn" type="button" :disabled="!outputDir" @click="resetOutput">
                           重置为默认
                         </button>
                       </div>
@@ -3118,10 +3139,10 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
                       <div v-if="activeTask === 'image_compress'" class="font-advanced-options">
                         <SettingSlider label="JPEG 质量" v-model="newTaskSettings.jpegQuality"
-                          :display-value="String(newTaskSettings.jpegQuality)"
+                          :display-value="formatQualityValue(newTaskSettings.jpegQuality)"
                           :fill-percent="qualitySliderPercent(newTaskSettings.jpegQuality)" />
                         <SettingSlider label="WebP 质量" v-model="newTaskSettings.webpQuality"
-                          :display-value="String(newTaskSettings.webpQuality)"
+                          :display-value="formatQualityValue(newTaskSettings.webpQuality)"
                           :fill-percent="qualitySliderPercent(newTaskSettings.webpQuality)" />
                         <label class="font-option toggle-option image-toggle-option">
                           <span>将无透明通道 PNG 尝试转换为 JPEG</span>
@@ -3142,7 +3163,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
                       <div v-else-if="activeTask === 'webp_to_img'" class="font-advanced-options">
                         <SettingSlider label="JPEG 质量" v-model="newTaskSettings.webpToImageQuality"
-                          :display-value="String(newTaskSettings.webpToImageQuality)"
+                          :display-value="formatQualityValue(newTaskSettings.webpToImageQuality)"
                           :fill-percent="qualitySliderPercent(newTaskSettings.webpToImageQuality)" />
                         <label class="font-option toggle-option image-toggle-option">
                           <span>透明 PNG 降色到 256 色（减小体积）</span>
@@ -3156,7 +3177,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
                       <div v-else-if="activeTask === 'image_to_webp'" class="font-advanced-options">
                         <SettingSlider label="WebP 质量" v-model="newTaskSettings.imageWebpQuality"
-                          :display-value="String(newTaskSettings.imageWebpQuality)"
+                          :display-value="formatQualityValue(newTaskSettings.imageWebpQuality)"
                           :fill-percent="qualitySliderPercent(newTaskSettings.imageWebpQuality)" />
                         <p class="muted">兼容性提示：EPUB 2 与旧版阅读器可能无法显示 WebP。</p>
                       </div>
@@ -3235,7 +3256,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
             <section class="settings-block section-animated-block">
               <div class="settings-block-head">
                 <div>
-                  <p class="eyebrow">处理引擎</p>
                   <h2>Rust 处理引擎</h2>
                   <p class="muted">所有平台都在应用进程内直接执行同一个 Rust 任务核心。</p>
                 </div>
@@ -3298,25 +3318,25 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 <div>
                   <p class="eyebrow">更新</p>
                   <h2>版本更新</h2>
-                  <p class="muted">支持手动检查 GitHub Release、设置启动时自动检查，并直接跳转到最新下载页。</p>
+                  <p class="muted">支持手动检查或启动时自动检查 GitHub Release；发现新版本后会在应用内提示，可点击下方版本卡片前往下载页。</p>
                 </div>
               </div>
-              <div class="settings-update-card settings-interactive-card">
-                <div class="settings-update-copy">
+              <button class="settings-update-card settings-interactive-card settings-update-trigger" type="button"
+                title="打开 GitHub Release 页面" aria-label="打开 GitHub Release 页面下载最新版本"
+                @click="openLatestReleasePage">
+                <span class="settings-update-copy">
                   <strong :key="`current-version-${currentVersion}`" class="content-animated-value">
                     当前版本 v{{ currentVersion }}
                   </strong>
-                  <span :key="`update-status-${updateStatusLabel}`" class="content-animated-value">
-                    {{ updateStatusLabel }}
-                  </span>
                   <span v-if="latestVersion" :key="`latest-version-${latestVersion}`" class="content-animated-value">
                     最新版本：v{{ latestVersion }}
                   </span>
                   <span v-if="updateCheckedAt" :key="`checked-at-${updateCheckedAt}`" class="content-animated-value">
                     最近检查：{{ formatUpdateTime(updateCheckedAt) }}
                   </span>
-                </div>
-              </div>
+                  <span class="settings-update-action">打开 GitHub Release 页面 ↗</span>
+                </span>
+              </button>
               <div class="settings-block-actions">
                 <label class="update-auto-check-toggle">
                   <span>启动时自动检查</span>
@@ -3328,10 +3348,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 <button class="ghost-btn settings-action-btn" :disabled="updateStatus === 'checking'" type="button"
                   @click="checkForUpdates()">
                   {{ updateStatus === "checking" ? "检查中..." : "检查更新" }}
-                </button>
-                <button class="ghost-btn settings-action-btn" v-if="platformCapabilities.supportsOpenPath"
-                  type="button" @click="openLatestReleasePage">
-                  下载最新版本
                 </button>
               </div>
             </section>
@@ -3434,7 +3450,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
           <section v-if="activeSection === 'about'" class="about-panel section-animated-panel">
             <section class="about-hero section-animated-block">
-              <p class="eyebrow">软件说明</p>
               <h2>Epub Tool 能做什么</h2>
               <p class="muted">
                 应用围绕文件导入、任务执行、结果回看、日志与历史统计组织工作流，所有处理能力都通过同一套任务页交互完成。

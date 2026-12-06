@@ -42,10 +42,11 @@ const detailGroups = computed<DetailGroup[]>(() => {
       <div>
         <h2>最近一次执行摘要</h2>
       </div>
-      <button v-if="isMobile && outputs.length > 0" class="ghost-btn" type="button"
-        :disabled="exporting" @click="emit('export-all')">
-        {{ exporting ? "导出中…" : "全部导出" }}
-      </button>
+      <div v-if="isMobile && outputs.length > 0" class="panel-actions">
+        <button class="secondary-btn task-action-btn" type="button" :disabled="exporting" @click="emit('export-all')">
+          {{ exporting ? "导出中…" : "全部导出" }}
+        </button>
+      </div>
     </div>
 
     <div v-if="!result" class="result-empty">还没有可展示的执行结果。</div>

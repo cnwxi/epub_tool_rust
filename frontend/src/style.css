@@ -632,6 +632,15 @@ button:focus:not(:focus-visible) {
   margin-left: auto;
 }
 
+.output-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.output-actions > button {
+  width: 100%;
+}
+
 .dropzone-copy {
   display: flex;
   align-items: center;
@@ -719,13 +728,6 @@ button:focus:not(:focus-visible) {
   background: var(--accent-soft);
 }
 
-.dropzone-actions > .secondary-btn:disabled {
-  border-color: var(--border-subtle);
-  background: var(--surface-muted);
-  color: var(--text-secondary);
-  opacity: 1;
-}
-
 .ghost-btn:hover {
   background: var(--surface-hover);
 }
@@ -735,18 +737,14 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   transform: none;
 }
 
-.primary-btn:disabled {
-  background: var(--surface-track);
-  color: var(--text-secondary);
-}
-
+.primary-btn:disabled,
 .secondary-btn:disabled,
 .ghost-btn:disabled {
-  opacity: 0.6;
-}
-
-.ghost-btn:hover:disabled {
-  background: transparent;
+  background: var(--surface-track);
+  color: var(--text-secondary);
+  border-color: transparent;
+  opacity: 1;
+  box-shadow: none;
 }
 
 .masonry-board {
@@ -775,10 +773,11 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 .panel-head {
   display: flex;
   justify-content: space-between;
-  gap: 10px;
-  align-items: center;
+  gap: 12px;
+  align-items: flex-start;
   margin-bottom: 12px;
   flex-wrap: wrap;
+  position: relative;
 }
 
 .dropzone-copy,
@@ -787,10 +786,35 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   flex: 1 1 auto;
 }
 
+.panel-head .panel-actions {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  margin-left: 0;
+  transform: translateY(-50%);
+}
+
+/* 字体面板与日志面板的操作按钮位于标题下方，不参与标题行定位。 */
+.font-panel .panel-actions,
+.panel-console .panel-actions {
+  position: static;
+  width: 100%;
+  margin-left: 0;
+  transform: none;
+}
+
+.panel-console .panel-actions > button {
+  flex: 1 1 0;
+}
+
 .settings-stack,
 .history-list {
   display: grid;
   gap: var(--layout-gap-3);
+}
+
+.settings-stack > .muted:first-child {
+  margin-top: 0;
 }
 
 .field {
@@ -874,7 +898,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   gap: 0;
   max-height: 23rem;
   overflow-y: auto;
-  padding: 4px;
+  padding: 0 4px 4px;
   scrollbar-width: thin;
   scrollbar-color: var(--accent-border) transparent;
 }
@@ -1031,6 +1055,17 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 .settings-panel {
   display: grid;
   gap: var(--layout-gap-3);
+}
+
+/* 「刷新」位于描述下方并占满宽度。 */
+.font-panel .panel-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 0;
+}
+
+.font-panel-scope {
+  margin: 0;
 }
 
 .section-animated-panel>.section-animated-block {
@@ -1245,9 +1280,34 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.settings-update-trigger {
+  width: 100%;
+  appearance: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-update-trigger:active {
+  transform: translateY(0) scale(0.995);
+}
+
+.settings-update-trigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .settings-update-copy {
   display: grid;
   gap: 4px;
+}
+
+.settings-update-copy .settings-update-action {
+  margin-top: 2px;
+  color: var(--accent-dark);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .settings-preference-grid {
@@ -1573,7 +1633,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .settings-action-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.62;
   box-shadow: none;
 }
 
@@ -1619,11 +1678,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   z-index: 60;
 }
 
-.task-field-card > span {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
 .task-config .primary-btn {
   min-height: 44px;
 }
@@ -1652,7 +1706,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .task-action-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.62;
   box-shadow: none;
 }
 
@@ -2023,7 +2076,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   display: grid;
   gap: 12px;
   padding: 12px 14px;
-  margin-bottom: 12px;
   border-radius: var(--layout-radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--surface-muted);
@@ -2396,9 +2448,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 .log-row.warning .log-event,
-.log-row.warn .log-event,
-.log-row.skip .log-event,
-.log-row.skipped .log-event {
+.log-row.skip .log-event {
   color: var(--warning);
 }
 
@@ -2874,10 +2924,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
     min-height: 44px;
   }
 
-  .panel-head {
-    gap: var(--layout-gap-3);
-  }
-
   .file-table {
     max-height: 12rem;
   }
@@ -2965,6 +3011,10 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 @media (max-width: 480px) {
+  .settings-block-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .result-metrics {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
