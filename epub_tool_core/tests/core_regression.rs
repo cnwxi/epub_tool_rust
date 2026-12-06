@@ -96,6 +96,69 @@ fn task_engine_preserves_suffix_skip_events_and_epub_round_trip() {
 }
 
 #[test]
+fn rewrite_tasks_skip_when_encryption_state_already_matches() {
+    let directory = TestDirectory::new("rewrite-state-skip");
+    let plain = directory.path().join("book.epub");
+    write_test_epub(&plain);
+
+    let (decrypt, decrypt_events) = run_task(
+        directory.path(),
+        "decrypt-plain",
+        TaskType::DecryptEpub,
+        plain.clone(),
+        TaskOptions::Empty,
+    );
+    assert!(decrypt.ok);
+    assert_eq!(decrypt.status, "partial");
+    assert_eq!(decrypt.summary.total, 1);
+    assert_eq!(decrypt.summary.success, 0);
+    assert_eq!(decrypt.summary.skipped, 1);
+    assert!(decrypt.outputs.is_empty());
+    assert_event_contract(&decrypt_events, "decrypt-plain");
+    assert!(decrypt_events
+        .iter()
+        .any(|event| event.event == "task.log" && event.message.contains("未加密")));
+    assert_eq!(
+        decrypt_events.last().unwrap().result.as_ref(),
+        Some(&decrypt)
+    );
+
+    let (encrypted, _) = run_task(
+        directory.path(),
+        "encrypt-plain",
+        TaskType::EncryptEpub,
+        plain,
+        TaskOptions::Empty,
+    );
+    assert_eq!(encrypted.status, "success");
+    let encrypted_path = directory.path().join("book_encrypt_epub.epub");
+    let re_encrypt_input = directory.path().join("already-encrypted.epub");
+    fs::copy(&encrypted_path, &re_encrypt_input).unwrap();
+
+    let (re_encrypt, re_encrypt_events) = run_task(
+        directory.path(),
+        "encrypt-encrypted",
+        TaskType::EncryptEpub,
+        re_encrypt_input,
+        TaskOptions::Empty,
+    );
+    assert!(re_encrypt.ok);
+    assert_eq!(re_encrypt.status, "partial");
+    assert_eq!(re_encrypt.summary.total, 1);
+    assert_eq!(re_encrypt.summary.success, 0);
+    assert_eq!(re_encrypt.summary.skipped, 1);
+    assert!(re_encrypt.outputs.is_empty());
+    assert_event_contract(&re_encrypt_events, "encrypt-encrypted");
+    assert!(re_encrypt_events
+        .iter()
+        .any(|event| event.event == "task.log" && event.message.contains("已加密")));
+    assert_eq!(
+        re_encrypt_events.last().unwrap().result.as_ref(),
+        Some(&re_encrypt)
+    );
+}
+
+#[test]
 fn epub_rewrites_keep_unreferenced_members_by_path_and_bytes() {
     let directory = TestDirectory::new("opaque-members");
     let input = directory.path().join("book.epub");
