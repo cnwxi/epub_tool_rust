@@ -1,4 +1,4 @@
-//! Shared resource rewrite engine for `encrypt_epub.rs` and `decrypt_epub.rs`.
+//! Shared resource rewrite engine for reformat, encrypt and decrypt tasks.
 
 use super::{
     task_base::{
@@ -20,6 +20,25 @@ pub enum RewriteMode {
     Reformat,
     Encrypt,
     Decrypt,
+}
+
+/// Result of a structural rewrite request.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RewriteOutcome {
+    /// Resources were rewritten and replaced in the workspace.
+    Rewritten,
+    /// The input already matched the requested state; the payload is the
+    /// user-facing reason no work was performed.
+    Skipped(&'static str),
+}
+
+fn skip_reason(mode: RewriteMode, is_encrypted: bool) -> Option<&'static str> {
+    match (mode, is_encrypted) {
+        (RewriteMode::Decrypt, false) => Some("警告: 该文件未加密，无需处理！"),
+        (RewriteMode::Encrypt, true) => Some("警告: 该文件已加密，无需再次处理！"),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -81,13 +100,10 @@ pub fn rewrite(
     workspace: &mut EpubWorkspace,
     mode: RewriteMode,
     log: &mut dyn FnMut(String),
-) -> Result<(), String> {
+) -> Result<RewriteOutcome, String> {
     let book = ParsedBook::parse(workspace)?;
-    let is_encrypted = is_encrypted_layout(&book, workspace);
-    if (mode == RewriteMode::Encrypt && is_encrypted)
-        || (mode == RewriteMode::Decrypt && !is_encrypted)
-    {
-        return Err("当前 EPUB 的加密状态不适合 Rust 重写".to_string());
+    if let Some(message) = skip_reason(mode, is_encrypted_layout(&book, workspace)) {
+        return Ok(RewriteOutcome::Skipped(message));
     }
     let (plan, opaque) = prepare_rewrite(&book, workspace, mode, log)?;
     let mut output = BTreeMap::new();
@@ -180,7 +196,7 @@ pub fn rewrite(
     workspace.replace_members(output);
     workspace.opf_path = "OEBPS/content.opf".to_string();
     log("已使用 Rust EPUB 重写引擎完成资源路径重构。".to_string());
-    Ok(())
+    Ok(RewriteOutcome::Rewritten)
 }
 
 impl Target {
@@ -600,6 +616,7 @@ fn rewrite_opf(book: &ParsedBook, plan: &RewritePlan) -> Result<String, String> 
 mod tests {
     use super::{
         decrypted_filename, encrypted_filename, rewrite, rewrite_container_rootfile, RewriteMode,
+        RewriteOutcome,
     };
     use crate::backend::epub::task_base::ManifestItem;
     use crate::backend::epub::workspace::{EpubWorkspace, MemberStorage};
@@ -640,7 +657,8 @@ mod tests {
             ),
         ]);
         let mut workspace = EpubWorkspace::from_members(members, "OEBPS/content.opf".to_string());
-        rewrite(&mut workspace, RewriteMode::Reformat, &mut |_| {}).expect("rewritten EPUB");
+        let outcome = rewrite(&mut workspace, RewriteMode::Reformat, &mut |_| {});
+        assert_eq!(outcome.unwrap(), RewriteOutcome::Rewritten);
 
         for path in ["OEBPS/Text/big.xhtml", "OEBPS/Styles/big.css"] {
             assert!(

@@ -681,9 +681,46 @@ mod tests {
     use std::{
         fs,
         io::{Cursor, Read, Write},
+        path::Path,
         time::{SystemTime, UNIX_EPOCH},
     };
     use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+
+    fn test_epub_bytes(entries: &[(&str, &[u8])], stored: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        write_test_entry(
+            &mut archive,
+            "mimetype",
+            b"application/epub+zip",
+            CompressionMethod::Stored,
+        );
+        for (name, content) in entries {
+            write_test_entry(&mut archive, name, content, CompressionMethod::Deflated);
+        }
+        for (name, content) in stored {
+            write_test_entry(&mut archive, name, content, CompressionMethod::Stored);
+        }
+        archive.finish().unwrap().into_inner()
+    }
+
+    fn write_test_epub(path: &Path, entries: &[(&str, &[u8])], stored: &[(&str, &[u8])]) {
+        fs::write(path, test_epub_bytes(entries, stored)).unwrap();
+    }
+
+    fn write_test_entry(
+        archive: &mut ZipWriter<Cursor<Vec<u8>>>,
+        name: &str,
+        content: &[u8],
+        compression: CompressionMethod,
+    ) {
+        archive
+            .start_file::<_, ()>(
+                name,
+                SimpleFileOptions::default().compression_method(compression),
+            )
+            .unwrap();
+        archive.write_all(content).unwrap();
+    }
 
     #[test]
     fn member_paths_reject_parent_traversal() {
@@ -734,53 +771,30 @@ mod tests {
         let font = (0..1024 * 1024)
             .map(|index: usize| (index.wrapping_mul(40503) % 253) as u8)
             .collect::<Vec<_>>();
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        archive
-            .start_file::<_, ()>(
-                "mimetype",
-                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-            )
-            .unwrap();
-        archive.write_all(b"application/epub+zip").unwrap();
-        for (name, content) in [
-            (
-                "META-INF/container.xml",
-                br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.as_slice(),
-            ),
-            (
-                "OEBPS/content.opf",
-                br#"<package><manifest><item id="chapter" href="Text/chapter.xhtml" media-type="application/xhtml+xml"/><item id="css" href="Styles/book.css" media-type="text/css"/><item id="image" href="Images/large.bin" media-type="image/png"/><item id="font" href="Fonts/book.ttf" media-type="font/ttf"/></manifest></package>"#.as_slice(),
-            ),
-            (
-                "OEBPS/Text/chapter.xhtml",
-                br#"<html><body><img src="../Images/large.bin"/></body></html>"#.as_slice(),
-            ),
-            (
-                "OEBPS/Styles/book.css",
-                b"body { color: #000; }".as_slice(),
-            ),
-        ] {
-            archive
-                .start_file::<_, ()>(
-                    name,
-                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-                )
-                .unwrap();
-            archive.write_all(content).unwrap();
-        }
-        for (name, content) in [
-            ("OEBPS/Images/large.bin", image.as_slice()),
-            ("OEBPS/Fonts/book.ttf", font.as_slice()),
-        ] {
-            archive
-                .start_file::<_, ()>(
-                    name,
-                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-                )
-                .unwrap();
-            archive.write_all(content).unwrap();
-        }
-        fs::write(&epub_path, archive.finish().unwrap().into_inner()).unwrap();
+        write_test_epub(
+            &epub_path,
+            &[
+                (
+                    "META-INF/container.xml",
+                    br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.as_slice(),
+                ),
+                (
+                    "OEBPS/content.opf",
+                    br#"<package><manifest><item id="chapter" href="Text/chapter.xhtml" media-type="application/xhtml+xml"/><item id="css" href="Styles/book.css" media-type="text/css"/><item id="image" href="Images/large.bin" media-type="image/png"/><item id="font" href="Fonts/book.ttf" media-type="font/ttf"/></manifest></package>"#.as_slice(),
+                ),
+                (
+                    "OEBPS/Text/chapter.xhtml",
+                    br#"<html><body><img src="../Images/large.bin"/></body></html>"#.as_slice(),
+                ),
+                (
+                    "OEBPS/Styles/book.css",
+                    b"body { color: #000; }".as_slice(),
+                ),
+                ("OEBPS/Images/large.bin", image.as_slice()),
+                ("OEBPS/Fonts/book.ttf", font.as_slice()),
+            ],
+            &[],
+        );
 
         let mut workspace = EpubWorkspace::load(&epub_path, Some(&path), |_| {}).unwrap();
         assert!(matches!(
@@ -866,49 +880,36 @@ mod tests {
         let big_xhtml = (0..MAX_RESIDENT_MEMBER as usize + 1)
             .map(|index: usize| (index.wrapping_mul(2654435761) % 251) as u8)
             .collect::<Vec<_>>();
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        archive
-            .start_file::<_, ()>(
-                "mimetype",
-                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-            )
-            .unwrap();
-        archive.write_all(b"application/epub+zip").unwrap();
-        for (name, content) in [
-            (
-                "META-INF/container.xml",
-                br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.as_slice(),
-            ),
-            (
-                "OEBPS/content.opf",
-                br#"<package><manifest><item id="ch" href="text/ch1.xhtml" media-type="application/xhtml+xml"/><item id="css" href="style.css" media-type="text/css"/><item id="svg" href="pic.svg" media-type="image/svg+xml"/></manifest></package>"#.as_slice(),
-            ),
-            (
-                "OEBPS/toc.ncx",
-                br#"<ncx><navMap/></ncx>"#.as_slice(),
-            ),
-            ("OEBPS/style.css", b"body { color: #000; }".as_slice()),
-            (
-                "OEBPS/text/ch1.xhtml",
-                br#"<html><body><p>text</p></body></html>"#.as_slice(),
-            ),
-            (
-                "OEBPS/pic.svg",
-                br#"<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>"#.as_slice(),
-            ),
-            ("OEBPS/img/cover.jpg", b"jpg".as_slice()),
-            ("OEBPS/fonts/a.ttf", b"font".as_slice()),
-            ("OEBPS/text/big.xhtml", big_xhtml.as_slice()),
-        ] {
-            archive
-                .start_file::<_, ()>(
-                    name,
-                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-                )
-                .unwrap();
-            archive.write_all(content).unwrap();
-        }
-        fs::write(&epub_path, archive.finish().unwrap().into_inner()).unwrap();
+        write_test_epub(
+            &epub_path,
+            &[
+                (
+                    "META-INF/container.xml",
+                    br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.as_slice(),
+                ),
+                (
+                    "OEBPS/content.opf",
+                    br#"<package><manifest><item id="ch" href="text/ch1.xhtml" media-type="application/xhtml+xml"/><item id="css" href="style.css" media-type="text/css"/><item id="svg" href="pic.svg" media-type="image/svg+xml"/></manifest></package>"#.as_slice(),
+                ),
+                (
+                    "OEBPS/toc.ncx",
+                    br#"<ncx><navMap/></ncx>"#.as_slice(),
+                ),
+                ("OEBPS/style.css", b"body { color: #000; }".as_slice()),
+                (
+                    "OEBPS/text/ch1.xhtml",
+                    br#"<html><body><p>text</p></body></html>"#.as_slice(),
+                ),
+                (
+                    "OEBPS/pic.svg",
+                    br#"<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>"#.as_slice(),
+                ),
+                ("OEBPS/img/cover.jpg", b"jpg".as_slice()),
+                ("OEBPS/fonts/a.ttf", b"font".as_slice()),
+                ("OEBPS/text/big.xhtml", big_xhtml.as_slice()),
+            ],
+            &[],
+        );
 
         let workspace = EpubWorkspace::load(&epub_path, Some(&path), |_| {}).unwrap();
         for resident in [
@@ -956,41 +957,20 @@ mod tests {
         let image = (0..4096)
             .map(|index: usize| (index.wrapping_mul(2654435761) % 251) as u8)
             .collect::<Vec<_>>();
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        archive
-            .start_file::<_, ()>(
-                "mimetype",
-                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-            )
-            .unwrap();
-        archive.write_all(b"application/epub+zip").unwrap();
-        for (name, content) in [
-            (
-                "META-INF/container.xml",
-                br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.as_slice(),
-            ),
-            ("OEBPS/content.opf", b"<package/>".as_slice()),
-            (
-                "OEBPS/Text/chapter.xhtml",
-                b"<html><body><p>text</p></body></html>".as_slice(),
-            ),
-        ] {
-            archive
-                .start_file::<_, ()>(
-                    name,
-                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
-                )
-                .unwrap();
-            archive.write_all(content).unwrap();
-        }
-        archive
-            .start_file::<_, ()>(
-                "OEBPS/Images/cover.bin",
-                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-            )
-            .unwrap();
-        archive.write_all(&image).unwrap();
-        let mut data = archive.finish().unwrap().into_inner();
+        let mut data = test_epub_bytes(
+            &[
+                (
+                    "META-INF/container.xml",
+                    br#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#.as_slice(),
+                ),
+                ("OEBPS/content.opf", b"<package/>".as_slice()),
+                (
+                    "OEBPS/Text/chapter.xhtml",
+                    b"<html><body><p>text</p></body></html>".as_slice(),
+                ),
+            ],
+            &[("OEBPS/Images/cover.bin", image.as_slice())],
+        );
         corrupt_stored_member(&mut data, "OEBPS/Images/cover.bin");
         fs::write(&epub_path, data).unwrap();
 
@@ -1065,42 +1045,21 @@ mod tests {
         fs::remove_dir_all(path).unwrap();
     }
 
-    fn write_unflagged_cjk_font_epub(path: &std::path::Path) {
-        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        archive
-            .start_file::<_, ()>(
-                "mimetype",
-                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-            )
-            .unwrap();
-        archive.write_all(b"application/epub+zip").unwrap();
-        for (name, content) in [
-            (
-                "META-INF/container.xml",
-                r#"<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#,
-            ),
-            (
-                "OEBPS/content.opf",
-                r#"<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata/><manifest><item id="font" href="Fonts/%E5%8D%8E%E6%96%87%E9%9A%B6%E4%B9%A6.ttf" media-type="application/x-font-ttf"/></manifest><spine/></package>"#,
-            ),
-        ] {
-            archive
-                .start_file::<_, ()>(
-                    name,
-                    SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-                )
-                .unwrap();
-            archive.write_all(content.as_bytes()).unwrap();
-        }
-        archive
-            .start_file::<_, ()>(
-                "OEBPS/Fonts/华文隶书.ttf",
-                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-            )
-            .unwrap();
-        archive.write_all(b"font-bytes").unwrap();
-        let cursor = archive.finish().unwrap();
-        let mut data = cursor.into_inner();
+    fn write_unflagged_cjk_font_epub(path: &Path) {
+        let mut data = test_epub_bytes(
+            &[],
+            &[
+                (
+                    "META-INF/container.xml",
+                    r#"<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.as_bytes(),
+                ),
+                (
+                    "OEBPS/content.opf",
+                    r#"<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata/><manifest><item id="font" href="Fonts/%E5%8D%8E%E6%96%87%E9%9A%B6%E4%B9%A6.ttf" media-type="application/x-font-ttf"/></manifest><spine/></package>"#.as_bytes(),
+                ),
+                ("OEBPS/Fonts/华文隶书.ttf", b"font-bytes"),
+            ],
+        );
         clear_zip_language_encoding_flag(&mut data, "OEBPS/Fonts/华文隶书.ttf");
         fs::write(path, data).unwrap();
     }

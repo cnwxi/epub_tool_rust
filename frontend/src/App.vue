@@ -12,7 +12,7 @@ import TaskLogPanel from "./components/TaskLogPanel.vue";
 import TaskResultPanel from "./components/TaskResultPanel.vue";
 import { usePersistentState } from "./composables/usePersistentState";
 import { isMobileFrontendMode, useTaskBridge } from "./composables/useTaskBridge";
-import { normalizeTaskResult } from "./types";
+import { normalizeTaskResult, TASK_TYPES } from "./types";
 import type {
   AppSettings,
   FontDecryptSettings,
@@ -94,18 +94,7 @@ const sectionItems: Array<{
     { key: "settings", label: "设置", description: "更新、偏好、日志与历史" },
     { key: "about", label: "关于", description: "统计、能力范围与路径" },
   ];
-const taskSections: TaskType[] = [
-  "reformat_epub",
-  "decrypt_epub",
-  "encrypt_epub",
-  "decrypt_font",
-  "encrypt_font",
-  "image_compress",
-  "webp_to_img",
-  "image_to_webp",
-  "replace_cover",
-  "chinese_convert",
-];
+const taskSections: readonly TaskType[] = TASK_TYPES;
 const legacySectionMap: Record<string, SectionKey> = {
   batch: "reformat_epub",
   font: "encrypt_font",

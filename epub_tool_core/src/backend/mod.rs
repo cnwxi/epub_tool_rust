@@ -9,7 +9,7 @@ use crate::{
     task::{FileIssue, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskSummary, TaskType},
     EngineConfig,
 };
-use epub::{DecryptEpubTask, EncryptEpubTask, ReformatEpubTask};
+use epub::RewriteTask;
 #[cfg(feature = "font")]
 use font::DecryptFontTask;
 #[cfg(feature = "font")]
@@ -379,9 +379,9 @@ fn take_update_error(error: &std::cell::RefCell<Option<String>>) -> Result<(), S
 
 fn task_for(task_type: TaskType) -> Option<Box<dyn EpubTask>> {
     match task_type {
-        TaskType::ReformatEpub => Some(Box::new(ReformatEpubTask)),
-        TaskType::DecryptEpub => Some(Box::new(DecryptEpubTask)),
-        TaskType::EncryptEpub => Some(Box::new(EncryptEpubTask)),
+        TaskType::ReformatEpub => Some(Box::new(RewriteTask::reformat())),
+        TaskType::DecryptEpub => Some(Box::new(RewriteTask::decrypt())),
+        TaskType::EncryptEpub => Some(Box::new(RewriteTask::encrypt())),
         #[cfg(feature = "font")]
         TaskType::EncryptFont => Some(Box::new(EncryptFontTask)),
         #[cfg(feature = "font")]

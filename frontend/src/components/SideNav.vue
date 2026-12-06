@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import type { EngineStatus, SectionKey } from "../types";
+import { isTaskType } from "../types";
 
 const props = defineProps<{
   active: SectionKey;
@@ -14,18 +15,6 @@ const emit = defineEmits<{
   (event: "select", value: SectionKey): void;
 }>();
 
-const executionSectionKeys: SectionKey[] = [
-  "reformat_epub",
-  "decrypt_epub",
-  "encrypt_epub",
-  "decrypt_font",
-  "encrypt_font",
-  "image_compress",
-  "webp_to_img",
-  "image_to_webp",
-  "replace_cover",
-  "chinese_convert",
-];
 const overviewSectionKeys: SectionKey[] = ["overview", "engine"];
 const utilitySectionKeys: SectionKey[] = ["settings", "about"];
 
@@ -34,7 +23,7 @@ const overviewItem = computed(() =>
 );
 
 const executionItems = computed(() =>
-  props.items.filter((item) => executionSectionKeys.includes(item.key)),
+  props.items.filter((item) => isTaskType(item.key)),
 );
 const utilityItems = computed(() =>
   props.items.filter((item) => utilitySectionKeys.includes(item.key)),
@@ -53,7 +42,7 @@ const engineStateLabel = computed(() =>
 
 const openActiveGroup = (active: SectionKey) => {
   overviewOpen.value = overviewSectionKeys.includes(active);
-  executionOpen.value = executionSectionKeys.includes(active);
+  executionOpen.value = isTaskType(active);
   utilityOpen.value = utilitySectionKeys.includes(active);
 };
 
@@ -96,7 +85,7 @@ watch(
       openActiveGroup(active);
       return;
     }
-    if (executionSectionKeys.includes(active)) {
+    if (isTaskType(active)) {
       executionOpen.value = true;
     }
     if (overviewSectionKeys.includes(active)) {
