@@ -2534,14 +2534,6 @@ const exportTaskLog = async () => {
   }
 };
 
-const openPersistedStoreFile = () => {
-  if (!currentPersistedStorePath.value) {
-    return;
-  }
-
-  void openPath(currentPersistedStorePath.value);
-};
-
 const openOutputFolder = async (path: string) => {
   try {
     if (!isMobile.value) {
@@ -3435,30 +3427,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   </div>
                   <input v-model.number="settings.keepHistoryCount" min="1" max="30" type="number" />
                 </label>
-              </div>
-            </section>
-
-            <section v-if="!isMobile" class="settings-block section-animated-block">
-              <div class="settings-block-head">
-                <div>
-                  <p class="eyebrow">路径工具</p>
-                  <h2>日志与设置文件</h2>
-                  <p class="muted">开发态写入仓库根目录，打包版分别写入系统日志目录和应用配置目录。</p>
-                </div>
-              </div>
-              <div class="settings-path-grid">
-                <button class="settings-log-card settings-path-card"
-                  :disabled="!currentLogPath || !platformCapabilities.supportsOpenPath" type="button"
-                  @click="currentLogPath && openPath(currentLogPath)">
-                  <span>当前日志文件</span>
-                  <strong>{{ currentLogPath || "暂未获取日志文件路径。" }}</strong>
-                </button>
-                <button class="settings-log-card settings-path-card"
-                  :disabled="!currentPersistedStorePath || !platformCapabilities.supportsOpenPath" type="button"
-                  @click="openPersistedStoreFile">
-                  <span>当前设置文件</span>
-                  <strong>{{ currentPersistedStorePath || "暂未获取设置文件路径。" }}</strong>
-                </button>
               </div>
             </section>
 

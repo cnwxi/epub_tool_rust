@@ -1314,48 +1314,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.settings-path-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--layout-gap-2);
-}
-
-.settings-path-card {
-  width: 100%;
-  border: 1px solid var(--border-subtle);
-  color: var(--text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    transform 160ms ease,
-    box-shadow 160ms ease,
-    border-color 160ms ease,
-    background 160ms ease;
-}
-
-.settings-path-card strong {
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.settings-path-card:hover:not(:disabled) {
-  transform: translateY(-1px);
-  border-color: var(--border-subtle);
-  box-shadow: var(--shadow-raised);
-}
-
-.settings-path-card:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--border-subtle));
-  outline: 2px solid var(--focus);
-  outline-offset: 3px;
-}
-
-.settings-path-card:disabled {
-  cursor: not-allowed;
-  opacity: 0.68;
-}
-
 .overview-panel {
   display: grid;
   gap: var(--layout-gap-3);
@@ -2680,7 +2638,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   }
 
   .settings-preference-grid,
-  .settings-path-grid,
   .overview-card-grid {
     grid-template-columns: 1fr;
   }
