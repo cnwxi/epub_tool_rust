@@ -230,14 +230,23 @@ pub async fn prune_cache(app: AppHandle, retained_paths: Vec<String>) -> Result<
 
 #[tauri::command]
 pub async fn export_log(
+    app: AppHandle,
     services: State<'_, RuntimeServices>,
     destination_path: String,
-    contents: String,
 ) -> Result<(), String> {
+    let source_path = resolve_log_path(&app)?;
     let files = services.files();
-    tauri::async_runtime::spawn_blocking(move || files.write_text(&destination_path, &contents))
-        .await
-        .map_err(|e| format!("导出日志失败: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let contents = fs::read_to_string(&source_path).map_err(|error| {
+            format!(
+                "读取当前日志文件失败 {}: {error}",
+                source_path.to_string_lossy()
+            )
+        })?;
+        files.write_text(&destination_path, &contents)
+    })
+    .await
+    .map_err(|e| format!("导出日志失败: {e}"))?
 }
 
 #[cfg(target_os = "android")]

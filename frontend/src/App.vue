@@ -2498,25 +2498,9 @@ const openLogFile = () => {
   void openPath("log.txt");
 };
 
-const formatTaskLogContents = (taskType: TaskType, events: TaskEvent[]): string => {
-  const taskLabel = sectionItems.find((item) => item.key === taskType)?.label ?? taskType;
-  const lines = [
-    "Epub Tool 处理日志",
-    `任务: ${taskLabel} (${taskType})`,
-    `导出时间: ${new Date().toLocaleString()}`,
-    `事件数: ${events.length}`,
-    "",
-  ];
-  for (const event of events) {
-    const level = event.level || event.status;
-    lines.push(`[${event.event}]${level ? ` (${level})` : ""} ${event.message}`);
-  }
-  return `${lines.join("\n")}\n`;
-};
-
 const exportTaskLog = async () => {
   const taskType = activeTask.value;
-  if (!taskType || logs.value.length === 0) {
+  if (!taskType) {
     return;
   }
 
@@ -2526,7 +2510,7 @@ const exportTaskLog = async () => {
       filters: [{ name: "日志文件", extensions: ["txt", "log"] }],
     });
     if (typeof destination === "string") {
-      await exportLog(destination, formatTaskLogContents(taskType, logs.value));
+      await exportLog(destination);
       taskStatus.value = "日志已导出";
     }
   } catch (error) {

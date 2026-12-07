@@ -24,7 +24,7 @@ const visibleLogs = computed(() => [...props.logs].reverse());
         <h2>处理日志</h2>
       </div>
       <div class="panel-actions">
-        <button class="secondary-btn task-action-btn" type="button" :disabled="logs.length === 0" @click="emit('export-log')">
+        <button class="secondary-btn task-action-btn" type="button" @click="emit('export-log')">
           导出日志
         </button>
         <button v-if="canOpenLog" class="secondary-btn task-action-btn" type="button" @click="emit('open-log')">
