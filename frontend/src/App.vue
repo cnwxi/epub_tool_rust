@@ -2498,14 +2498,35 @@ const openLogFile = () => {
   void openPath("log.txt");
 };
 
-const exportLogFile = async () => {
+const formatTaskLogContents = (taskType: TaskType, events: TaskEvent[]): string => {
+  const taskLabel = sectionItems.find((item) => item.key === taskType)?.label ?? taskType;
+  const lines = [
+    "Epub Tool 处理日志",
+    `任务: ${taskLabel} (${taskType})`,
+    `导出时间: ${new Date().toLocaleString()}`,
+    `事件数: ${events.length}`,
+    "",
+  ];
+  for (const event of events) {
+    const level = event.level || event.status;
+    lines.push(`[${event.event}]${level ? ` (${level})` : ""} ${event.message}`);
+  }
+  return `${lines.join("\n")}\n`;
+};
+
+const exportTaskLog = async () => {
+  const taskType = activeTask.value;
+  if (!taskType || logs.value.length === 0) {
+    return;
+  }
+
   try {
     const destination = await save({
-      defaultPath: "log.txt",
+      defaultPath: `${taskType}-log.txt`,
       filters: [{ name: "日志文件", extensions: ["txt", "log"] }],
     });
     if (typeof destination === "string") {
-      await exportLog(destination);
+      await exportLog(destination, formatTaskLogContents(taskType, logs.value));
       taskStatus.value = "日志已导出";
     }
   } catch (error) {
@@ -3246,7 +3267,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
                   <TaskLogPanel v-else-if="card === 'task-log'" :logs="logs"
                     :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
-                    @clear-log="clearLogs" />
+                    @export-log="exportTaskLog" @clear-log="clearLogs" />
                 </template>
               </div>
             </section>
@@ -3417,27 +3438,22 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </div>
             </section>
 
-            <section class="settings-block section-animated-block">
+            <section v-if="!isMobile" class="settings-block section-animated-block">
               <div class="settings-block-head">
                 <div>
-                  <p class="eyebrow">{{ isMobile ? "日志工具" : "路径工具" }}</p>
-                  <h2>{{ isMobile ? "处理日志" : "日志与设置文件" }}</h2>
-                  <p class="muted">{{ isMobile ? "处理日志保存在应用内，可导出到设备存储。" : "开发态写入仓库根目录，打包版分别写入系统日志目录和应用配置目录。" }}</p>
+                  <p class="eyebrow">路径工具</p>
+                  <h2>日志与设置文件</h2>
+                  <p class="muted">开发态写入仓库根目录，打包版分别写入系统日志目录和应用配置目录。</p>
                 </div>
               </div>
               <div class="settings-path-grid">
-                <button v-if="!isMobile" class="settings-log-card settings-path-card"
+                <button class="settings-log-card settings-path-card"
                   :disabled="!currentLogPath || !platformCapabilities.supportsOpenPath" type="button"
                   @click="currentLogPath && openPath(currentLogPath)">
                   <span>当前日志文件</span>
                   <strong>{{ currentLogPath || "暂未获取日志文件路径。" }}</strong>
                 </button>
-                <button v-if="isMobile" class="settings-log-card settings-path-card" type="button"
-                  @click="exportLogFile">
-                  <span>日志导出</span>
-                  <strong>导出到设备存储</strong>
-                </button>
-                <button v-if="!isMobile" class="settings-log-card settings-path-card"
+                <button class="settings-log-card settings-path-card"
                   :disabled="!currentPersistedStorePath || !platformCapabilities.supportsOpenPath" type="button"
                   @click="openPersistedStoreFile">
                   <span>当前设置文件</span>

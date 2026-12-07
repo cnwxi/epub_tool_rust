@@ -201,9 +201,9 @@ export function useTaskBridge() {
       sourcePaths,
     });
   };
-  const exportLog = async (destinationPath: string): Promise<void> => {
+  const exportLog = async (destinationPath: string, contents: string): Promise<void> => {
     if (!isTauriRuntime()) return;
-    await invoke("export_log", { destinationPath });
+    await invoke("export_log", { destinationPath, contents });
   };
   const takeOpenedSources = async (): Promise<string[]> => {
     if (!isTauriRuntime()) return [];

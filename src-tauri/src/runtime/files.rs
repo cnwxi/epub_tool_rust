@@ -16,6 +16,7 @@ pub trait PlatformFiles: Send + Sync {
     fn open_path(&self, _path: &str) -> Result<(), String> {
         Err("当前平台不支持打开路径".into())
     }
+    fn write_text(&self, destination: &str, contents: &str) -> Result<(), String>;
     #[cfg(target_os = "android")]
     fn stage_source(&self, source: &str, extension: &str) -> Result<String, String>;
     #[cfg(target_os = "android")]

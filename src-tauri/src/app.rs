@@ -75,12 +75,11 @@ pub fn run() {
             commands::tasks::run_epub_task,
             commands::state::save_persisted_state,
             commands::files::validate_output_directory,
+            commands::files::export_log,
             #[cfg(target_os = "android")]
             commands::files::export_results_to_directory,
             #[cfg(target_os = "android")]
             commands::files::export_output,
-            #[cfg(target_os = "android")]
-            commands::files::export_log,
             #[cfg(target_os = "android")]
             commands::files::pick_export_directory,
             #[cfg(target_os = "android")]

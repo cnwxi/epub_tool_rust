@@ -53,6 +53,27 @@ impl PlatformFiles for AndroidFiles {
         Ok(destination.to_string_lossy().to_string())
     }
 
+    fn write_text(&self, destination_path: &str, contents: &str) -> Result<(), String> {
+        use std::str::FromStr;
+        use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
+
+        let destination = FilePath::from_str(destination_path)
+            .map_err(|_| "无效的 Android 导出文件 URI。".to_string())?;
+        let mut destination_options = OpenOptions::new();
+        destination_options.write(true).truncate(true).create(true);
+        let mut output = self
+            .app
+            .fs()
+            .open(destination, destination_options)
+            .map_err(|error| format!("创建导出文件失败: {error}"))?;
+        output
+            .write_all(contents.as_bytes())
+            .map_err(|error| format!("写入日志失败: {error}"))?;
+        output
+            .flush()
+            .map_err(|error| format!("刷新导出文件失败: {error}"))
+    }
+
     fn export_output(&self, source_path: &str, destination_path: &str) -> Result<(), String> {
         use std::str::FromStr;
         use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
