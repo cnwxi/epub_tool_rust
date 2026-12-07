@@ -2434,6 +2434,10 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   align-content: start;
 }
 
+.result-block > .muted {
+  margin: 0;
+}
+
 .result-metrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
