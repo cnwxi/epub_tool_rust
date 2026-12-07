@@ -199,9 +199,17 @@ fn epub_rewrites_keep_unreferenced_members_by_path_and_bytes() {
         let opf = archive_text(&source, "OEBPS/content.opf");
         assert!(!opf.contains(marker));
         assert!(!opf.contains("custom-marker.txt"));
-        assert!(events
+        let kept = events
             .iter()
-            .any(|event| event.message.contains("保留 3 个未登记文件")));
+            .find(|event| event.message.contains("保留 3 个未登记文件"))
+            .unwrap_or_else(|| panic!("missing kept-member log: {events:?}"));
+        for (name, _) in extras {
+            assert!(
+                kept.message.contains(name),
+                "kept-member log does not include {name}: {}",
+                kept.message
+            );
+        }
     }
 }
 

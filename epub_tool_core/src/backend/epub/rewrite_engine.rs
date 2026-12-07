@@ -189,8 +189,9 @@ pub fn rewrite(
     }
     if !opaque_paths.is_empty() {
         log(format!(
-            "已按原路径保留 {} 个未登记文件。",
-            opaque_paths.len()
+            "已按原路径保留 {} 个未登记文件：{}",
+            opaque_paths.len(),
+            opaque_paths.join("、")
         ));
     }
     workspace.replace_members(output);
