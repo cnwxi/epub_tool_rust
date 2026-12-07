@@ -92,7 +92,7 @@ const sectionItems: Array<{
     { key: "image_to_webp", label: "图片转 WebP", description: "转换 JPG、PNG、BMP 并同步引用" },
     { key: "replace_cover", label: "更换封面", description: "为每本 EPUB 独立指定封面" },
     { key: "chinese_convert", label: "简繁转换", description: "简体与繁体文本双向转换" },
-    { key: "settings", label: "设置", description: "更新、偏好、日志与历史" },
+    { key: "settings", label: "设置", description: "更新、偏好与历史记录" },
     { key: "about", label: "关于", description: "统计、能力范围与路径" },
   ];
 const taskSections: readonly TaskType[] = TASK_TYPES;
@@ -1235,7 +1235,7 @@ const activeDescription = computed(() => {
     case "replace_cover":
       return activeTaskDescription.value;
     case "settings":
-      return "集中管理版本更新、自动行为，以及日志和设置文件入口。";
+      return "集中管理版本更新、自动行为和历史记录。";
     default:
       return "查看功能范围、输出目录、日志和设置文件路径。";
   }
@@ -3491,7 +3491,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </div>
               <div class="about-list">
                 <span v-if="currentLogPath">当前实际日志文件：{{ currentLogPath }}</span>
-                <span v-else>开发环境默认写入仓库根目录的 log.txt，打包版按系统平台写入应用日志目录，并可从设置页直接打开。</span>
+                <span v-else>开发环境默认写入仓库根目录的 log.txt，打包版按系统平台写入应用日志目录。</span>
               </div>
               <div class="about-path-grid about-path-grid-compact">
                 <div v-for="item in defaultLogPaths" :key="item.platform" class="about-path-card">
