@@ -813,7 +813,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   gap: var(--layout-gap-3);
 }
 
-.settings-stack > .muted:first-child {
+.settings-stack > .muted {
   margin-top: 0;
 }
 
@@ -1975,7 +1975,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 .about-card-head .muted {
-  margin: 4px 0 0;
+  margin: 0;
   line-height: 1.5;
 }
 
@@ -2054,7 +2054,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .font-setting-field {
   display: grid;
-  gap: 8px;
+  gap: var(--layout-gap-3);
   color: var(--text-primary);
 }
 
@@ -2082,10 +2082,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 .font-setting-field input:not([type="range"]):focus {
   border-color: var(--focus);
   outline: 2px solid var(--focus);
-}
-
-.font-slider-field {
-  gap: 8px;
 }
 
 .font-slider-head {
@@ -2369,7 +2365,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 .toggle-option {
   justify-content: space-between;
   gap: 16px;
-  min-height: 30px;
+  min-height: 24px;
   cursor: pointer;
 }
 
@@ -2432,6 +2428,13 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   display: grid;
   gap: var(--layout-gap-3);
   align-content: start;
+}
+
+/* 网格容器内的说明文字只使用容器间距，避免 margin 与 gap 叠加。 */
+.result-block > .muted,
+.font-advanced-options > .muted,
+.about-card > .muted {
+  margin-top: 0;
 }
 
 .result-metrics {

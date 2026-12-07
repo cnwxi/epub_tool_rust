@@ -42,11 +42,6 @@ const detailGroups = computed<DetailGroup[]>(() => {
       <div>
         <h2>最近一次执行摘要</h2>
       </div>
-      <div v-if="isMobile && outputs.length > 0" class="panel-actions">
-        <button class="secondary-btn task-action-btn" type="button" :disabled="exporting" @click="emit('export-all')">
-          {{ exporting ? "导出中…" : "全部导出" }}
-        </button>
-      </div>
     </div>
 
     <div v-if="!result" class="result-empty">还没有可展示的执行结果。</div>
@@ -69,6 +64,11 @@ const detailGroups = computed<DetailGroup[]>(() => {
           <span>跳过</span>
         </div>
       </div>
+
+      <button v-if="isMobile && outputs.length > 0" class="secondary-btn wide task-action-btn" type="button"
+        :disabled="exporting" @click="emit('export-all')">
+        {{ exporting ? "导出中…" : "全部导出" }}
+      </button>
 
       <p v-if="isMobile && outputs.length > 0" class="muted">
         结果仅暂存，请及时导出；超出历史保留条数的缓存结果会自动清理。
