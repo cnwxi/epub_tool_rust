@@ -2054,7 +2054,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .font-setting-field {
   display: grid;
-  gap: 8px;
+  gap: var(--layout-gap-3);
   color: var(--text-primary);
 }
 
@@ -2082,10 +2082,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 .font-setting-field input:not([type="range"]):focus {
   border-color: var(--focus);
   outline: 2px solid var(--focus);
-}
-
-.font-slider-field {
-  gap: 8px;
 }
 
 .font-slider-head {
@@ -2369,7 +2365,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 .toggle-option {
   justify-content: space-between;
   gap: 16px;
-  min-height: 30px;
+  min-height: 24px;
   cursor: pointer;
 }
 
