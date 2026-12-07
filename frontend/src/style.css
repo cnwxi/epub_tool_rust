@@ -813,7 +813,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   gap: var(--layout-gap-3);
 }
 
-.settings-stack > .muted:first-child {
+.settings-stack > .muted {
   margin-top: 0;
 }
 
@@ -1975,7 +1975,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 .about-card-head .muted {
-  margin: 4px 0 0;
+  margin: 0;
   line-height: 1.5;
 }
 
@@ -2434,8 +2434,11 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   align-content: start;
 }
 
-.result-block > .muted {
-  margin: 0;
+/* 网格容器内的说明文字只使用容器间距，避免 margin 与 gap 叠加。 */
+.result-block > .muted,
+.font-advanced-options > .muted,
+.about-card > .muted {
+  margin-top: 0;
 }
 
 .result-metrics {
