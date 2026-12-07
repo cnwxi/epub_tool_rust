@@ -73,6 +73,12 @@ impl PlatformFiles for DesktopFiles {
         Ok(files)
     }
 
+    fn write_text(&self, destination_path: &str, contents: &str) -> Result<(), String> {
+        let destination = resolve_path(&self.app, destination_path)?;
+        fs::write(&destination, contents)
+            .map_err(|error| format!("写入日志失败 {}: {error}", destination.to_string_lossy()))
+    }
+
     fn open_path(&self, path: &str) -> Result<(), String> {
         let external = path.to_ascii_lowercase().starts_with("https://")
             || path.to_ascii_lowercase().starts_with("http://");

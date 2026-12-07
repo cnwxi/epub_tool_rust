@@ -92,7 +92,7 @@ const sectionItems: Array<{
     { key: "image_to_webp", label: "图片转 WebP", description: "转换 JPG、PNG、BMP 并同步引用" },
     { key: "replace_cover", label: "更换封面", description: "为每本 EPUB 独立指定封面" },
     { key: "chinese_convert", label: "简繁转换", description: "简体与繁体文本双向转换" },
-    { key: "settings", label: "设置", description: "更新、偏好、日志与历史" },
+    { key: "settings", label: "设置", description: "更新、偏好与历史记录" },
     { key: "about", label: "关于", description: "统计、能力范围与路径" },
   ];
 const taskSections: readonly TaskType[] = TASK_TYPES;
@@ -1235,7 +1235,7 @@ const activeDescription = computed(() => {
     case "replace_cover":
       return activeTaskDescription.value;
     case "settings":
-      return "集中管理版本更新、自动行为，以及日志和设置文件入口。";
+      return "集中管理版本更新、自动行为和历史记录。";
     default:
       return "查看功能范围、输出目录、日志和设置文件路径。";
   }
@@ -2498,10 +2498,15 @@ const openLogFile = () => {
   void openPath("log.txt");
 };
 
-const exportLogFile = async () => {
+const exportTaskLog = async () => {
+  const taskType = activeTask.value;
+  if (!taskType) {
+    return;
+  }
+
   try {
     const destination = await save({
-      defaultPath: "log.txt",
+      defaultPath: `${taskType}-log.txt`,
       filters: [{ name: "日志文件", extensions: ["txt", "log"] }],
     });
     if (typeof destination === "string") {
@@ -2511,14 +2516,6 @@ const exportLogFile = async () => {
   } catch (error) {
     taskStatus.value = toErrorMessage(error, "导出日志失败");
   }
-};
-
-const openPersistedStoreFile = () => {
-  if (!currentPersistedStorePath.value) {
-    return;
-  }
-
-  void openPath(currentPersistedStorePath.value);
 };
 
 const openOutputFolder = async (path: string) => {
@@ -3246,7 +3243,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
                   <TaskLogPanel v-else-if="card === 'task-log'" :logs="logs"
                     :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
-                    @clear-log="clearLogs" />
+                    @export-log="exportTaskLog" @clear-log="clearLogs" />
                 </template>
               </div>
             </section>
@@ -3417,35 +3414,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </div>
             </section>
 
-            <section class="settings-block section-animated-block">
-              <div class="settings-block-head">
-                <div>
-                  <p class="eyebrow">{{ isMobile ? "日志工具" : "路径工具" }}</p>
-                  <h2>{{ isMobile ? "处理日志" : "日志与设置文件" }}</h2>
-                  <p class="muted">{{ isMobile ? "处理日志保存在应用内，可导出到设备存储。" : "开发态写入仓库根目录，打包版分别写入系统日志目录和应用配置目录。" }}</p>
-                </div>
-              </div>
-              <div class="settings-path-grid">
-                <button v-if="!isMobile" class="settings-log-card settings-path-card"
-                  :disabled="!currentLogPath || !platformCapabilities.supportsOpenPath" type="button"
-                  @click="currentLogPath && openPath(currentLogPath)">
-                  <span>当前日志文件</span>
-                  <strong>{{ currentLogPath || "暂未获取日志文件路径。" }}</strong>
-                </button>
-                <button v-if="isMobile" class="settings-log-card settings-path-card" type="button"
-                  @click="exportLogFile">
-                  <span>日志导出</span>
-                  <strong>导出到设备存储</strong>
-                </button>
-                <button v-if="!isMobile" class="settings-log-card settings-path-card"
-                  :disabled="!currentPersistedStorePath || !platformCapabilities.supportsOpenPath" type="button"
-                  @click="openPersistedStoreFile">
-                  <span>当前设置文件</span>
-                  <strong>{{ currentPersistedStorePath || "暂未获取设置文件路径。" }}</strong>
-                </button>
-              </div>
-            </section>
-
           </section>
 
           <section v-if="activeSection === 'about'" class="about-panel section-animated-panel">
@@ -3507,7 +3475,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </div>
               <div class="about-list">
                 <span v-if="currentLogPath">当前实际日志文件：{{ currentLogPath }}</span>
-                <span v-else>开发环境默认写入仓库根目录的 log.txt，打包版按系统平台写入应用日志目录，并可从设置页直接打开。</span>
+                <span v-else>开发环境默认写入仓库根目录的 log.txt，打包版按系统平台写入应用日志目录。</span>
               </div>
               <div class="about-path-grid about-path-grid-compact">
                 <div v-for="item in defaultLogPaths" :key="item.platform" class="about-path-card">
