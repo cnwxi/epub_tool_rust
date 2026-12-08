@@ -192,6 +192,7 @@ jobs:
           name: android-${{ matrix.target.abi }}-release
           path: src-tauri/gen/android/app/build/outputs/apk/*/release/**/*.apk
           if-no-files-found: error
+          retention-days: 3
       - name: Prepare Android release asset
         if: inputs.release
         shell: bash
@@ -210,6 +211,7 @@ jobs:
           name: release-assets-android-${{ matrix.target.abi }}
           path: release-assets
           if-no-files-found: error
+          retention-days: 1
 
 
   build:
@@ -498,6 +500,7 @@ jobs:
           name: release-assets-${{ matrix.target.platform }}-${{ matrix.target.arch }}-${{ matrix.ocr.variant }}
           path: release-assets
           if-no-files-found: error
+          retention-days: 1
 
       - name: Upload workflow artifacts
         if: ${{ !inputs.release }}
@@ -506,6 +509,7 @@ jobs:
           name: ${{ matrix.target.artifact_name }}-${{ matrix.ocr.variant }}
           path: src-tauri/target/release/bundle
           if-no-files-found: error
+          retention-days: 3
 
   publish_release:
     name: Publish Release
