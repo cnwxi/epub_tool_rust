@@ -1485,3 +1485,45 @@ fn typeset_preserves_linked_parents_and_anchor_aliases() {
         fs::copy(out, dest).unwrap();
     }
 }
+
+#[test]
+fn typeset_keeps_printed_contents_out_of_auto_chapters() {
+    use epub_tool_core::{read_book, typeset::ReadBookRequest};
+    let dir = TestDirectory::new("printed-toc");
+    let path = dir.path().join("novel.txt");
+    let read = |pattern: &str| {
+        read_book(ReadBookRequest {
+            path: path.display().to_string(),
+            pattern: pattern.into(),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let list = (1..=120)
+        .map(|i| format!("第{i}回 标题{i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let body = (1..=120)
+        .map(|i| format!("第{i}回 标题{i}\n内容{i}\n第四回 中已有说明，不再重复。"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let prefix = format!("书名\n目　錄\n{list}\n正文");
+    fs::write(&path, format!("{prefix}\n{body}")).unwrap();
+    let book = read("");
+    assert_eq!(book.front_matter, prefix);
+    assert_eq!(book.chapters.len(), 120);
+    for (i, c) in (1..=120).zip(&book.chapters) {
+        assert_eq!(c.title, format!("第{i}回 标题{i}"));
+        assert_eq!(c.text, format!("内容{i}\n第四回 中已有说明，不再重复。"));
+    }
+    let manual = read("^第[0-9]+回");
+    assert!(manual.front_matter.is_empty());
+    assert_eq!(manual.chapters.len(), 241);
+    for input in [
+        "目录\n第一章\n第二章\n第三章\n正文内容",
+        "目录\n第一章\n甲\n第二章\n乙\n第三章\n丙\n第一章\n丁",
+    ] {
+        fs::write(&path, input).unwrap();
+        assert!(read("").front_matter.is_empty());
+    }
+}

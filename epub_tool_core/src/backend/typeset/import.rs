@@ -117,7 +117,9 @@ impl Splitter {
                 return true;
             }
             let suffix = &line[m.end()..];
-            let prose = suffix.starts_with(['中', '了', '的', '里', '裏', '时', '時'])
+            let prose = suffix
+                .trim_start()
+                .starts_with(['中', '了', '的', '里', '裏', '时', '時'])
                 && suffix.contains(['。', '．', '，', '？', '！', '；']);
             let repeated = line == current.title.as_str()
                 && current
@@ -266,16 +268,70 @@ fn visit_lines(
     Ok(())
 }
 
+// A printed contents list can repeat every heading in the book. Keep the
+// prefix as editable front matter only after seeing the numbering restart.
+#[derive(Default)]
+struct ContentsScan {
+    active: bool,
+    first: String,
+    entries: usize,
+    body_start: Option<usize>,
+}
+
+impl ContentsScan {
+    fn observe(&mut self, i: usize, line: &str, numbered: &Regex) {
+        if self.body_start.is_some() || line.is_empty() {
+            return;
+        }
+        if matches!(
+            line,
+            "目录" | "目錄" | "目 录" | "目 錄" | "目　录" | "目　錄" | "回目"
+        ) {
+            self.active = true;
+            return;
+        }
+        if !self.active {
+            return;
+        }
+        let Some(prefix) = numbered.find(line).map(|m| m.as_str()) else {
+            if !matches!(line, "正文" | "正文开始" | "正文開始")
+                && !line.chars().all(|c| matches!(c, '-' | '—' | '=' | '*'))
+            {
+                self.active = false;
+            }
+            return;
+        };
+        if self.entries == 0 {
+            self.first = prefix.chars().filter(|c| !c.is_whitespace()).collect();
+        } else if prefix
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .eq(self.first.chars())
+        {
+            if self.entries >= 3 {
+                self.body_start = Some(i);
+            }
+            self.active = false;
+            return;
+        }
+        self.entries += 1;
+    }
+}
+
 fn text_book(path: &Path, pattern: &str) -> Result<Book, String> {
     let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
     let numbered = Regex::new(&format!("^{NUMBERED}")).unwrap();
     let mut inspect = |legacy| {
         let (mut count, mut start, mut end) = (0, None, None);
+        let mut contents = ContentsScan::default();
         visit_lines(&mut file, legacy, |i, line| {
             let l = line.trim();
             if pattern.is_empty() {
                 if l.starts_with("*** START OF THE PROJECT GUTENBERG EBOOK ") {
                     start = Some(i);
+                    count = 0;
+                    contents = ContentsScan::default();
+                    return;
                 }
                 if start.is_some() && l.starts_with("*** END OF THE PROJECT GUTENBERG EBOOK ") {
                     end = Some(i);
@@ -283,9 +339,17 @@ fn text_book(path: &Path, pattern: &str) -> Result<Book, String> {
                 if count < 2 && numbered.is_match(l) {
                     count += 1;
                 }
+                if end.is_none() && (contents.active || count == 0) {
+                    contents.observe(i, l, &numbered);
+                }
             }
         })?;
-        Ok::<_, std::io::Error>((legacy, count, start, end))
+        Ok::<_, std::io::Error>((
+            legacy,
+            count,
+            contents.body_start.map(|i| i - 1).or(start),
+            end,
+        ))
     };
     let (legacy, count, start, end) = inspect(false)
         .or_else(|e| {
