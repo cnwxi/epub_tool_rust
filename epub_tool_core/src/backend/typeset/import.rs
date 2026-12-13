@@ -329,6 +329,7 @@ fn document(ws: &EpubWorkspace, path: &str) -> Result<Document, String> {
 }
 
 struct Label {
+    parent: bool,
     title: String,
     volume: String,
 }
@@ -336,23 +337,26 @@ struct Label {
 type Anchors = HashMap<String, Label>;
 type Toc = HashMap<String, Anchors>;
 
+fn anchor_label<'a>(node: &dom_query::NodeRef<'_>, labels: &'a Anchors) -> Option<&'a Label> {
+    node.attr("id")
+        .into_iter()
+        .chain(node.attr("xml:id"))
+        .chain(
+            (node.node_name().as_deref() == Some("a"))
+                .then(|| node.attr("name"))
+                .flatten(),
+        )
+        .filter(|id| !id.is_empty())
+        .find_map(|id| labels.get(id.as_ref()))
+}
+
 fn usable<'a>(doc: &Document, anchors: Option<&'a Anchors>) -> Option<&'a Anchors> {
     anchors.filter(|labels| {
         labels.contains_key("")
             || doc.select("body").nodes().iter().any(|root| {
                 std::iter::once(*root)
                     .chain(root.descendants_it())
-                    .any(|node| {
-                        node.attr("id")
-                            .into_iter()
-                            .chain(node.attr("xml:id"))
-                            .chain(
-                                (node.node_name().as_deref() == Some("a"))
-                                    .then(|| node.attr("name"))
-                                    .flatten(),
-                            )
-                            .any(|id| !id.is_empty() && labels.contains_key(id.as_ref()))
-                    })
+                    .any(|node| anchor_label(&node, labels).is_some())
             })
     })
 }
@@ -363,6 +367,7 @@ fn add_label(
     href: &str,
     title: &str,
     volume: String,
+    parent: bool,
 ) -> Result<(), String> {
     let title = title.trim();
     if title.is_empty() {
@@ -383,6 +388,7 @@ fn add_label(
             labels.insert(
                 id,
                 Label {
+                    parent,
                     title: title.into(),
                     volume,
                 },
@@ -436,7 +442,13 @@ fn nav_labels(toc: &mut Toc, file: &str, doc: &Document) -> Result<(), String> {
             .rev()
             .collect::<Vec<_>>()
             .join(" › ");
-        add_label(toc, file, &href, &a.text(), volume)?;
+        let parent = a.parent().is_some_and(|li| {
+            li.node_name().as_deref() == Some("li")
+                && li
+                    .children_it(false)
+                    .any(|child| child.node_name().as_deref() == Some("ol"))
+        });
+        add_label(toc, file, &href, &a.text(), volume, parent)?;
     }
     Ok(())
 }
@@ -479,7 +491,8 @@ fn ncx_labels(toc: &mut Toc, file: &str, xml: &str) -> Result<(), String> {
             .rev()
             .collect::<Vec<_>>()
             .join(" › ");
-        add_label(toc, file, src, &label(point), volume)?;
+        let parent = point.children().any(|n| n.has_tag_name("navPoint"));
+        add_label(toc, file, src, &label(point), volume, parent)?;
     }
     Ok(())
 }
@@ -513,6 +526,7 @@ impl ChapterReader {
 
     fn start(&mut self, label: &Label) {
         self.finish();
+        self.current.toc_parent = label.parent;
         self.current.title.clone_from(&label.title);
         self.current.volume.clone_from(&label.volume);
         self.in_toc = true;
@@ -569,19 +583,9 @@ impl ChapterReader {
                     continue;
                 }
                 let name = n.node_name();
-                if let Some(labels) = anchors {
-                    let id = n.attr("id").or_else(|| n.attr("xml:id")).or_else(|| {
-                        (name.as_deref() == Some("a"))
-                            .then(|| n.attr("name"))
-                            .flatten()
-                    });
-                    if let Some(label) = id
-                        .filter(|s| !s.is_empty())
-                        .and_then(|id| labels.get(id.as_ref()))
-                    {
-                        self.start(label);
-                        newline = true;
-                    }
+                if let Some(label) = anchors.and_then(|labels| anchor_label(&n, labels)) {
+                    self.start(label);
+                    newline = true;
                 }
                 if matches!(
                     name.as_deref(),
@@ -924,7 +928,15 @@ mod tests {
     fn sparse_toc_keeps_untargeted_leading_headings() {
         let mut reader = ChapterReader::default();
         let mut toc = Toc::new();
-        add_label(&mut toc, "nav.xhtml", "a.xhtml", "第一章", "卷一".into()).unwrap();
+        add_label(
+            &mut toc,
+            "nav.xhtml",
+            "a.xhtml",
+            "第一章",
+            "卷一".into(),
+            false,
+        )
+        .unwrap();
         reader.read(&Document::from("<p>甲</p>"), toc.get("a.xhtml"));
         reader.read(&Document::from("<h1>第二章</h1><p>乙</p>"), None);
         reader.read(&Document::from("<p>丙</p><h2>小节</h2><p>丁</p>"), None);

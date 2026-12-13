@@ -15,7 +15,7 @@ fn entries(chapters: &[Chapter], start: usize, ncx: bool) -> String {
     let close = if ncx { "</navPoint>" } else { "</ol></li>" };
     for (i, c) in chapters.iter().enumerate() {
         let n = start + i + 1;
-        let path = levels(c);
+        let mut path = levels(c);
         let shared = previous
             .iter()
             .zip(&path)
@@ -40,11 +40,24 @@ fn entries(chapters: &[Chapter], start: usize, ncx: bool) -> String {
                 out += &format!("<li><span>{}</span><ol>", escape(label));
             }
         }
+        // Only keep a linked parent open while its next chapter still belongs
+        // to that path, including after edits and independent TOC pagination.
+        let parent = c.toc_parent
+            && chapters.get(i + 1).is_some_and(|next| {
+                let next_path = levels(next);
+                next_path.starts_with(&path) && next_path.get(path.len()) == Some(&c.title.trim())
+            });
         if ncx {
             out += &point(&format!("c{n}"), &c.title);
-            out += close;
+            if !parent {
+                out += close;
+            }
         } else {
-            out += &format!(r#"<li><a href="c{n}.xhtml">{}</a></li>"#, escape(&c.title));
+            out += &format!(r#"<li><a href="c{n}.xhtml">{}</a>"#, escape(&c.title));
+            out += if parent { "<ol>" } else { "</li>" };
+        }
+        if parent {
+            path.push(c.title.trim());
         }
         previous = path;
     }

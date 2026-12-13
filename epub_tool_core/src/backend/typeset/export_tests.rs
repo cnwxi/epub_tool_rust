@@ -90,6 +90,7 @@ fn export(o: TypesetOptions) -> EpubWorkspace {
                     String::new()
                 },
                 text: "开头\n正文".into(),
+                ..Default::default()
             })
             .collect(),
         ..Default::default()

@@ -20,6 +20,7 @@ impl From<wire::Chapter> for core::Chapter {
             title: value.title,
             text: value.text,
             volume: value.volume,
+            toc_parent: value.toc_parent,
         }
     }
 }
@@ -29,6 +30,7 @@ impl From<core::Chapter> for wire::Chapter {
             title: value.title,
             text: value.text,
             volume: value.volume,
+            toc_parent: value.toc_parent,
         }
     }
 }

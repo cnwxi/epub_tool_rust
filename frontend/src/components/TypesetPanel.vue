@@ -158,6 +158,7 @@ function insert() {
       title: "新章节",
       text: "",
       volume: "",
+      tocParent: false,
     });
 }
 function remove(merge = false) {

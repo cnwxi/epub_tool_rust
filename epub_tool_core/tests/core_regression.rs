@@ -1402,3 +1402,86 @@ fn typeset_assigns_glyphs_and_reuses_subsets() {
         assert!(events.iter().any(|e| e.message.contains('龘')));
     }
 }
+
+#[test]
+fn typeset_preserves_linked_parents_and_anchor_aliases() {
+    use epub_tool_core::{read_book, typeset::*};
+    let dir = TestDirectory::new("linked-parents");
+    let path = dir.path().join("nested.epub");
+    let opf = r#"<package><metadata><title>样书</title></metadata><manifest>
+    <item id="nav" href="nav.xhtml" properties="nav"/>
+    <item id="body" href="a.xhtml"/></manifest><spine><itemref idref="body"/></spine></package>"#;
+    let nav = r#"<nav epub:type="toc"><ol><li><a href="a.xhtml">部</a><ol>
+        <li><a href="a.xhtml#vol">卷</a><ol><li><a href="a.xhtml#ch">章</a></li></ol></li>
+        </ol></li><li><a href="a.xhtml#end">尾声</a></li></ol></nav>"#;
+    write_test_epub_with(
+        &path,
+        &[
+            ("OPS/nav.xhtml", nav.as_bytes()),
+            (
+                "OPS/a.xhtml",
+                b"<p>A</p><a id='other' name='vol'></a><p>B</p><p id='ch'>C</p><p id='end'>D</p>",
+            ),
+        ],
+        Some(("OPS/package.opf", opf)),
+    );
+    let read = |file: &Path| {
+        read_book(ReadBookRequest {
+            path: file.display().to_string(),
+            ..Default::default()
+        })
+        .unwrap()
+        .chapters
+    };
+    let original = read(&path);
+    assert_eq!(original.len(), 4);
+    assert_eq!(original[1].text, "B");
+    assert_eq!(original[2].volume, "部 › 卷");
+    assert!(original[0].toc_parent && original[1].toc_parent && !original[2].toc_parent);
+    let (result, _) = run_task(
+        dir.path(),
+        "nested",
+        TaskType::Typeset,
+        path,
+        TaskOptions::Typeset(Box::new(TypesetOptions {
+            toc_page_size: 2,
+            ..Default::default()
+        })),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let out = Path::new(&result.outputs[0]);
+    let html = archive_text(out, "nav.xhtml");
+    assert!(
+        html.contains("部</a><ol><li><a href=\"c2.xhtml\">卷</a><ol>"),
+        "{html}"
+    );
+    let ncx = archive_text(out, "toc.ncx");
+    assert_eq!(ncx.matches("<navPoint ").count(), 4);
+    assert!(ncx.contains("src=\"c1.xhtml\"/><navPoint id=\"c2\""));
+    for page in ["toc1.xhtml", "toc2.xhtml"] {
+        let text = archive_text(out, page);
+        roxmltree::Document::parse(&text).unwrap();
+        assert_eq!(text.matches("<a href=").count(), 2);
+    }
+    assert_eq!(read(out), original);
+    // Reuse the exported NCX alone, as an EPUB 2 reader would.
+    let legacy = dir.path().join("legacy.epub");
+    let legacy_opf = r#"<package version="2.0"><metadata><title>样书</title></metadata>
+    <manifest><item id="ncx" href="nested.ncx" media-type="application/x-dtbncx+xml"/>
+    <item id="a" href="c1.xhtml"/><item id="b" href="c2.xhtml"/>
+    <item id="c" href="c3.xhtml"/><item id="d" href="c4.xhtml"/></manifest>
+    <spine toc="ncx"><itemref idref="a"/><itemref idref="b"/>
+    <itemref idref="c"/><itemref idref="d"/></spine></package>"#;
+    let files = ["c1.xhtml", "c2.xhtml", "c3.xhtml", "c4.xhtml"]
+        .map(|name| (format!("OPS/{name}"), archive_bytes(out, name)));
+    let mut entries = files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect::<Vec<_>>();
+    entries.push(("OPS/nested.ncx", ncx.as_bytes()));
+    write_test_epub_with(&legacy, &entries, Some(("OPS/package.opf", legacy_opf)));
+    assert_eq!(read(&legacy), original);
+    if let Ok(dest) = std::env::var("EPUB_TOOL_TEST_NESTED") {
+        fs::copy(out, dest).unwrap();
+    }
+}

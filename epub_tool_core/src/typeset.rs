@@ -4,6 +4,8 @@ pub struct Chapter {
     pub title: String,
     pub text: String,
     pub volume: String,
+    #[serde(default)]
+    pub toc_parent: bool,
 }
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Book {
