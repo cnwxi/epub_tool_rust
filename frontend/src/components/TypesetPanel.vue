@@ -172,15 +172,23 @@ function mark() {
   const el = editor.value;
   if (!chapter.value || !el || !selection.value) return;
   const { selectionStart: start, selectionEnd: end } = el;
-  const text = chapter.value.text;
-  chapter.value.text =
-    text.slice(0, start) +
-    "{{font:" +
-    slot.value +
-    "|" +
-    text.slice(start, end) +
-    "}}" +
-    text.slice(end);
+  const text = el.value;
+  if (text.slice(start, end) !== selection.value) return;
+  const selected = selection.value;
+  const prefix = text.slice(0, start);
+  if (
+    selected.includes("{{") || selected.includes("}") ||
+    prefix.lastIndexOf("{{") > prefix.lastIndexOf("}}") ||
+    (prefix.endsWith("{") && selected.startsWith("{"))
+  ) {
+    error.value = "请避开已有的字体或脚注标记，再选择正文。";
+    return;
+  }
+  const marked = selected.replace(/[^\n]+/g, line =>
+    line.trim() ? "{{font:" + slot.value + "|" + line + "}}" : line,
+  );
+  chapter.value.text = text.slice(0, start) + marked + text.slice(end);
+  error.value = "";
   selection.value = "";
 }
 const presets = {
@@ -234,6 +242,17 @@ const snippets = {
   段间分隔: "p+p{border-top:1px dotted currentColor}",
 };
 async function add(role: string, anchor = "") {
+  let paragraph = 1;
+  const chapterNumber = index.value + 1;
+  if (anchor && editor.value) {
+    const el = editor.value;
+    const first = anchor.search(/\S/);
+    if (first < 0 || el.value.slice(el.selectionStart, el.selectionEnd) !== anchor) return;
+    // Match the exporter's non-empty paragraph numbering, even across blank lines.
+    const prefix = el.value.slice(0, el.selectionStart + first + 1);
+    paragraph = prefix.split("\n").filter(line => line.trim()).length;
+    anchor = anchor.trim().split("\n", 1)[0].trim();
+  }
   const font = role === "font";
   try {
     const selected = await open({
@@ -258,9 +277,9 @@ async function add(role: string, anchor = "") {
       s.images.push({
         role,
         path,
-        chapters: anchor ? String(index.value + 1) : "",
+        chapters: anchor ? String(chapterNumber) : "",
         anchor,
-        paragraph: 1,
+        paragraph,
         width: 100,
         align: "none",
         every: 0,
@@ -625,11 +644,11 @@ async function add(role: string, anchor = "") {
               <label
                 >定位文字<input
                   v-model="img.anchor"
-                  placeholder="定位到含该文字的第一段"
+                  placeholder="按正文中的文字定位"
               /></label>
               <template v-if="img.role === 'inline'">
                 <label
-                  >段号（未填定位文字时）<input
+                  >段号（同文时优先）<input
                     v-model.number="img.paragraph"
                     type="number"
                     min="1"

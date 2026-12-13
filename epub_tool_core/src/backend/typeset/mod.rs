@@ -360,7 +360,35 @@ fn build(
                             full.push((key, vec![tag]));
                         }
                     } else {
-                        inline.push((*a, tag, false, before))
+                        // A selected excerpt may occur more than once. Prefer its
+                        // original paragraph if it still contains the anchor.
+                        let paragraph = a.paragraph.max(1) as usize;
+                        let target = if a.anchor.is_empty() {
+                            paragraph
+                        } else {
+                            let mut first = None;
+                            for (i, line) in c
+                                .text
+                                .lines()
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .enumerate()
+                            {
+                                if line.contains(&a.anchor) {
+                                    first.get_or_insert(i + 1);
+                                    if i + 1 == paragraph {
+                                        first = Some(paragraph);
+                                        break;
+                                    }
+                                }
+                                if i + 1 >= paragraph && first.is_some() {
+                                    break;
+                                }
+                            }
+                            let Some(hit) = first else { continue };
+                            hit
+                        };
+                        inline.push((*a, tag, target, before))
                     }
                 }
                 _ => {}
@@ -388,15 +416,8 @@ fn build(
             .enumerate()
         {
             let mut after = String::new();
-            for (a, tag, used, before) in &mut inline {
-                if !*used
-                    && if a.anchor.is_empty() {
-                        a.paragraph.max(1) as usize == p + 1
-                    } else {
-                        line.contains(&a.anchor)
-                    }
-                {
-                    *used = true;
+            for (a, tag, target, before) in &inline {
+                if *target == p + 1 {
                     let class = if a.role == "full" { "full" } else { "inline" };
                     let dest = if *before { &mut html } else { &mut after };
                     dest.push_str(&format!(r#"<div class="{class}">{tag}</div>"#));

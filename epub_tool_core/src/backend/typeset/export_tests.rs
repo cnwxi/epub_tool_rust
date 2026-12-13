@@ -300,3 +300,42 @@ fn plates_rotate_on_eligible_chapters_and_inline_images_follow_position() {
         }
     }
 }
+
+#[test]
+fn selection_prefers_the_matching_paragraph_then_falls_back_to_first_hit() {
+    let book = Book {
+        title: "定位".into(),
+        chapters: vec![Chapter {
+            title: "一".into(),
+            text: "甲重复\n\n乙重复\n丙".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let anchored = |paragraph| Artwork {
+        paragraph,
+        anchor: "重复".into(),
+        placement: "after".into(),
+        ..image("inline")
+    };
+    let options = TypesetOptions {
+        images: vec![anchored(2), anchored(3), anchored(99)],
+        ..Default::default()
+    };
+    let mut ws = EpubWorkspace::empty(None);
+    build(
+        &mut ws,
+        &book,
+        &options,
+        |_| Some(0),
+        &fonts::Fonts::default(),
+        None,
+    )
+    .unwrap();
+    let page = xml(&ws, "c1.xhtml");
+    let pos = |s: &str| page.find(s).unwrap();
+    assert!(pos("甲重复") < pos("img1.png") && pos("img1.png") < pos("乙重复"));
+    assert!(pos("甲重复") < pos("img2.png") && pos("img2.png") < pos("乙重复"));
+    assert!(pos("乙重复") < pos("img0.png") && pos("img0.png") < pos("丙"));
+    assert_eq!(page.matches("alt=\"插图\"").count(), 3);
+}
