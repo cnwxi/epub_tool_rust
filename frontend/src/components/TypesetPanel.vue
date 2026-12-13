@@ -10,6 +10,8 @@ import {
 } from "../composables/useTypeset";
 import type { EngineRequestJson } from "../generated/epub_tool/v1/engine_pb";
 
+import SettingSelect from "./SettingSelect.vue";
+
 const props = defineProps<{
   studio: ReturnType<typeof useTypeset>;
   path?: string;
@@ -17,6 +19,31 @@ const props = defineProps<{
   running: boolean;
 }>();
 const s = props.studio.settings;
+const splitOptions = [
+  ...chapterRules.map((rule) => ({ label: rule.label, value: rule.pattern })),
+  { label: "自定义正则", value: "custom" },
+];
+const names = (values: string[]) =>
+  values.map((value) => ({ value, label: value }));
+const fontOptions = computed(() => names(s.fonts.map((f) => f.slot)));
+const slots = computed(() =>
+  names([
+    ...new Set(["body", "title", "toc", "dlg", ...s.fonts.map((f) => f.slot)]),
+  ]),
+);
+const noteOptions = [
+  { value: "", label: "文字编号" },
+  ...names(["查看", "船", "书", "树", "树叶", "数据", "小鸟", "音符"]),
+];
+const alignment = [
+  { value: "none", label: "独立" },
+  { value: "left", label: "靠左" },
+  { value: "right", label: "靠右" },
+];
+const colors = [0, 256, 128, 64].map((value) => ({
+  value,
+  label: value ? String(value) : "原色",
+}));
 const chapterRule = props.studio.chapter;
 const { stageSourceForTask } = useTaskBridge();
 const book = computed(() =>
@@ -30,6 +57,13 @@ const index = ref(0),
   replacement = ref(""),
   regex = ref(false);
 const chapter = computed(() => book.value?.chapters[index.value]);
+const chapters = computed(
+  () =>
+    book.value?.chapters.map((c, value) => ({
+      value,
+      label: value + 1 + " · " + c.title,
+    })) ?? [],
+);
 const editor = ref<HTMLTextAreaElement>();
 const slot = ref("body");
 const selection = ref("");
@@ -200,19 +234,11 @@ async function add(role: string, anchor = "") {
   <fieldset class="studio settings-stack" :disabled="busy || running">
     <legend>精排设置</legend>
     <p v-if="error" class="problem" role="alert">{{ error }}</p>
-    <label>
-      TXT 切章规则
-      <select v-model="chapterRule.selected">
-        <option
-          v-for="rule in chapterRules"
-          :key="rule.label"
-          :value="rule.pattern"
-        >
-          {{ rule.label }}
-        </option>
-        <option value="custom">自定义正则</option>
-      </select>
-    </label>
+    <SettingSelect
+      label="TXT 切章规则"
+      v-model="chapterRule.selected"
+      :options="splitOptions"
+    />
     <label v-if="chapterRule.selected === 'custom'">
       自定义章节正则
       <input
@@ -245,13 +271,11 @@ async function add(role: string, anchor = "") {
             /></label>
           </div>
           <label>简介<textarea v-model="book.description" rows="2" /></label>
-          <label
-            >章节（共 {{ book.chapters.length }} 章）<select v-model="index">
-              <option v-for="(c, i) in book.chapters" :key="i" :value="i">
-                {{ i + 1 }} · {{ c.title }}
-              </option>
-            </select></label
-          >
+          <SettingSelect
+            :label="`章节（共 ${book.chapters.length} 章）`"
+            v-model="index"
+            :options="chapters"
+          />
           <template v-if="chapter">
             <div class="grid">
               <label
@@ -279,11 +303,11 @@ async function add(role: string, anchor = "") {
               每行一段。使用 {{注:内容}} 添加脚注。选中一段文字可换字体或插图。
             </p>
             <div v-if="selection" class="actions">
-              <select v-model="slot" aria-label="选区字体">
-                <option v-for="f in s.fonts" :key="f.slot">
-                  {{ f.slot }}
-                </option></select
-              ><button
+              <SettingSelect
+                label="选区字体"
+                v-model="slot"
+                :options="fontOptions"
+              /><button
                 class="secondary-btn"
                 :disabled="!s.fonts.some((f) => f.slot === slot)"
                 @click="mark"
@@ -393,21 +417,13 @@ async function add(role: string, anchor = "") {
           自动保存字体与规则。请确认字体允许嵌入。body 正文、title 章名、toc
           目录、dlg 对话，也可自定义槽名。
         </p>
-        <label>字体槽<input list="font-slots" v-model="slot" /></label>
-        <datalist id="font-slots">
-          <option
-            v-for="name in new Set([
-              'body',
-              'title',
-              'toc',
-              'dlg',
-              ...s.fonts.map((f) => f.slot),
-            ])"
-            :key="name"
-          >
-            {{ name }}
-          </option>
-        </datalist>
+        <SettingSelect
+          editable
+          label="字体槽"
+          v-model="slot"
+          :options="slots"
+        />
+
         <button class="secondary-btn" @click="add('font')" :disabled="!slot">
           选择或替换字体
         </button>
@@ -442,8 +458,12 @@ async function add(role: string, anchor = "") {
         >
           <label>匹配正则<input v-model="rule.pattern" /></label>
           <div class="grid">
-            <label>字体槽<input list="font-slots" v-model="rule.slot" /></label
-            ><label
+            <SettingSelect
+              editable
+              label="字体槽"
+              v-model="rule.slot"
+              :options="slots"
+            /><label
               >颜色<input v-model="rule.color" placeholder="跟随正文" /></label
             ><label
               >字号 em<input
@@ -462,26 +482,11 @@ async function add(role: string, anchor = "") {
             </button>
           </div>
         </div>
-        <label
-          >脚注标记<select v-model="s.noteIcon">
-            <option value="">文字编号</option>
-            <option
-              v-for="icon in [
-                '查看',
-                '船',
-                '书',
-                '树',
-                '树叶',
-                '数据',
-                '小鸟',
-                '音符',
-              ]"
-              :key="icon"
-            >
-              {{ icon }}
-            </option>
-          </select></label
-        >
+        <SettingSelect
+          label="脚注标记"
+          v-model="s.noteIcon"
+          :options="noteOptions"
+        />
         <label
           >脚注 CSS 属性<input
             v-model="s.noteCss"
@@ -537,13 +542,11 @@ async function add(role: string, anchor = "") {
                     type="number"
                     min="1"
                 /></label>
-                <label
-                  >环绕<select v-model="img.align">
-                    <option value="none">独立</option>
-                    <option value="left">靠左</option>
-                    <option value="right">靠右</option>
-                  </select></label
-                >
+                <SettingSelect
+                  label="环绕"
+                  v-model="img.align"
+                  :options="alignment"
+                />
               </template>
               <label v-else
                 >每隔几章插入（0 不限）<input
@@ -608,14 +611,7 @@ async function add(role: string, anchor = "") {
         <label
           >图片最长边 px<input type="number" min="0" v-model.number="s.longest"
         /></label>
-        <label
-          >PNG 色数<select v-model="s.colors">
-            <option :value="0">原色</option>
-            <option v-for="c in [256, 128, 64]" :value="c" :key="c">
-              {{ c }}
-            </option>
-          </select></label
-        >
+        <SettingSelect label="PNG 色数" v-model="s.colors" :options="colors" />
         <label
           ><input type="checkbox" v-model="s.woff2" />将子集字体转为
           WOFF2</label
@@ -734,8 +730,7 @@ input[type="checkbox"] {
 }
 
 input:not([type="checkbox"]),
-textarea,
-select {
+textarea {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--border-control);
@@ -760,8 +755,7 @@ textarea {
   summary,
   button,
   label:has(input[type="checkbox"]),
-  input:not([type="checkbox"]),
-  select {
+  input:not([type="checkbox"]) {
     min-height: 44px;
   }
 }
