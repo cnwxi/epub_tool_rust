@@ -118,7 +118,7 @@ impl Typography {
         html + &escape(&text[start..])
     }
 
-    pub fn paragraph(&self, text: &str, notes: &mut Vec<String>, first: bool) -> String {
+    pub fn paragraph(&self, text: &str, notes: &mut Vec<String>, opening: &mut bool) -> String {
         let mut html = String::new();
         let mut start = 0;
         for cap in self.markers.captures_iter(text) {
@@ -151,15 +151,21 @@ impl Typography {
             .map(|(i, _)| format!("r{i}"))
             .collect::<Vec<_>>()
             .join(" ");
-        if first && self.drop_initial {
+        if *opening
+            && self.drop_initial
+            && !text.chars().all(|c| {
+                c.is_whitespace() || matches!(c, '-' | '—' | '=' | '*' | '─' | '━' | '＿' | '_')
+            })
+        {
             // Locate a text node so inline styling, XML entities and note links stay intact.
             let prefix = "<p xmlns:epub=\"http://www.idpf.org/2007/ops\">";
             let fragment = format!("{prefix}{html}</p>");
             if let Ok(doc) = roxmltree::Document::parse(&fragment) {
-                if let Some(node) = doc
-                    .descendants()
-                    .find(|n| n.is_text() && !n.ancestors().any(|a| a.has_tag_name("a")))
-                {
+                if let Some(node) = doc.descendants().find(|n| {
+                    n.is_text()
+                        && n.text().is_some_and(|t| !t.trim().is_empty())
+                        && !n.ancestors().any(|a| a.has_tag_name("a"))
+                }) {
                     let raw = &fragment[node.range()];
                     let len = if raw.starts_with('&') {
                         raw.find(';').unwrap_or(0) + 1
@@ -175,6 +181,7 @@ impl Typography {
                         classes.push(' ');
                     }
                     classes.push_str("opening");
+                    *opening = false;
                 }
             }
         }

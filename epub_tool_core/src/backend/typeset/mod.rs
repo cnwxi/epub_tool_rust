@@ -408,6 +408,7 @@ fn build(
         }
         html += &format!("<h1>{}</h1>", escape(&c.title));
         let mut notes = vec![];
+        let mut opening = true;
         for (p, line) in c
             .text
             .lines()
@@ -423,7 +424,7 @@ fn build(
                     dest.push_str(&format!(r#"<div class="{class}">{tag}</div>"#));
                 }
             }
-            html += &styles.paragraph(line, &mut notes, p == 0);
+            html += &styles.paragraph(line, &mut notes, &mut opening);
             html += &after;
         }
         html += &notes.join("");

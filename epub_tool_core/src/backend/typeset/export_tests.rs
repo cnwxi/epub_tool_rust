@@ -339,3 +339,35 @@ fn selection_prefers_the_matching_paragraph_then_falls_back_to_first_hit() {
     assert!(pos("乙重复") < pos("img0.png") && pos("img0.png") < pos("丙"));
     assert_eq!(page.matches("alt=\"插图\"").count(), 3);
 }
+
+#[test]
+fn drop_cap_skips_dividers_and_note_only_paragraphs() {
+    let mut ws = EpubWorkspace::empty(None);
+    let book = Book {
+        title: "题".into(),
+        chapters: vec![Chapter {
+            title: "序".into(),
+            text: "-----\n{{注:说明}}\n— — —\n此開卷第一回也\n下文".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let options = TypesetOptions {
+        drop_size: 3.,
+        ..Default::default()
+    };
+    build(
+        &mut ws,
+        &book,
+        &options,
+        |_| Some(0),
+        &fonts::Fonts::default(),
+        None,
+    )
+    .unwrap();
+    let page = xml(&ws, "c1.xhtml");
+    assert!(page.contains("-----") && page.contains("— — —"));
+    assert!(page.contains(r##"href="#note1""##));
+    assert!(page.contains(r#"<span class="initial">此</span>開卷"#));
+    assert_eq!(page.matches("class=\"initial\"").count(), 1);
+}
