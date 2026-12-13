@@ -1486,7 +1486,7 @@ dependencies = [
 
 [[package]]
 name = "epub_tool_newui"
-version = "26.12.8"
+version = "26.12.13"
 dependencies = [
  "epub_tool_core",
  "pbjson",
