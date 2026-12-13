@@ -9,6 +9,7 @@ export const TASK_TYPES = [
   "image_to_webp",
   "replace_cover",
   "chinese_convert",
+  "typeset",
 ] as const;
 
 export type TaskType = (typeof TASK_TYPES)[number];
@@ -137,7 +138,7 @@ export type EngineEvent = Omit<Required<EngineEventJson>, "taskEvent" | "fontSca
 
 export type EngineResponse = Omit<
   Required<EngineResponseJson>,
-  "taskResult" | "fontScanResult" | "error"
+  "taskResult" | "fontScanResult" | "error" | "book"
 > & {
   taskResult?: TaskResult;
   fontScanResult?: FontScanResult;

@@ -3,6 +3,7 @@ pub(crate) mod epub;
 pub(crate) mod font;
 pub(crate) mod image;
 pub(crate) mod text;
+pub(crate) mod typeset;
 pub(crate) mod util;
 
 use crate::{
@@ -142,6 +143,7 @@ pub(crate) fn run(
     let mut outputs = Vec::new();
     let mut errors = Vec::new();
     let mut skipped = Vec::new();
+    let mut typeset_outputs = std::collections::HashSet::new();
     for (position, input) in request.input_files.iter().enumerate() {
         let index = position + 1;
         let normalized = input.to_string_lossy().to_string();
@@ -162,19 +164,27 @@ pub(crate) fn run(
         ))?;
         let started = Instant::now();
         let output_existed_before = output.exists();
-        let result = run_file(
-            task.as_ref(),
-            input,
-            &output,
-            &output_suffix,
-            &request.options,
-            config,
-            log_path,
-            request,
-            index,
-            total_files,
-            emit,
-        );
+        let result =
+            if request.task_type == TaskType::Typeset && !typeset_outputs.insert(output.clone()) {
+                Err(format!(
+                    "本批次已有同名精排输出，请修改输入文件名：{}",
+                    output.display()
+                ))
+            } else {
+                run_file(
+                    task.as_ref(),
+                    input,
+                    &output,
+                    &output_suffix,
+                    &request.options,
+                    config,
+                    log_path,
+                    request,
+                    index,
+                    total_files,
+                    emit,
+                )
+            };
         let elapsed = started.elapsed().as_millis();
         match result {
             Ok(TaskOutcome::Success) => {
@@ -291,7 +301,10 @@ fn run_file(
     if input
         .extension()
         .and_then(|extension| extension.to_str())
-        .is_none_or(|extension| !extension.eq_ignore_ascii_case("epub"))
+        .is_none_or(|extension| {
+            !(extension.eq_ignore_ascii_case("epub")
+                || (task.task_type() == TaskType::Typeset && extension.eq_ignore_ascii_case("txt")))
+        })
     {
         return Err("当前只支持 .epub 文件".to_string());
     }
@@ -336,9 +349,13 @@ fn run_file(
             *update_error.borrow_mut() = Some(error);
         }
     };
-    let mut workspace = epub::EpubWorkspace::load(input, config.temp_dir(), |message| {
-        update(TaskUpdate::message(message));
-    })?;
+    let mut workspace = if task.task_type() == TaskType::Typeset {
+        epub::EpubWorkspace::empty(config.temp_dir())
+    } else {
+        epub::EpubWorkspace::load(input, config.temp_dir(), |message| {
+            update(TaskUpdate::message(message));
+        })?
+    };
     take_update_error(&update_error)?;
     let outcome = task.process(input, &mut workspace, options, config, &mut update)?;
     take_update_error(&update_error)?;
@@ -391,6 +408,7 @@ fn task_for(task_type: TaskType) -> Option<Box<dyn EpubTask>> {
         TaskType::ImageCompress => Some(Box::new(image::image_compress::task())),
         TaskType::ImageToWebp => Some(Box::new(image::image_to_webp::task())),
         TaskType::WebpToImg => Some(Box::new(image::webp_to_img::task())),
+        TaskType::Typeset => Some(Box::new(typeset::TypesetTask)),
         TaskType::ReplaceCover => Some(Box::new(ReplaceCoverTask)),
         TaskType::ChineseConvert => Some(Box::new(ChineseConvertTask)),
     }
@@ -420,6 +438,7 @@ fn task_label(task_type: TaskType) -> String {
         TaskType::ImageCompress => "图片压缩".to_string(),
         TaskType::ImageToWebp => "图片转 WebP".to_string(),
         TaskType::WebpToImg => "WebP 转图片".to_string(),
+        TaskType::Typeset => "书籍精排".into(),
         TaskType::ReplaceCover => "更换封面".to_string(),
         TaskType::ChineseConvert => "简繁转换".to_string(),
         _ => task_type.as_str().to_string(),

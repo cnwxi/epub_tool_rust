@@ -37,7 +37,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 }
 ```
 
-`EngineRequest.operation` 是 `runTask` 或 `scanFonts`。`protocolVersion` 必须是 `PROTOCOL_VERSION_V1`；`requestId` 必须在每个事件与终止响应中回显。
+`EngineRequest.operation` 支持 `runTask`、`readBook` 和 `scanFonts`。`protocolVersion` 必须是 `PROTOCOL_VERSION_V1`；`requestId` 必须在每个事件与终止响应中回显。
 
 任务枚举：
 
@@ -51,6 +51,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 - `TASK_TYPE_IMAGE_TO_WEBP`
 - `TASK_TYPE_CHINESE_CONVERT`
 - `TASK_TYPE_REPLACE_COVER`
+- `TASK_TYPE_TYPESET`（11）
 
 ## Options oneof
 
@@ -104,6 +105,13 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 - `taskResult`
 - `fontScanResult`
+- `book`
 - `error`
 
 协议/参数错误使用结构化 `EngineError`；任务处理错误按输入文件进入 `TaskResult.errors`。适配层当前使用的错误类别包括 `INVALID_ARGUMENT`、`IO_ERROR`、`DEPENDENCY_ERROR` 和 `INTERNAL`。
+
+## 书籍精排
+
+`read_book` 命令接收 `readBook`，返回 `book`。首次读取提供本地 `path` 和可选切章正则 `pattern`。后续操作传入当前 `book`，通过 `action` 选择 `split`、`merge`、`normalize`、`scan` 或 `replace`。扫描结果只含匹配行。
+
+执行使用 `runTask.options.typeset`。空对象按默认版式导出。`edits` 按输入路径关联编辑后的书籍，未编辑文件在核心按需读取。`fonts`、`rules`、`images` 和压缩参数按批共享。图片角色为 `cover`、`header`、`toc`、`inline` 或 `full`。详见[精排说明](TYPESET.md)。

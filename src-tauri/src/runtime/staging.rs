@@ -60,13 +60,28 @@ pub fn stage_reader(
     extension: &str,
     reader: &mut impl Read,
 ) -> Result<PathBuf, String> {
+    let mut prefix = Vec::new();
+    let extension = if extension == "book" {
+        reader
+            .take(4)
+            .read_to_end(&mut prefix)
+            .map_err(|e| e.to_string())?;
+        if prefix == b"PK\x03\x04" {
+            "epub"
+        } else {
+            "txt"
+        }
+    } else {
+        extension
+    };
     let name = staged_file_name(source, extension)?;
+    let mut stream = prefix.as_slice().chain(reader);
     // Keep task suffixes intact, and never share a destination between imports.
     let directory = import_directory(root).map_err(|e| format!("创建暂存目录失败: {e}"))?;
     let destination = directory.join(name);
     let copied = (|| -> io::Result<()> {
         let mut file = fs::File::create_new(&destination)?;
-        io::copy(reader, &mut file)?;
+        io::copy(&mut stream, &mut file)?;
         Ok(())
     })();
     if let Err(error) = copied {
@@ -91,6 +106,26 @@ mod tests {
     impl Drop for Scratch {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn book_staging_preserves_prefix_and_detects_extension() {
+        let dir = Scratch::new();
+        for (bytes, ext) in [
+            (b"PK\x03\x04data".as_slice(), "epub"),
+            (b"PK text", "txt"),
+            (b"x", "txt"),
+        ] {
+            let path = stage_reader(
+                &dir.0,
+                "content://provider/123",
+                "book",
+                &mut Cursor::new(bytes),
+            )
+            .unwrap();
+            assert_eq!(path.extension().unwrap(), ext);
+            assert_eq!(fs::read(path).unwrap(), bytes);
         }
     }
 

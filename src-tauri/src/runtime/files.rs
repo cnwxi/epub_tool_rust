@@ -6,8 +6,16 @@ use tauri::AppHandle;
 mod staging;
 
 pub trait PlatformFiles: Send + Sync {
-    fn resolve_input_sources(&self, paths: &[String]) -> Result<Vec<String>, String>;
-    fn collect_epub_files(&self, _directory: &str) -> Result<Vec<String>, String> {
+    fn resolve_input_sources(
+        &self,
+        paths: &[String],
+        include_txt: bool,
+    ) -> Result<Vec<String>, String>;
+    fn collect_epub_files(
+        &self,
+        _directory: &str,
+        _include_txt: bool,
+    ) -> Result<Vec<String>, String> {
         Err("当前平台不支持目录扫描".into())
     }
     fn validate_output_directory(&self, _directory: &str) -> Result<(), String> {

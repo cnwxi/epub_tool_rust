@@ -31,6 +31,10 @@ impl Default for EngineStatus {
 }
 
 pub trait EngineRuntime: Send + Sync {
+    fn read_book(
+        &self,
+        request: epub_tool_core::typeset::ReadBookRequest,
+    ) -> Result<epub_tool_core::typeset::Book, String>;
     fn execute(
         &self,
         request: ExecutionRequest,
@@ -83,6 +87,17 @@ impl InProcessRuntime {
 }
 
 impl EngineRuntime for InProcessRuntime {
+    fn read_book(
+        &self,
+        request: epub_tool_core::typeset::ReadBookRequest,
+    ) -> Result<epub_tool_core::typeset::Book, String> {
+        let _execution = self
+            .execution
+            .lock()
+            .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())?;
+        epub_tool_core::read_book(request)
+    }
+
     fn execute(
         &self,
         request: ExecutionRequest,

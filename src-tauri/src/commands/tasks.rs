@@ -90,6 +90,27 @@ fn truncate_task_log_message(message: &mut String) {
 }
 
 #[tauri::command]
+pub async fn read_book(
+    services: State<'_, RuntimeServices>,
+    request: EngineRequest,
+) -> Result<EngineResponse, String> {
+    validate_engine_request(&request)?;
+    let Some(engine_request::Operation::ReadBook(input)) = request.operation else {
+        return Err("需要 readBook 请求".into());
+    };
+    let engine = services.engine();
+    tauri::async_runtime::spawn_blocking(move || {
+        let book = engine.read_book(input.into())?;
+        Ok(EngineResponse {
+            protocol_version: ProtocolVersion::V1 as i32,
+            request_id: request.request_id,
+            payload: Some(engine_response::Payload::Book(book.into())),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
 pub async fn list_font_targets_batch(
     request: EngineRequest,
     on_event: Channel<EngineEvent>,

@@ -164,6 +164,24 @@ impl EpubWorkspace {
         Ok(workspace)
     }
 
+    pub(crate) fn empty(temp_dir: Option<&Path>) -> Self {
+        Self {
+            members: Default::default(),
+            opf_path: "book.opf".into(),
+            input_path: None,
+            input_archive: RefCell::new(None),
+            spool_file: RefCell::new(None),
+            workspace_dir: workspace_directory(temp_dir),
+        }
+    }
+    pub(crate) fn trial_size(&mut self) -> Result<u64, String> {
+        self.mark_generated_by_tool()?;
+        let file = self.workspace_dir.join("trial.epub");
+        self.write(&file, |_| {})?;
+        fs::metadata(file)
+            .map(|m| m.len())
+            .map_err(|e| e.to_string())
+    }
     #[cfg(test)]
     pub(crate) fn from_members(members: BTreeMap<String, Vec<u8>>, opf_path: String) -> Self {
         Self {

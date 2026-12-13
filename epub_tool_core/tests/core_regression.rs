@@ -688,3 +688,158 @@ fn fixture_png(width: u32, height: u32) -> Vec<u8> {
         .unwrap();
     output.into_inner()
 }
+
+#[test]
+fn typeset_txt_edit_export_and_reimport() {
+    use epub_tool_core::{read_book, typeset::*};
+    let dir = TestDirectory::new("typeset");
+    let src = dir.path().join("小说.txt");
+    let path = src.to_string_lossy().into_owned();
+    fs::write(
+        &src,
+        "1、开始\n“你好” & <山> {{注:来源}}\n广告\n2、结束\n再见",
+    )
+    .unwrap();
+    let mut book = read_book(ReadBookRequest {
+        path: path.clone(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(book.chapters.len(), 2);
+    for action in ["replace", "normalize"] {
+        book = read_book(ReadBookRequest {
+            book: Some(book),
+            action: action.into(),
+            find: "广告".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    }
+    assert_eq!(book.chapters[0].title, "第一章 开始");
+    book.chapters[0].volume = "卷一".into();
+    book.author = "作者 & 朋友".into();
+    let image = dir.path().join("test.png");
+    fs::write(&image, fixture_png(80, 80)).unwrap();
+    let options = TypesetOptions {
+        edits: vec![BookEdit {
+            path,
+            book: Some(book),
+        }],
+        images: ["cover", "header", "full", "inline", "toc"]
+            .map(|role| Artwork {
+                path: image.to_string_lossy().into_owned(),
+                role: role.into(),
+                chapters: "1-1".into(),
+                ..Default::default()
+            })
+            .into(),
+        rules: vec![StyleRule {
+            pattern: "“[^”]+”".into(),
+            bold: true,
+            ..Default::default()
+        }],
+        edge: "云边".into(),
+        fade: 20,
+        note_icon: "书".into(),
+        colors: 64,
+        target_kb: 500,
+        ..Default::default()
+    };
+    let (result, events) = run_task(
+        dir.path(),
+        "typeset",
+        TaskType::Typeset,
+        src,
+        TaskOptions::Typeset(Box::new(options)),
+    );
+    assert_event_contract(&events, "typeset");
+    assert!(result.ok, "{:?}", result.errors);
+    let output = dir.path().join("小说_typeset.epub");
+    let html = archive_text(&output, "c1.xhtml");
+    assert!(html.contains("class=\"r0\"") && html.contains("&lt;山&gt;") && !html.contains("广告"));
+    assert!(html.contains("#note1") && html.contains("#ref1") && html.contains("img1.png"));
+    assert!(!archive_text(&output, "c2.xhtml").contains("img1.png"));
+    assert!(archive_text(&output, "nav.xhtml").contains("卷一"));
+    assert!(archive_members(&output).contains(&"plate1-0.xhtml".into()));
+    for name in archive_members(&output)
+        .into_iter()
+        .filter(|n| n.ends_with(".xhtml") || n.ends_with(".opf"))
+    {
+        roxmltree::Document::parse(&archive_text(&output, &name)).unwrap();
+    }
+    let imported = read_book(ReadBookRequest {
+        path: output.to_string_lossy().into_owned(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(imported.author, "作者 & 朋友");
+    assert_eq!(imported.chapters.len(), 2);
+    assert!(imported.chapters[1].text.contains("再见"));
+    let (skipped, _) = run_task(
+        dir.path(),
+        "skip",
+        TaskType::Typeset,
+        output,
+        TaskOptions::Typeset(Default::default()),
+    );
+    assert_eq!(skipped.summary.skipped, 1);
+}
+
+#[test]
+fn typeset_rejects_invalid_pattern_and_only_accepts_txt_for_typeset() {
+    let dir = TestDirectory::new("invalid-typeset");
+    let input = dir.path().join("input.txt");
+    fs::write(&input, "正文").unwrap();
+    let (result, _) = run_task(
+        dir.path(),
+        "invalid",
+        TaskType::Typeset,
+        input.clone(),
+        TaskOptions::Typeset(Box::new(epub_tool_core::typeset::TypesetOptions {
+            pattern: "[".into(),
+            ..Default::default()
+        })),
+    );
+    assert!(result.errors[0].message.contains("正则"));
+    assert!(!supports(&TaskSpec {
+        task_id: "other".into(),
+        task_type: TaskType::ReformatEpub,
+        input_files: vec![input],
+        output_dir: None,
+        options: TaskOptions::Empty
+    }));
+}
+
+#[test]
+#[ignore = "set EPUB_TOOL_TEST_FONT to an embeddable TTF"]
+fn typeset_subset_font() {
+    use epub_tool_core::typeset::*;
+    let dir = TestDirectory::new("subset");
+    let input = dir.path().join("test.txt");
+    fs::write(&input, "Simple text").unwrap();
+    let font = std::env::var("EPUB_TOOL_TEST_FONT").unwrap();
+    for woff2 in [false, true] {
+        let opts = TypesetOptions {
+            fonts: vec![Typeface {
+                slot: "body".into(),
+                path: font.clone(),
+            }],
+            woff2,
+            ..Default::default()
+        };
+        let (result, _) = run_task(
+            dir.path(),
+            "font",
+            TaskType::Typeset,
+            input.clone(),
+            TaskOptions::Typeset(Box::new(opts)),
+        );
+        assert!(result.ok, "{:?}", result.errors);
+        let data = archive_bytes(
+            Path::new(&result.outputs[0]),
+            if woff2 { "font0.woff2" } else { "font0.ttf" },
+        );
+        assert!((data.len() as u64) < fs::metadata(&font).unwrap().len());
+        assert_eq!(data.starts_with(b"wOF2"), woff2);
+    }
+}

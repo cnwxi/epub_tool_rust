@@ -18,6 +18,7 @@ pub enum TaskType {
     ImageCompress,
     ImageToWebp,
     ChineseConvert,
+    Typeset,
     ReplaceCover,
 }
 
@@ -33,6 +34,7 @@ impl TaskType {
             Self::ImageCompress => "image_compress",
             Self::ImageToWebp => "image_to_webp",
             Self::ChineseConvert => "chinese_convert",
+            Self::Typeset => "typeset",
             Self::ReplaceCover => "replace_cover",
         }
     }
@@ -99,6 +101,7 @@ pub enum TaskOptions {
     ChineseConvert {
         direction: Option<ChineseConversionDirection>,
     },
+    Typeset(Box<crate::typeset::TypesetOptions>),
     ReplaceCover(ReplaceCoverOptions),
 }
 

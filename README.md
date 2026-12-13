@@ -42,6 +42,7 @@
 
 ## 支持的处理能力：
 
+- [`typeset` 书籍精排](assets/docs/TYPESET.md) 将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图。原 EPUB 的样式及图片不会保留。
 - `reformat_epub`：重构 EPUB 目录结构、OPF 清单与资源引用，标准化文件布局
 - `decrypt_epub`：还原 EPUB 内文件名与资源引用混淆，不提供 DRM 内容解密
 - `encrypt_epub`：生成文件名与资源引用混淆版 EPUB

@@ -12,6 +12,138 @@ use epub_tool_core::{
 };
 use std::{collections::BTreeMap, path::PathBuf};
 
+use crate::engine_protocol::v1 as wire;
+use epub_tool_core::typeset as core;
+impl From<wire::Chapter> for core::Chapter {
+    fn from(value: wire::Chapter) -> Self {
+        Self {
+            title: value.title,
+            text: value.text,
+            volume: value.volume,
+        }
+    }
+}
+impl From<core::Chapter> for wire::Chapter {
+    fn from(value: core::Chapter) -> Self {
+        Self {
+            title: value.title,
+            text: value.text,
+            volume: value.volume,
+        }
+    }
+}
+impl From<wire::Book> for core::Book {
+    fn from(value: wire::Book) -> Self {
+        Self {
+            title: value.title,
+            author: value.author,
+            description: value.description,
+            publisher: value.publisher,
+            isbn: value.isbn,
+            date: value.date,
+            tags: value.tags,
+            chapters: value.chapters.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+impl From<core::Book> for wire::Book {
+    fn from(value: core::Book) -> Self {
+        Self {
+            title: value.title,
+            author: value.author,
+            description: value.description,
+            publisher: value.publisher,
+            isbn: value.isbn,
+            date: value.date,
+            tags: value.tags,
+            chapters: value.chapters.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+impl From<wire::BookEdit> for core::BookEdit {
+    fn from(value: wire::BookEdit) -> Self {
+        Self {
+            path: value.path,
+            book: value.book.map(Into::into),
+        }
+    }
+}
+impl From<wire::StyleRule> for core::StyleRule {
+    fn from(value: wire::StyleRule) -> Self {
+        Self {
+            pattern: value.pattern,
+            slot: value.slot,
+            color: value.color,
+            size: value.size,
+            bold: value.bold,
+            italic: value.italic,
+            block: value.block,
+        }
+    }
+}
+impl From<wire::Typeface> for core::Typeface {
+    fn from(value: wire::Typeface) -> Self {
+        Self {
+            slot: value.slot,
+            path: value.path,
+        }
+    }
+}
+impl From<wire::Artwork> for core::Artwork {
+    fn from(value: wire::Artwork) -> Self {
+        Self {
+            path: value.path,
+            role: value.role,
+            chapters: value.chapters,
+            anchor: value.anchor,
+            paragraph: value.paragraph,
+            width: value.width,
+            align: value.align,
+            every: value.every,
+        }
+    }
+}
+impl From<wire::TypesetOptions> for core::TypesetOptions {
+    fn from(value: wire::TypesetOptions) -> Self {
+        Self {
+            pattern: value.pattern,
+            edits: value.edits.into_iter().map(Into::into).collect(),
+            rules: value.rules.into_iter().map(Into::into).collect(),
+            fonts: value.fonts.into_iter().map(Into::into).collect(),
+            images: value.images.into_iter().map(Into::into).collect(),
+            css: value.css,
+            note_icon: value.note_icon,
+            note_css: value.note_css,
+            edge: value.edge,
+            fade: value.fade,
+            trim: value.trim,
+            header_height: value.header_height,
+            header_margin: value.header_margin,
+            cover_width: value.cover_width,
+            toc_size: value.toc_size,
+            opacity: value.opacity,
+            quality: value.quality,
+            longest: value.longest,
+            colors: value.colors,
+            woff2: value.woff2,
+            target_kb: value.target_kb,
+        }
+    }
+}
+impl From<wire::ReadBookRequest> for core::ReadBookRequest {
+    fn from(value: wire::ReadBookRequest) -> Self {
+        Self {
+            path: value.path,
+            pattern: value.pattern,
+            book: value.book.map(Into::into),
+            find: value.find,
+            replacement: value.replacement,
+            regex: value.regex,
+            action: value.action,
+        }
+    }
+}
+
 pub fn task_spec(request: &RunTaskRequest) -> Result<TaskSpec, String> {
     let task_type = task_type(request.task_type)?;
     Ok(TaskSpec {
@@ -142,6 +274,9 @@ fn task_options(
                     .transpose()?,
             })
         }
+        (TaskType::Typeset, task_options::Kind::Typeset(options)) => {
+            Ok(TaskOptions::Typeset(Box::new(options.clone().into())))
+        }
         (TaskType::ReplaceCover, task_options::Kind::ReplaceCover(options)) => {
             Ok(TaskOptions::ReplaceCover(ReplaceCoverOptions {
                 cover_path_by_file: options.cover_path_by_file.clone().into_iter().collect(),
@@ -189,6 +324,7 @@ fn task_type(value: i32) -> Result<TaskType, String> {
         Some(WireTaskType::ImageCompress) => Ok(TaskType::ImageCompress),
         Some(WireTaskType::ImageToWebp) => Ok(TaskType::ImageToWebp),
         Some(WireTaskType::ChineseConvert) => Ok(TaskType::ChineseConvert),
+        Some(WireTaskType::Typeset) => Ok(TaskType::Typeset),
         Some(WireTaskType::ReplaceCover) => Ok(TaskType::ReplaceCover),
         _ => Err("任务请求使用了不支持的 taskType".to_string()),
     }
@@ -334,6 +470,11 @@ mod tests {
     fn accepts_all_legacy_android_json_task_options() {
         use serde_json::json;
         for (name, number, options) in [
+            (
+                "TYPESET",
+                11,
+                json!({"typeset":{"edits":[{"path":"book.txt","book":{"chapters":[{"title":"第一章","text":"正文"}]}}],"fonts":[{"slot":"body","path":"font.ttf"}],"targetKb":2048}}),
+            ),
             ("REFORMAT_EPUB", 1, json!({"empty": {}})),
             ("DECRYPT_EPUB", 2, json!({"empty": {}})),
             ("ENCRYPT_EPUB", 3, json!({"empty": {}})),

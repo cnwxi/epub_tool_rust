@@ -1,0 +1,48 @@
+body {
+  font-family: f-body, serif;
+  line-height: 1.75;
+  margin: 3%;
+}
+p {
+  text-indent: 2em;
+  margin: 0.5em 0;
+}
+h1 {
+  text-align: center;
+  font:
+    bold 1.5em f-title,
+    serif;
+}
+nav {
+  font-family: f-toc, serif;
+}
+img {
+  max-width: 100%;
+}
+.full {
+  text-align: center;
+  break-before: page;
+  break-after: page;
+}
+.full img {
+  max-height: 95vh;
+}
+.ref img {
+  height: 1em;
+}
+.ref {
+  vertical-align: super;
+  font-size: 0.7em;
+}
+.note {
+  text-indent: 0;
+  font-size: 0.85em;
+}
+.header {
+  display: block;
+  margin: auto;
+}
+a {
+  text-decoration: none;
+  color: inherit;
+}

@@ -97,12 +97,12 @@ export function useTaskBridge() {
     return normalizeEngineResponse(response);
   };
 
-  const collectEpubFiles = async (directoryPath: string): Promise<string[]> => {
+  const collectEpubFiles = async (directoryPath: string, includeTxt = false): Promise<string[]> => {
     if (!isTauriRuntime()) {
       return [];
     }
     return invoke<string[]>("collect_epub_files", {
-      directoryPath,
+      directoryPath, includeTxt,
     });
   };
 
@@ -138,12 +138,12 @@ export function useTaskBridge() {
     });
   };
 
-  const resolveInputSources = async (inputPaths: string[]): Promise<string[]> => {
+  const resolveInputSources = async (inputPaths: string[], includeTxt = false): Promise<string[]> => {
     if (!isTauriRuntime()) {
       return inputPaths;
     }
     return invoke<string[]>("resolve_input_sources", {
-      inputPaths,
+      inputPaths, includeTxt,
     });
   };
 
