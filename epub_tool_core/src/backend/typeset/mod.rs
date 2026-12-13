@@ -68,7 +68,7 @@ impl EpubTask for TypesetTask {
                 ws,
                 book,
                 o,
-                |_| step,
+                |_| Some(step),
                 &fonts,
                 best.as_ref().map(|(_, _, saved)| saved),
             )?;
@@ -78,6 +78,17 @@ impl EpubTask for TypesetTask {
             if o.target_kb == 0 {
                 break;
             }
+            let (edge, quality, colors) = art::tier(o, step);
+            let limit = if edge == 0 {
+                "不限".to_owned()
+            } else {
+                format!("{edge} px")
+            };
+            let palette = if colors == 0 {
+                "不量化".to_owned()
+            } else {
+                colors.to_string()
+            };
             let size = ws.trial_size(|index, bytes| {
                 if let Some(record) = image_trials.get_mut(index) {
                     if bytes < record.0 {
@@ -86,7 +97,7 @@ impl EpubTask for TypesetTask {
                 }
             })?;
             log(TaskUpdate::message(format!(
-                "第 {} 次试排，{size} 字节，约 {} KiB",
+                "第 {} 次试排，{size} 字节，约 {} KiB，最长边{limit}，JPEG 质量 {quality}，PNG 色数 {palette}",
                 step + 1,
                 size.div_ceil(1024)
             )));
@@ -96,7 +107,10 @@ impl EpubTask for TypesetTask {
             let is_best = best
                 .as_ref()
                 .is_none_or(|(smallest, _, _)| size < *smallest);
-            if step == 5 || image_trials.iter().all(|(bytes, _)| *bytes == u64::MAX) {
+            if step == 5
+                || (edge, quality, colors) == art::tier(o, step + 1)
+                || image_trials.iter().all(|(bytes, _)| *bytes == u64::MAX)
+            {
                 let smallest = best.as_ref().map_or(size, |(n, _, _)| *n).min(size);
                 let mut selected = step;
                 if let Some((_, prior, saved)) = best.take().filter(|_| !is_best) {
@@ -112,7 +126,14 @@ impl EpubTask for TypesetTask {
                     for name in fonts.names() {
                         mixed.copy_asset_from(ws, name)?;
                     }
-                    build(&mut mixed, book, o, |i| image_trials[i].1, &fonts, Some(ws))?;
+                    build(
+                        &mut mixed,
+                        book,
+                        o,
+                        |i| (image_trials[i].1 != selected).then_some(image_trials[i].1),
+                        &fonts,
+                        Some(ws),
+                    )?;
                     let total = mixed.trial_size(|_, _| {})?;
                     if total < smallest {
                         *ws = mixed;
@@ -212,7 +233,7 @@ fn build(
     ws: &mut EpubWorkspace,
     book: &Book,
     o: &TypesetOptions,
-    step: impl Fn(usize) -> u32,
+    step: impl Fn(usize) -> Option<u32>,
     fonts: &fonts::Fonts,
     previous: Option<&EpubWorkspace>,
 ) -> Result<(), String> {
@@ -238,7 +259,20 @@ fn build(
         if a.role == "toc" && bgs.len() >= background_count {
             continue;
         }
-        let (ext, data) = art::encode(a, o, step(i))?;
+        // During mixed trials the chosen workspace already owns every
+        // unchanged image. Copy its spooled bytes without opening the source.
+        let (ext, data) = if let Some(tier) = step(i) {
+            let (ext, data) = art::encode(a, o, tier)?;
+            (ext, Some(data))
+        } else {
+            let source = previous.ok_or("缺少试排工作区")?;
+            let ext = ["jpg", "png"]
+                .into_iter()
+                .find(|ext| source.contains_member(&format!("img{i}.{ext}")))
+                .ok_or("缺少试排图片")?;
+            pkg.ws.copy_asset_from(source, &format!("img{i}.{ext}"))?;
+            (ext, None)
+        };
         let file = format!("img{i}.{ext}");
         let props = if a.role == "cover" {
             if cover {
@@ -260,13 +294,14 @@ fn build(
             "image/png"
         };
         match data {
-            art::ImageData::Original(mut file_handle, size) => {
+            Some(art::ImageData::Original(mut file_handle, size)) => {
                 pkg.ws.stage_asset(file.clone(), &mut file_handle, size)?;
-                pkg.manifest +=
-                    &format!(r#"<item id="{file}" href="{file}" media-type="{mime}" {props}/>"#);
             }
-            art::ImageData::Encoded(bytes) => pkg.add(&file, mime, bytes, props)?,
+            Some(art::ImageData::Encoded(bytes)) => pkg.ws.insert_member(file.clone(), bytes)?,
+            None => {}
         }
+        pkg.manifest +=
+            &format!(r#"<item id="{file}" href="{file}" media-type="{mime}" {props}/>"#);
         if a.role == "toc" {
             bgs.push(file);
             continue;

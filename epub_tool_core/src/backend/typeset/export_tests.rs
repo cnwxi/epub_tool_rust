@@ -29,9 +29,17 @@ fn retries_reuse_unillustrated_pages_and_rebuild_image_references() {
     let mut first = EpubWorkspace::empty(None);
     let mut retry = EpubWorkspace::empty(None);
     let fonts = fonts::Fonts::default();
-    build(&mut first, &book, &options, |_| 0, &fonts, None).unwrap();
+    build(&mut first, &book, &options, |_| Some(0), &fonts, None).unwrap();
     first.spool_resident_members().unwrap();
-    build(&mut retry, &book, &options, |_| 1, &fonts, Some(&first)).unwrap();
+    build(
+        &mut retry,
+        &book,
+        &options,
+        |_| Some(1),
+        &fonts,
+        Some(&first),
+    )
+    .unwrap();
     assert!(matches!(
         retry.member_storage_for_test("c1.xhtml"),
         Some(MemberStorage::Spool { .. })
@@ -44,6 +52,49 @@ fn retries_reuse_unillustrated_pages_and_rebuild_image_references() {
     assert!(xml(&retry, "c2.xhtml").contains("img0.png"));
     assert!(xml(&retry, "book.opf")
         .contains(r#"<itemref idref="c1.xhtml"/><itemref idref="c2.xhtml"/>"#));
+}
+
+#[test]
+fn mixed_trial_copies_selected_images_without_reopening_sources() {
+    use crate::backend::epub::workspace::MemberStorage;
+    let book = Book {
+        title: "测试".into(),
+        chapters: vec![Chapter {
+            title: "章节".into(),
+            text: "正文".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut options = TypesetOptions {
+        images: vec![image("cover"), image("inline")],
+        ..Default::default()
+    };
+    let mut first = EpubWorkspace::empty(None);
+    let fonts = fonts::Fonts::default();
+    build(&mut first, &book, &options, |_| Some(0), &fonts, None).unwrap();
+    let mut mixed = EpubWorkspace::empty(None);
+    options.images[0].path.clear();
+    build(
+        &mut mixed,
+        &book,
+        &options,
+        |i| (i == 1).then_some(2),
+        &fonts,
+        Some(&first),
+    )
+    .unwrap();
+    assert!(matches!(
+        mixed.member_storage_for_test("img0.png"),
+        Some(MemberStorage::Spool { .. })
+    ));
+    assert_eq!(
+        mixed.read_member("img0.png").unwrap(),
+        first.read_member("img0.png").unwrap()
+    );
+    assert!(xml(&mixed, "book.opf")
+        .contains(r#"href="img0.png" media-type="image/png" properties="cover-image""#));
+    assert!(xml(&mixed, "cover.xhtml").contains("img0.png"));
 }
 
 #[test]
@@ -95,7 +146,15 @@ fn export(o: TypesetOptions) -> EpubWorkspace {
             .collect(),
         ..Default::default()
     };
-    build(&mut ws, &book, &o, |_| 0, &fonts::Fonts::default(), None).unwrap();
+    build(
+        &mut ws,
+        &book,
+        &o,
+        |_| Some(0),
+        &fonts::Fonts::default(),
+        None,
+    )
+    .unwrap();
     ws
 }
 

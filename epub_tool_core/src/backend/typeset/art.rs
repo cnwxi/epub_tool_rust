@@ -215,25 +215,7 @@ pub(super) enum ImageData {
     Encoded(Vec<u8>),
 }
 
-pub(super) fn encode(
-    a: &Artwork,
-    o: &TypesetOptions,
-    step: u32,
-) -> Result<(&'static str, ImageData), String> {
-    use std::io::{BufReader, Seek};
-    let mut input =
-        std::fs::File::open(&a.path).map_err(|e| format!("读取图片失败 {}：{e}", a.path))?;
-    let size = input.metadata().map_err(|e| e.to_string())?.len();
-    let reader = image::ImageReader::new(BufReader::new(&mut input))
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?;
-    let format = reader.format().ok_or("无法识别图片格式")?;
-    let original_ext = match format {
-        ImageFormat::Png => Some("png"),
-        ImageFormat::Jpeg => Some("jpg"),
-        _ => None,
-    };
-    let header = a.role == "header";
+pub(super) fn tier(o: &TypesetOptions, step: u32) -> (u32, u32, u32) {
     let (mut edge, mut quality, mut colors) = (
         o.longest,
         if o.quality == 0 {
@@ -254,6 +236,29 @@ pub(super) fn encode(
             (colors / 2).max(32).min(colors)
         };
     }
+    (edge, quality, colors)
+}
+
+pub(super) fn encode(
+    a: &Artwork,
+    o: &TypesetOptions,
+    step: u32,
+) -> Result<(&'static str, ImageData), String> {
+    use std::io::{BufReader, Seek};
+    let mut input =
+        std::fs::File::open(&a.path).map_err(|e| format!("读取图片失败 {}：{e}", a.path))?;
+    let size = input.metadata().map_err(|e| e.to_string())?.len();
+    let reader = image::ImageReader::new(BufReader::new(&mut input))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    let format = reader.format().ok_or("无法识别图片格式")?;
+    let original_ext = match format {
+        ImageFormat::Png => Some("png"),
+        ImageFormat::Jpeg => Some("jpg"),
+        _ => None,
+    };
+    let header = a.role == "header";
+    let (edge, quality, colors) = tier(o, step);
     let masking = header && (o.trim || o.fade > 0 || !matches!(o.edge.as_str(), "" | "方正"));
     let dimensions = reader.into_dimensions().map_err(|e| e.to_string())?;
     if dimensions.0 == 0 || dimensions.1 == 0 {

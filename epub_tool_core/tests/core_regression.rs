@@ -828,6 +828,41 @@ fn typeset_selects_per_image_by_compressed_zip_size() {
 }
 
 #[test]
+fn typeset_stops_at_unchanged_compression_settings() {
+    use epub_tool_core::typeset::*;
+    let dir = TestDirectory::new("fixed-tier");
+    let input = dir.path().join("test.txt");
+    fs::write(&input, "第一章 起\n正文").unwrap();
+    let img = dir.path().join("cover.png");
+    fs::write(&img, fixture_png(96, 96)).unwrap();
+    let options = TypesetOptions {
+        quality: 55,
+        colors: 64,
+        target_kb: 1,
+        images: vec![Artwork {
+            role: "cover".into(),
+            path: img.display().to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let (result, events) = run_task(
+        dir.path(),
+        "fixed",
+        TaskType::Typeset,
+        input,
+        TaskOptions::Typeset(Box::new(options)),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let trials = events
+        .iter()
+        .filter(|e| e.message.contains("次试排"))
+        .collect::<Vec<_>>();
+    assert_eq!(trials.len(), 2);
+    assert!(trials[1].message.contains("JPEG 质量 45，PNG 色数 32"));
+}
+
+#[test]
 fn typeset_exports_smallest_trial_with_intact_resources() {
     use epub_tool_core::typeset::*;
     let dir = TestDirectory::new("trial");
