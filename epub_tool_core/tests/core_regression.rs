@@ -843,3 +843,114 @@ fn typeset_subset_font() {
         assert_eq!(data.starts_with(b"wOF2"), woff2);
     }
 }
+
+#[cfg(feature = "font")]
+#[test]
+#[ignore = "set EPUB_TOOL_TEST_FONT to a Latin TTF"]
+fn typeset_assigns_glyphs_and_reuses_subsets() {
+    use epub_tool_core::typeset::*;
+    let dir = TestDirectory::new("assigned");
+    let input = dir.path().join("sample.txt");
+    fs::write(&input, "A & BZ龘").unwrap();
+    let font = std::env::var("EPUB_TOOL_TEST_FONT").unwrap();
+    let other = dir.path().join("other.ttf");
+    fs::copy(&font, &other).unwrap();
+    let unused = dir.path().join("unused.ttf");
+    fs::copy(&font, &unused).unwrap();
+    let img = dir.path().join("cover.png");
+    fs::write(&img, fixture_png(48, 48)).unwrap();
+    for woff2 in [false, true] {
+        let opts = TypesetOptions {
+            fonts: vec![
+                Typeface {
+                    slot: "body".into(),
+                    path: font.clone(),
+                },
+                Typeface {
+                    slot: "dlg".into(),
+                    path: other.display().to_string(),
+                },
+                Typeface {
+                    slot: "accent".into(),
+                    path: font.clone(),
+                },
+                Typeface {
+                    slot: "unused".into(),
+                    path: unused.display().to_string(),
+                },
+            ],
+            rules: vec![
+                StyleRule {
+                    pattern: "B".into(),
+                    slot: "dlg".into(),
+                    ..Default::default()
+                },
+                StyleRule {
+                    pattern: "Z".into(),
+                    slot: "accent".into(),
+                    ..Default::default()
+                },
+            ],
+            images: vec![Artwork {
+                role: "cover".into(),
+                path: img.display().to_string(),
+                ..Default::default()
+            }],
+            woff2,
+            target_kb: 1,
+            ..Default::default()
+        };
+        let (result, events) = run_task(
+            dir.path(),
+            "usage",
+            TaskType::Typeset,
+            input.clone(),
+            TaskOptions::Typeset(Box::new(opts)),
+        );
+        assert!(result.ok, "{:?}", result.errors);
+        let path = Path::new(&result.outputs[0]);
+        let css = archive_text(path, "book.css");
+        let opf = archive_text(path, "book.opf");
+        let ext = if woff2 { "woff2" } else { "ttf" };
+        assert_eq!(
+            css.matches(&format!("url(font0.{ext})")).count(),
+            2,
+            "{css}"
+        );
+        assert!(!css.contains("f-unused"));
+        assert_eq!(opf.matches("media-type=\"font/").count(), 2);
+        assert_eq!(
+            archive_members(path)
+                .iter()
+                .filter(|n| n.starts_with("font"))
+                .count(),
+            2
+        );
+        for (n, yes, no) in [(0, "A&Z", "B"), (1, "B", "AZ&")] {
+            let data = archive_bytes(path, &format!("font{n}.{ext}"));
+            let decoded = fontcull::decompress_font(&data).unwrap();
+            let face = ttf_parser::Face::parse(&decoded, 0).unwrap();
+            for c in yes.chars() {
+                assert!(face.glyph_index(c).is_some(), "font{n} missing {c}");
+            }
+            for c in no.chars() {
+                assert!(face.glyph_index(c).is_none(), "font{n} extra {c}");
+            }
+        }
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e.message.contains("子集化"))
+                .count(),
+            2
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| e.message.contains("次试排"))
+                .count(),
+            5
+        );
+        assert!(events.iter().any(|e| e.message.contains('龘')));
+    }
+}

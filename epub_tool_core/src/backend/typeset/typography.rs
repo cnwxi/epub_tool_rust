@@ -1,7 +1,6 @@
 use super::{escape, Package};
 use crate::typeset::*;
 use regex::Regex;
-use std::{collections::HashSet, fs};
 
 pub struct Typography {
     rules: Vec<(Regex, bool)>,
@@ -9,7 +8,7 @@ pub struct Typography {
     icon: bool,
 }
 impl Typography {
-    pub fn new(o: &TypesetOptions, book: &Book, pkg: &mut Package) -> Result<Self, String> {
+    pub fn new(o: &TypesetOptions, faces: &str, pkg: &mut Package) -> Result<Self, String> {
         let mut css = String::from(include_str!("book.css"));
         css += &format!(
             ".note,.ref{{{}}}.header{{margin-bottom:{}em}}",
@@ -19,48 +18,7 @@ impl Typography {
             css += &format!(".header{{max-height:{}px}}", o.header_height)
         }
         let slot = Regex::new("^[a-zA-Z0-9_-]+$").unwrap();
-        let mut slots = HashSet::new();
-        if !o.fonts.is_empty() {
-            let mut chars: HashSet<char> = "目录注0123456789[]↩ "
-                .chars()
-                .chain(book.title.chars())
-                .collect();
-            for c in &book.chapters {
-                chars.extend(
-                    c.text
-                        .chars()
-                        .chain(c.title.chars())
-                        .chain(c.volume.chars()),
-                );
-            }
-            for (i, font) in o.fonts.iter().enumerate() {
-                if !slot.is_match(&font.slot) || !slots.insert(&font.slot) {
-                    return Err(format!("字体槽名无效或重复：{}", font.slot));
-                }
-                let src =
-                    fs::read(&font.path).map_err(|e| format!("读取字体失败 {}：{e}", font.path))?;
-                let (ext, data) = if o.woff2 {
-                    ("woff2", fontcull::subset_font_to_woff2(&src, &chars, &[]))
-                } else {
-                    (
-                        if src.starts_with(b"OTTO") {
-                            "otf"
-                        } else {
-                            "ttf"
-                        },
-                        fontcull::subset_font_data(&src, &chars, &[]),
-                    )
-                };
-                let name = format!("font{i}.{ext}");
-                pkg.add(
-                    &name,
-                    &format!("font/{ext}"),
-                    data.map_err(|e| format!("字体子集化失败：{e}"))?,
-                    "",
-                )?;
-                css += &format!("@font-face{{font-family:f-{};src:url({name})}}", font.slot);
-            }
-        }
+        css += faces;
         let mut rules = vec![];
         for (i, r) in o.rules.iter().enumerate() {
             if r.pattern.is_empty() {

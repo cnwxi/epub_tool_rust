@@ -1,4 +1,5 @@
 mod art;
+mod fonts;
 mod import;
 mod typography;
 
@@ -51,11 +52,19 @@ impl EpubTask for TypesetTask {
             book.title,
             book.chapters.len()
         )));
+        let mut fonts = fonts::Fonts::load(ws, o)?;
         for step in 0..=4 {
             if step > 0 {
-                *ws = EpubWorkspace::empty(config.temp_dir());
+                let mut next = EpubWorkspace::empty(config.temp_dir());
+                for name in fonts.names() {
+                    next.insert_member(name.to_owned(), ws.read_member(name)?)?;
+                }
+                *ws = next;
             }
-            build(ws, book, o, step)?;
+            build(ws, book, o, step, &fonts)?;
+            if step == 0 && !o.fonts.is_empty() {
+                fonts.subset(ws, o, book, log)?;
+            }
             if o.target_kb == 0 {
                 break;
             }
@@ -149,13 +158,20 @@ fn navigation(book: &Book, bgs: &[String], o: &TypesetOptions) -> String {
     html + "</ol></nav>"
 }
 
-fn build(ws: &mut EpubWorkspace, book: &Book, o: &TypesetOptions, step: u32) -> Result<(), String> {
+fn build(
+    ws: &mut EpubWorkspace,
+    book: &Book,
+    o: &TypesetOptions,
+    step: u32,
+    fonts: &fonts::Fonts,
+) -> Result<(), String> {
     let mut pkg = Package {
         ws,
         manifest: String::new(),
         spine: String::new(),
     };
-    let styles = typography::Typography::new(o, book, &mut pkg)?;
+    pkg.manifest += &fonts.manifest();
+    let styles = typography::Typography::new(o, &fonts.css(), &mut pkg)?;
     let mut images = vec![];
     let mut bgs = vec![];
     let mut cover = false;
