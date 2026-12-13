@@ -1,6 +1,5 @@
 use crate::typeset::{Artwork, TypesetOptions};
 use image::{imageops::FilterType, DynamicImage, ImageFormat};
-use std::io::Cursor;
 
 pub fn applies(a: &Artwork, n: usize) -> Result<bool, String> {
     if a.every > 0 && !n.is_multiple_of(a.every as usize) {
@@ -108,15 +107,16 @@ fn mask(img: DynamicImage, o: &TypesetOptions) -> DynamicImage {
     DynamicImage::ImageRgba8(data)
 }
 
-fn palette(img: &DynamicImage, colors: u32) -> Result<Vec<u8>, String> {
-    let pixels = img.to_rgba8();
+fn palette(img: DynamicImage, colors: u32) -> Result<Vec<u8>, String> {
+    let pixels = img.into_rgba8();
     let q = color_quant::NeuQuant::new(10, colors.clamp(16, 256) as usize, pixels.as_raw());
     let indexes = pixels
         .pixels()
         .map(|p| q.index_of(&p.0) as u8)
         .collect::<Vec<_>>();
     let mut data = vec![];
-    let mut encoder = png::Encoder::new(&mut data, img.width(), img.height());
+    let mut encoder = png::Encoder::new(&mut data, pixels.width(), pixels.height());
+    encoder.set_compression(png::Compression::High);
     encoder.set_color(png::ColorType::Indexed);
     encoder.set_palette(q.color_map_rgb());
     encoder.set_trns(
@@ -130,6 +130,24 @@ fn palette(img: &DynamicImage, colors: u32) -> Result<Vec<u8>, String> {
     encoder
         .write_header()
         .and_then(|mut w| w.write_image_data(&indexes))
+        .map_err(|e| e.to_string())?;
+    Ok(data)
+}
+
+fn progressive_jpeg(img: DynamicImage, quality: u8) -> Result<Vec<u8>, String> {
+    let width = u16::try_from(img.width()).map_err(|_| "JPEG 宽度过大，请限制图片最长边")?;
+    let height = u16::try_from(img.height()).map_err(|_| "JPEG 高度过大，请限制图片最长边")?;
+    let mut data = Vec::new();
+    let mut encoder = jpeg_encoder::Encoder::new(&mut data, quality);
+    encoder.set_progressive(true);
+    encoder.set_optimized_huffman_tables(true);
+    encoder
+        .encode(
+            img.into_rgb8().as_raw(),
+            width,
+            height,
+            jpeg_encoder::ColorType::Rgb,
+        )
         .map_err(|e| e.to_string())?;
     Ok(data)
 }
@@ -254,7 +272,6 @@ pub(super) fn encode(
     if masking {
         img = mask(img, o);
     }
-    let mut out = Cursor::new(Vec::new());
     let mut alpha = [0u64; 256];
     if img.color().has_alpha() {
         use image::GenericImageView;
@@ -267,17 +284,20 @@ pub(super) fn encode(
     let gradient = alpha.iter().filter(|n| **n > threshold).count() > 3;
     let encoded = if transparent || (format == ImageFormat::Png && quality == 100) {
         if colors > 0 && !gradient {
-            ("png", palette(&img, colors)?)
+            ("png", palette(img, colors)?)
         } else {
-            img.write_to(&mut out, ImageFormat::Png)
-                .map_err(|e| e.to_string())?;
-            ("png", out.into_inner())
+            use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+            let mut out = Vec::new();
+            img.write_with_encoder(PngEncoder::new_with_quality(
+                &mut out,
+                CompressionType::Best,
+                FilterType::Adaptive,
+            ))
+            .map_err(|e| e.to_string())?;
+            ("png", out)
         }
     } else {
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality as u8)
-            .encode_image(&img)
-            .map_err(|e| e.to_string())?;
-        ("jpg", out.into_inner())
+        ("jpg", progressive_jpeg(img, quality as u8)?)
     };
     if let Some(ext) = original_ext.filter(|_| !changed && size <= encoded.1.len() as u64) {
         input.rewind().map_err(|e| e.to_string())?;
@@ -334,6 +354,19 @@ mod tests {
         assert_eq!(dimensions("full", &o, 0, 80, 240), (40, 60));
         assert_eq!(dimensions("full", &o, 30, 80, 240), (20, 30));
         assert_eq!(Geometry::plan("full", &o, 30, (80, 240)).height, 120);
+    }
+
+    #[test]
+    fn progressive_jpeg_decodes_with_original_dimensions() {
+        for (w, h) in [(1, 1), (123, 95), (480, 320)] {
+            let pixels = image::RgbImage::from_fn(w, h, |x, y| {
+                image::Rgb([x as u8, y as u8, (x ^ y) as u8])
+            });
+            let data = progressive_jpeg(pixels.into(), 80).unwrap();
+            assert!(data.windows(2).any(|m| m == [0xff, 0xc2]));
+            let decoded = image::load_from_memory(&data).unwrap();
+            assert_eq!((decoded.width(), decoded.height()), (w, h));
+        }
     }
 
     #[test]
