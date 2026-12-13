@@ -192,7 +192,7 @@ async function add(role: string, anchor = "") {
 }
 </script>
 <template>
-  <fieldset class="studio" :disabled="busy || running">
+  <fieldset class="studio settings-stack" :disabled="busy || running">
     <legend>精排设置</legend>
     <p v-if="error" class="problem" role="alert">{{ error }}</p>
     <label
@@ -202,11 +202,16 @@ async function add(role: string, anchor = "") {
     /></label>
     <details open>
       <summary>当前书籍 · {{ path ? filename(path) : "未选择" }}</summary>
-      <div class="stack">
+      <div class="settings-stack">
         <p class="muted">
           可直接批量生成。编辑内容仅保留到移出队列或关闭应用。
         </p>
-        <button v-if="!book" :disabled="!path" @click="edit()">
+        <button
+          class="secondary-btn"
+          v-if="!book"
+          :disabled="!path"
+          @click="edit()"
+        >
           {{ busy ? "正在读取…" : "读取并编辑章节" }}
         </button>
         <template v-else>
@@ -255,31 +260,47 @@ async function add(role: string, anchor = "") {
                   {{ f.slot }}
                 </option></select
               ><button
+                class="secondary-btn"
                 :disabled="!s.fonts.some((f) => f.slot === slot)"
                 @click="mark"
               >
                 应用字体</button
-              ><button @click="add('inline', selection)">选段后插图</button>
+              ><button class="secondary-btn" @click="add('inline', selection)">
+                选段后插图
+              </button>
             </div>
             <div class="actions">
-              <button @click="insert">插入章</button
-              ><button :disabled="!index" @click="remove(true)">
+              <button class="secondary-btn" @click="insert">插入章</button
+              ><button
+                class="secondary-btn"
+                :disabled="!index"
+                @click="remove(true)"
+              >
                 并入上一章</button
-              ><button :disabled="book.chapters.length === 1" @click="remove()">
+              ><button
+                class="secondary-btn"
+                :disabled="book.chapters.length === 1"
+                @click="remove()"
+              >
                 删除本章
               </button>
             </div>
           </template>
           <div class="actions">
-            <button @click="edit('split')">重新切章</button
-            ><button @click="edit('merge')">合并相邻同名章</button
-            ><button @click="edit('normalize')">规范数字标题</button>
+            <button class="secondary-btn" @click="edit('split')">
+              重新切章</button
+            ><button class="secondary-btn" @click="edit('merge')">
+              合并相邻同名章</button
+            ><button class="secondary-btn" @click="edit('normalize')">
+              规范数字标题
+            </button>
           </div>
           <details>
             <summary>全文替换与广告清理</summary>
-            <div class="stack">
+            <div class="settings-stack">
               <div class="actions">
                 <button
+                  class="secondary-btn"
                   v-for="(pattern, label) in ads"
                   :key="label"
                   @click="
@@ -299,8 +320,11 @@ async function add(role: string, anchor = "") {
                 ><input type="checkbox" v-model="regex" />使用正则表达式</label
               >
               <div class="actions">
-                <button @click="edit('scan')">扫描正文</button
-                ><button @click="edit('replace')">替换全书及章名</button>
+                <button class="secondary-btn" @click="edit('scan')">
+                  扫描正文</button
+                ><button class="secondary-btn" @click="edit('replace')">
+                  替换全书及章名
+                </button>
               </div>
               <textarea
                 v-if="scan"
@@ -317,7 +341,7 @@ async function add(role: string, anchor = "") {
     <p class="muted">以下设置应用于队列中所有书籍。</p>
     <details>
       <summary>阅读版式与 CSS</summary>
-      <div class="stack">
+      <div class="settings-stack">
         <div class="grid">
           <label v-for="(label, key) in layout" :key="key"
             >{{ label
@@ -327,6 +351,7 @@ async function add(role: string, anchor = "") {
         <label><input type="checkbox" v-model="s.drop" />首字下沉</label>
         <div class="actions">
           <button
+            class="secondary-btn"
             v-for="(css, label) in snippets"
             :key="label"
             @click="s.css += '\n' + css"
@@ -339,7 +364,7 @@ async function add(role: string, anchor = "") {
     </details>
     <details>
       <summary>字体、文字规则与脚注</summary>
-      <div class="stack">
+      <div class="settings-stack">
         <p class="muted">
           自动保存字体与规则。请确认字体允许嵌入。body 正文、title 章名、toc
           目录、dlg 对话，也可自定义槽名。
@@ -359,13 +384,16 @@ async function add(role: string, anchor = "") {
             {{ name }}
           </option>
         </datalist>
-        <button @click="add('font')" :disabled="!slot">选择或替换字体</button>
+        <button class="secondary-btn" @click="add('font')" :disabled="!slot">
+          选择或替换字体
+        </button>
         <div class="actions" v-for="(font, i) in s.fonts" :key="font.slot">
           <span>{{ font.slot }} · {{ filename(font.path) }}</span
-          ><button @click="s.fonts.splice(i, 1)">移除</button>
+          ><button class="ghost-btn" @click="s.fonts.splice(i, 1)">移除</button>
         </div>
         <div class="actions">
           <button
+            class="secondary-btn"
             v-for="(pattern, label) in presets"
             :key="label"
             @click="
@@ -383,7 +411,11 @@ async function add(role: string, anchor = "") {
             ＋{{ label }}
           </button>
         </div>
-        <div class="item" v-for="(rule, i) in s.rules" :key="i">
+        <div
+          class="item font-advanced-options"
+          v-for="(rule, i) in s.rules"
+          :key="i"
+        >
           <label>匹配正则<input v-model="rule.pattern" /></label>
           <div class="grid">
             <label>字体槽<input list="font-slots" v-model="rule.slot" /></label
@@ -401,7 +433,9 @@ async function add(role: string, anchor = "") {
             <label><input type="checkbox" v-model="rule.block" />整段</label
             ><label><input type="checkbox" v-model="rule.bold" />粗体</label
             ><label><input type="checkbox" v-model="rule.italic" />斜体</label
-            ><button @click="s.rules.splice(i, 1)">移除</button>
+            ><button class="ghost-btn" @click="s.rules.splice(i, 1)">
+              移除
+            </button>
           </div>
         </div>
         <label
@@ -433,13 +467,22 @@ async function add(role: string, anchor = "") {
     </details>
     <details>
       <summary>封面、章头图与插图 · {{ s.images.length }}</summary>
-      <div class="stack">
+      <div class="settings-stack">
         <div class="actions">
-          <button v-for="(label, role) in roles" :key="role" @click="add(role)">
+          <button
+            class="secondary-btn"
+            v-for="(label, role) in roles"
+            :key="role"
+            @click="add(role)"
+          >
             ＋{{ label }}
           </button>
         </div>
-        <div class="item" v-for="(img, i) in s.images" :key="i">
+        <div
+          class="item font-advanced-options"
+          v-for="(img, i) in s.images"
+          :key="i"
+        >
           <strong
             >{{ roles[img.role as keyof typeof roles] }} ·
             {{ filename(img.path) }}</strong
@@ -485,11 +528,12 @@ async function add(role: string, anchor = "") {
                   min="0"
               /></label> </template
           ></template>
-          <button @click="s.images.splice(i, 1)">移除</button>
+          <button class="ghost-btn" @click="s.images.splice(i, 1)">移除</button>
         </div>
         <strong>章头边缘</strong>
         <div class="edges">
           <button
+            class="secondary-btn"
             v-for="edge in [
               '方正',
               '云边',
@@ -529,7 +573,7 @@ async function add(role: string, anchor = "") {
     </details>
     <details>
       <summary>图片与字体压缩</summary>
-      <div class="stack">
+      <div class="settings-stack">
         <label
           >JPEG 质量<input
             type="number"
@@ -564,124 +608,137 @@ async function add(role: string, anchor = "") {
   </fieldset>
 </template>
 <style scoped>
-.edges {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
-  gap: 8px;
-}
-.edges img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 2;
-  margin-bottom: 6px;
-}
-.edges button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-label:has(input[type="checkbox"]) {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-}
-
 .studio,
-.stack,
+.settings-stack,
 .item {
-  display: grid;
-  gap: 12px;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
-  overflow-wrap: anywhere;
 }
+
 .studio {
   border: 0;
   margin: 0;
   padding: 0;
   color: var(--text-primary);
-  font-size: 14px;
 }
+
 legend,
 summary {
   font-weight: 650;
 }
-summary {
-  cursor: pointer;
-  color: var(--accent-dark);
-  padding: 13px 0;
-  min-height: 44px;
+
+/* legend 位于 fieldset 的网格之外，单独补齐一档间距。 */
+legend {
+  padding: 0;
+  margin-bottom: var(--layout-gap-3);
 }
+
 details {
   border-top: 1px solid var(--border-subtle);
   min-width: 0;
 }
-.item {
-  padding: 12px;
-  background: var(--surface-muted);
-  border-radius: 10px;
+
+summary {
+  cursor: pointer;
+  color: var(--accent-dark);
+  padding-top: var(--layout-gap-3);
 }
-.grid {
+
+summary + .settings-stack {
+  margin-top: var(--layout-gap-3);
+}
+
+.grid,
+.edges {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
-  gap: 10px;
+  gap: var(--layout-gap-3) var(--layout-gap-2);
+  align-items: end;
 }
+
+.edges {
+  grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+}
+
+.edges button {
+  flex-direction: column;
+  gap: var(--layout-gap-1);
+  padding: var(--layout-pad-sm);
+}
+
+.edges img {
+  width: 100%;
+  aspect-ratio: 2;
+}
+
+.edges button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 .actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--layout-gap-3) var(--layout-gap-2);
 }
+
+button {
+  max-width: 100%;
+  white-space: normal;
+}
+
 label {
+  display: grid;
+  gap: var(--layout-gap-3);
   min-width: 0;
-  line-height: 1.7;
-  color: var(--text-secondary);
 }
-button,
+
+label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch-target-min, 24px);
+  cursor: pointer;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
 input:not([type="checkbox"]),
 textarea,
 select {
+  width: 100%;
+  min-width: 0;
   border: 1px solid var(--border-control);
   background: var(--surface-panel);
   color: var(--text-primary);
-  border-radius: 8px;
-  padding: 8px;
+  border-radius: var(--layout-radius-sm);
+  padding: var(--layout-gap-2) var(--layout-pad-md);
   font: inherit;
-  min-width: 0;
-  min-height: 44px;
-  max-width: 100%;
-  box-sizing: border-box;
 }
-input:not([type="checkbox"]),
-textarea,
-select {
-  display: block;
-  width: 100%;
-}
+
 textarea {
   line-height: 1.7;
   resize: vertical;
 }
-button {
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--accent-dark);
-}
-button:enabled:hover {
-  background: var(--surface-hover);
-}
-button:disabled {
-  color: var(--text-secondary);
-  background: var(--surface-track);
-  cursor: default;
-}
-input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 18px;
-  height: 18px;
-  vertical-align: middle;
-  margin-right: 6px;
-}
+
 .problem {
+  margin: 0;
   color: var(--danger);
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  summary,
+  button,
+  label:has(input[type="checkbox"]),
+  input:not([type="checkbox"]),
+  select {
+    min-height: 44px;
+  }
 }
 </style>
