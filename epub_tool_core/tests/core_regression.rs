@@ -1263,7 +1263,7 @@ fn check_exported_font(
         "ttf"
     };
     if enabled {
-        let candidate = fontcull::compress_to_woff2(baseline).unwrap();
+        let candidate = woff::version2::compress(baseline, "", 11, true).unwrap();
         let size = font_zip_size(&candidate);
         eprintln!("{prefix}{ext} {original} bytes, WOFF2 {size} bytes in ZIP");
         if size < original {
@@ -1315,7 +1315,11 @@ fn typeset_subset_font() {
         assert!(result.ok, "{:?}", result.errors);
         let data = check_exported_font(Path::new(&result.outputs[0]), 0, &mut baseline, woff2);
         assert!(data.len() < src.len());
-        let decoded = fontcull::decompress_font(&data).unwrap();
+        let decoded = if data.starts_with(b"wOF2") {
+            woff::version2::decompress(&data).unwrap()
+        } else {
+            data
+        };
         assert_eq!(&decoded[..4], &src[..4]);
         let face = ttf_parser::Face::parse(&decoded, 0).unwrap();
         for c in sample.chars().filter(|c| !c.is_whitespace()) {
@@ -1411,7 +1415,11 @@ fn typeset_assigns_glyphs_and_reuses_subsets() {
         );
         for (n, yes, no) in [(0, "A&Z", "B"), (1, "B", "AZ&")] {
             let data = check_exported_font(path, n, &mut baselines[n], woff2);
-            let decoded = fontcull::decompress_font(&data).unwrap();
+            let decoded = if data.starts_with(b"wOF2") {
+                woff::version2::decompress(&data).unwrap()
+            } else {
+                data
+            };
             let face = ttf_parser::Face::parse(&decoded, 0).unwrap();
             for c in yes.chars() {
                 assert!(face.glyph_index(c).is_some(), "font{n} missing {c}");

@@ -48,17 +48,17 @@ impl Face {
     fn choose_subset(
         &mut self,
         subset: Vec<u8>,
-        candidate: Result<Vec<u8>, fontcull::SubsetError>,
+        candidate: Option<Vec<u8>>,
         log: &mut dyn FnMut(TaskUpdate),
     ) -> Result<Vec<u8>, String> {
         let slots = self.slots.join(", ");
         let (stem, ext) = self.name.rsplit_once('.').unwrap();
         let format = ext.to_ascii_uppercase();
         let woff2 = match candidate {
-            Ok(data) => data,
-            Err(e) => {
+            Some(data) => data,
+            None => {
                 log(TaskUpdate::message(format!(
-                    "字体槽 {slots} 转换 WOFF2 失败，保留 {format} 子集：{e}"
+                    "字体槽 {slots} 转换 WOFF2 失败，保留 {format} 子集"
                 )));
                 return Ok(subset);
             }
@@ -210,7 +210,10 @@ impl Fonts {
                 subset.len()
             )));
             let data = if o.woff2 {
-                let candidate = fontcull::compress_to_woff2(&subset);
+                let candidate =
+                    std::panic::catch_unwind(|| woff::version2::compress(&subset, "", 11, true))
+                        .ok()
+                        .flatten();
                 face.choose_subset(subset, candidate, log)?
             } else {
                 subset
@@ -251,7 +254,7 @@ mod tests {
                 slots: vec!["body".into(), "title".into()],
             }]);
             let selected = fonts.0[0]
-                .choose_subset(subset.clone(), Ok(candidate.clone()), &mut |_| {})
+                .choose_subset(subset.clone(), Some(candidate.clone()), &mut |_| {})
                 .unwrap();
             assert_eq!(&selected, if ext == "woff2" { candidate } else { subset });
             assert_eq!(fonts.css().matches(&format!("url(font0.{ext})")).count(), 2);
@@ -269,11 +272,7 @@ mod tests {
         };
         let mut message = String::new();
         let data = face
-            .choose_subset(
-                vec![1, 2, 3],
-                Err(fontcull::SubsetError::Woff2("test failure".into())),
-                &mut |update| message = update.message,
-            )
+            .choose_subset(vec![1, 2, 3], None, &mut |update| message = update.message)
             .unwrap();
         assert_eq!(data, [1, 2, 3]);
         assert_eq!(face.name, "font0.ttf");

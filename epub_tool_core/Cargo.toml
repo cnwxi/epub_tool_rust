@@ -23,7 +23,7 @@ font = [
     "dep:sha1",
     "dep:serde_json",
     "dep:style",
-    "dep:woff",
+    "woff/version1",
     "dep:write-fonts",
 ]
 
@@ -35,7 +35,7 @@ cssparser = "0.37"
 dom_query = { version = "0.27", default-features = false }
 encoding_rs = "0.8"
 flate2 = "1"
-fontcull = "2.0.1"
+fontcull = { version = "2.0.1", default-features = false }
 html5ever = "0.39"
 image = { version = "0.25.5", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
 jpeg-encoder = "0.7.1"
@@ -59,7 +59,7 @@ rand = { version = "0.8", optional = true }
 sha1 = { version = "0.10", optional = true }
 style = { package = "stylo", version = "0.19", optional = true }
 ttf-parser = "0.25"
-woff = { version = "0.6.3", optional = true }
+woff = { version = "0.6.3", default-features = false, features = ["version2"] }
 write-fonts = { version = "0.51", features = ["read"], optional = true }
 
 [target.'cfg(all(not(target_os = "macos"), not(target_os = "android")))'.dependencies]
