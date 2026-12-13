@@ -85,7 +85,6 @@ const sectionItems: Array<{
 }> = [
     { key: "overview", label: "功能概览", description: "按类别选择 EPUB 处理工具" },
     { key: "engine", label: "处理引擎", description: "查看 Rust 处理引擎状态" },
-    { key: "typeset", label: "书籍精排", description: "将 TXT 或 EPUB 排成新书" },
     { key: "reformat_epub", label: "文件重构", description: "重构 EPUB 目录与引用" },
     { key: "decrypt_epub", label: "文件解密", description: "还原文件名混淆" },
     { key: "encrypt_epub", label: "文件加密", description: "生成文件名混淆版" },
@@ -96,6 +95,7 @@ const sectionItems: Array<{
     { key: "image_to_webp", label: "图片转 WebP", description: "转换 JPG、PNG、BMP 并同步引用" },
     { key: "replace_cover", label: "更换封面", description: "为每本 EPUB 独立指定封面" },
     { key: "chinese_convert", label: "简繁转换", description: "简体与繁体文本双向转换" },
+    { key: "typeset", label: "书籍精排", description: "将 TXT 或 EPUB 排成新书" },
     { key: "settings", label: "设置", description: "更新、偏好与历史记录" },
     { key: "about", label: "关于", description: "统计、能力范围与路径" },
   ];
