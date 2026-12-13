@@ -3,7 +3,11 @@ import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useTaskBridge } from "../composables/useTaskBridge";
-import type { useTypeset, Book } from "../composables/useTypeset";
+import {
+  chapterRules,
+  type useTypeset,
+  type Book,
+} from "../composables/useTypeset";
 import type { EngineRequestJson } from "../generated/epub_tool/v1/engine_pb";
 
 const props = defineProps<{
@@ -13,6 +17,7 @@ const props = defineProps<{
   running: boolean;
 }>();
 const s = props.studio.settings;
+const chapterRule = props.studio.chapter;
 const { stageSourceForTask } = useTaskBridge();
 const book = computed(() =>
   props.path ? props.studio.books.get(props.path) : undefined,
@@ -195,11 +200,30 @@ async function add(role: string, anchor = "") {
   <fieldset class="studio settings-stack" :disabled="busy || running">
     <legend>精排设置</legend>
     <p v-if="error" class="problem" role="alert">{{ error }}</p>
-    <label
-      >TXT 章节正则<input
-        v-model="s.pattern"
-        placeholder="留空自动识别，例如 ^第.+章"
-    /></label>
+    <label>
+      TXT 切章规则
+      <select v-model="chapterRule.selected">
+        <option
+          v-for="rule in chapterRules"
+          :key="rule.label"
+          :value="rule.pattern"
+        >
+          {{ rule.label }}
+        </option>
+        <option value="custom">自定义正则</option>
+      </select>
+    </label>
+    <label v-if="chapterRule.selected === 'custom'">
+      自定义章节正则
+      <input
+        v-model="chapterRule.custom"
+        spellcheck="false"
+        placeholder="例如 ^第[0-9]+篇，留空自动识别"
+      />
+    </label>
+    <p v-if="book" class="muted">
+      已读取的书籍需点击「重新切章」才能应用新规则，重新切章会清除分卷。
+    </p>
     <details open>
       <summary>当前书籍 · {{ path ? filename(path) : "未选择" }}</summary>
       <div class="settings-stack">
