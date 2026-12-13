@@ -717,7 +717,7 @@ fn typeset_long_roundtrip() {
             slot: "body".into(),
             path,
         });
-        options.woff2 = true;
+        options.woff2 = std::env::var_os("EPUB_TOOL_TEST_KEEP_FONT_FORMAT").is_none();
     }
     let (result, events) = run_task(
         dir.path(),

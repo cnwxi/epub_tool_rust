@@ -721,7 +721,7 @@ async function add(role: string, anchor = "") {
         /></label>
         <SettingSelect label="PNG 色数" v-model="s.colors" :options="colors" />
         <SettingToggle v-model="s.woff2">将子集字体转为 WOFF2</SettingToggle>
-        <p class="muted" v-if="s.woff2">仅在 EPUB 内占用更小时使用 WOFF2。转换失败或没有缩小时保留原格式的字体子集。</p>
+        <p class="muted" v-if="s.woff2">仅在 EPUB 内占用更小时使用 WOFF2。若阅读器无法显示所选字体，请关闭此项并重新导出。</p>
         <label
           >目标体积 KiB<input type="number" min="0" v-model.number="s.targetKb"
         /></label>
