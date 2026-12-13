@@ -306,9 +306,16 @@ fn run_file(
                 || (task.task_type() == TaskType::Typeset && extension.eq_ignore_ascii_case("txt")))
         })
     {
-        return Err("当前只支持 .epub 文件".to_string());
+        return Err(if task.task_type() == TaskType::Typeset {
+            "书籍精排仅支持 .txt 或 .epub 文件"
+        } else {
+            "当前只支持 .epub 文件"
+        }
+        .into());
     }
-    if !input.is_file() {
+    // A stored edit contains the entire book even if Android evicted the source.
+    let has_book = matches!(options, TaskOptions::Typeset(o) if o.edited_book(input).is_some());
+    if !input.is_file() && !(has_book && matches!(input.try_exists(), Ok(false))) {
         return Err(format!("EPUB文件不存在: {}", input.display()));
     }
     if input_has_output_suffix(input, output_suffix) {

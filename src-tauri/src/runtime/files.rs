@@ -3,7 +3,7 @@ use tauri::AppHandle;
 
 #[cfg(any(target_os = "android", test))]
 #[path = "staging.rs"]
-mod staging;
+pub(super) mod staging;
 
 pub trait PlatformFiles: Send + Sync {
     fn resolve_input_sources(

@@ -73,6 +73,8 @@ message Book {
   string date = 6;
   string tags = 7;
   repeated Chapter chapters = 8;
+  string front_matter = 9;
+  string back_matter = 10;
 }
 
 message BookEdit {
@@ -104,6 +106,7 @@ message Artwork {
   uint32 width = 6;
   string align = 7;
   uint32 every = 8;
+  string placement = 9;
 }
 
 message TypesetOptions {
@@ -128,6 +131,27 @@ message TypesetOptions {
   uint32 colors = 19;
   bool woff2 = 20;
   uint32 target_kb = 21;
+  uint32 toc_page_size = 22;
+  uint32 toc_background_interval = 23;
+  bool full_page_after = 24;
+  bool inline_before = 25;
+  uint32 header_rotation = 26;
+  double header_top = 27;
+  double header_left = 28;
+  double header_right = 29;
+  double drop_size = 30;
+  string drop_slot = 31;
+  string drop_color = 32;
+  double note_size = 33;
+  string note_slot = 34;
+  string note_color = 35;
+  uint32 header_width = 36;
+  uint32 toc_background_width = 37;
+  uint32 full_width = 38;
+  uint32 full_height = 39;
+  uint32 inline_width = 40;
+  bool crop_full = 41;
+  bool crop_header = 42;
 }
 
 message ReadBookRequest {

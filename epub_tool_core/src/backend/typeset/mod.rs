@@ -1,6 +1,9 @@
 mod art;
+#[cfg(test)]
+mod export_tests;
 mod fonts;
 mod import;
+mod navigation;
 mod typography;
 
 use super::{epub::EpubWorkspace, EpubTask, TaskOutcome, TaskUpdate};
@@ -27,18 +30,15 @@ impl EpubTask for TypesetTask {
         let TaskOptions::Typeset(o) = options else {
             return Err("缺少精排参数".into());
         };
-        let path = input.to_string_lossy().into_owned();
         let loaded;
-        let book = if let Some(b) = o
-            .edits
-            .iter()
-            .find(|e| e.path == path)
-            .and_then(|e| e.book.as_ref())
-        {
+        let book = if let Some(b) = o.edited_book(input) {
+            if !input.is_file() {
+                log(TaskUpdate::message("源文件已不在原位置，使用本机草稿导出"));
+            }
             b
         } else {
             loaded = read_book(ReadBookRequest {
-                path,
+                path: input.to_string_lossy().into_owned(),
                 pattern: o.pattern.clone(),
                 ..Default::default()
             })?;
@@ -53,33 +53,93 @@ impl EpubTask for TypesetTask {
             book.chapters.len()
         )));
         let mut fonts = fonts::Fonts::load(ws, o)?;
-        for step in 0..=4 {
+        let mut best: Option<(u64, u32, EpubWorkspace)> = None;
+        let mut image_trials = vec![(u64::MAX, 0); o.images.len()];
+        for step in 0..=5 {
             if step > 0 {
                 let mut next = EpubWorkspace::empty(config.temp_dir());
                 for name in fonts.names() {
-                    next.insert_member(name.to_owned(), ws.read_member(name)?)?;
+                    let source = best.as_ref().map(|(_, _, saved)| saved).unwrap_or(&*ws);
+                    next.copy_asset_from(source, name)?;
                 }
                 *ws = next;
             }
-            build(ws, book, o, step, &fonts)?;
+            build(
+                ws,
+                book,
+                o,
+                |_| step,
+                &fonts,
+                best.as_ref().map(|(_, _, saved)| saved),
+            )?;
             if step == 0 && !o.fonts.is_empty() {
                 fonts.subset(ws, o, book, log)?;
             }
             if o.target_kb == 0 {
                 break;
             }
-            let size = ws.trial_size()?;
+            let size = ws.trial_size(|index, bytes| {
+                if let Some(record) = image_trials.get_mut(index) {
+                    if bytes < record.0 {
+                        *record = (bytes, step);
+                    }
+                }
+            })?;
             log(TaskUpdate::message(format!(
-                "第 {} 次试排，约 {} KiB",
+                "第 {} 次试排，{size} 字节，约 {} KiB",
                 step + 1,
                 size.div_ceil(1024)
             )));
             if size <= u64::from(o.target_kb) * 1024 {
                 break;
             }
-            if step == 4 || o.images.is_empty() {
-                log(TaskUpdate::message("未达到目标体积，保留全部内容"));
+            let is_best = best
+                .as_ref()
+                .is_none_or(|(smallest, _, _)| size < *smallest);
+            if step == 5 || image_trials.iter().all(|(bytes, _)| *bytes == u64::MAX) {
+                let smallest = best.as_ref().map_or(size, |(n, _, _)| *n).min(size);
+                let mut selected = step;
+                if let Some((_, prior, saved)) = best.take().filter(|_| !is_best) {
+                    *ws = saved;
+                    selected = prior;
+                }
+                if image_trials
+                    .iter()
+                    .any(|&(bytes, tier)| bytes != u64::MAX && tier != selected)
+                {
+                    ws.spool_resident_members()?;
+                    let mut mixed = EpubWorkspace::empty(config.temp_dir());
+                    for name in fonts.names() {
+                        mixed.copy_asset_from(ws, name)?;
+                    }
+                    build(&mut mixed, book, o, |i| image_trials[i].1, &fonts, Some(ws))?;
+                    let total = mixed.trial_size(|_, _| {})?;
+                    if total < smallest {
+                        *ws = mixed;
+                        let status = if total <= u64::from(o.target_kb) * 1024 {
+                            "已达到目标体积"
+                        } else {
+                            "未达到目标体积"
+                        };
+                        log(TaskUpdate::message(format!(
+                            "{status}，按图片分别选档后共 {total} 字节，保留全部内容"
+                        )));
+                        break;
+                    }
+                }
+                log(TaskUpdate::message(format!(
+                    "未达到目标体积，采用第 {} 档最小结果，保留全部内容",
+                    selected + 1
+                )));
                 break;
+            }
+            if is_best {
+                ws.spool_resident_members()?;
+                best = Some((
+                    size,
+                    step,
+                    std::mem::replace(ws, EpubWorkspace::empty(config.temp_dir())),
+                ));
             }
         }
         Ok(TaskOutcome::Success)
@@ -108,8 +168,29 @@ impl Package<'_> {
             &format!(r#"<item id="{file}" href="{file}" media-type="{mime}" {props}/>"#);
         self.ws.insert_member(file.into(), data)
     }
-    fn page(&mut self, file: &str, title: &str, html: &str) -> Result<(), String> {
+    fn matter(&mut self, kind: &str, title: &str, text: &str) -> Result<(), String> {
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        let mut html =
+            format!(r#"<section class="book-matter" epub:type="{kind}"><h1>{title}</h1>"#);
+        for line in text.split('\n') {
+            html += &format!("<p>{}</p>", escape(line));
+        }
+        html += "</section>";
+        self.page(&format!("{kind}.xhtml"), title, &html)
+    }
+    fn reuse_page(&mut self, source: &EpubWorkspace, file: &str) -> Result<(), String> {
+        self.ws.copy_asset_from(source, file)?;
         self.spine += &format!(r#"<itemref idref="{file}"/>"#);
+        self.manifest +=
+            &format!(r#"<item id="{file}" href="{file}" media-type="application/xhtml+xml" />"#);
+        Ok(())
+    }
+    fn page(&mut self, file: &str, title: &str, html: &str) -> Result<(), String> {
+        if file != "nav.xhtml" {
+            self.spine += &format!(r#"<itemref idref="{file}"/>"#);
+        }
         let page = format!(
             r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh"><head><title>{}</title><link rel="stylesheet" href="book.css" type="text/css"/></head><body>{html}</body></html>"#,
             escape(title)
@@ -127,43 +208,13 @@ impl Package<'_> {
     }
 }
 
-fn navigation(book: &Book, bgs: &[String], o: &TypesetOptions) -> String {
-    let mut html = String::from(r#"<nav epub:type="toc"><h1>目录</h1><ol>"#);
-    let mut volume = "";
-    for (i, c) in book.chapters.iter().enumerate() {
-        if c.volume != volume {
-            if !volume.is_empty() {
-                html += "</ol></li>"
-            }
-            volume = &c.volume;
-            if !volume.is_empty() {
-                html += &format!("<li><span>{}</span><ol>", escape(volume))
-            }
-        }
-        let mut style = String::new();
-        if !bgs.is_empty() && i % 20 == 0 {
-            let bg = &bgs[(i / 20) % bgs.len()];
-            style = format!("background:url({bg}) center bottom/{}% auto no-repeat;padding-top:{}%;break-before:page",o.toc_size,o.toc_size);
-        }
-        html += &format!(
-            r#"<li style="{style}"><a style="background:rgba(255,255,255,{})" href="c{}.xhtml">{}</a></li>"#,
-            o.opacity.min(100) as f32 / 100.,
-            i + 1,
-            escape(&c.title)
-        );
-    }
-    if !volume.is_empty() {
-        html += "</ol></li>"
-    }
-    html + "</ol></nav>"
-}
-
 fn build(
     ws: &mut EpubWorkspace,
     book: &Book,
     o: &TypesetOptions,
-    step: u32,
+    step: impl Fn(usize) -> u32,
     fonts: &fonts::Fonts,
+    previous: Option<&EpubWorkspace>,
 ) -> Result<(), String> {
     let mut pkg = Package {
         ws,
@@ -175,8 +226,19 @@ fn build(
     let mut images = vec![];
     let mut bgs = vec![];
     let mut cover = false;
+    let background_count = book
+        .chapters
+        .len()
+        .checked_sub(1)
+        .and_then(|last| last.checked_div(o.toc_page_size as usize))
+        .map_or(0, |last_page| {
+            last_page / o.toc_background_interval.max(1) as usize + 1
+        });
     for (i, a) in o.images.iter().enumerate() {
-        let (ext, data) = art::encode(a, o, step)?;
+        if a.role == "toc" && bgs.len() >= background_count {
+            continue;
+        }
+        let (ext, data) = art::encode(a, o, step(i))?;
         let file = format!("img{i}.{ext}");
         let props = if a.role == "cover" {
             if cover {
@@ -192,29 +254,37 @@ fn build(
         } else {
             ""
         };
-        pkg.add(
-            &file,
-            if ext == "jpg" {
-                "image/jpeg"
-            } else {
-                "image/png"
-            },
-            data,
-            props,
-        )?;
-        if a.role == "toc" {
-            bgs.push(file.clone())
+        let mime = if ext == "jpg" {
+            "image/jpeg"
+        } else {
+            "image/png"
+        };
+        match data {
+            art::ImageData::Original(mut file_handle, size) => {
+                pkg.ws.stage_asset(file.clone(), &mut file_handle, size)?;
+                pkg.manifest +=
+                    &format!(r#"<item id="{file}" href="{file}" media-type="{mime}" {props}/>"#);
+            }
+            art::ImageData::Encoded(bytes) => pkg.add(&file, mime, bytes, props)?,
         }
-        images.push((a, file));
+        if a.role == "toc" {
+            bgs.push(file);
+            continue;
+        }
+        if a.role != "cover" {
+            images.push((a, file));
+        }
     }
-    pkg.page("nav.xhtml", "目录", &navigation(book, &bgs, o))?;
+    pkg.matter("frontmatter", "书前说明", &book.front_matter)?;
+    navigation::pages(&mut pkg, book, &bgs, o)?;
+    let mut rotations = std::collections::HashMap::new();
     for (index, c) in book.chapters.iter().enumerate() {
         let n = index + 1;
         let mut html = String::new();
         let mut headers = vec![];
         let mut fixed = None;
         let mut inline = vec![];
-        let mut full = vec![];
+        let mut full = Vec::<((&str, u32, bool), Vec<String>)>::new();
         for (a, file) in &images {
             if !art::applies(a, n)? {
                 continue;
@@ -232,6 +302,13 @@ fn build(
                     }
                 }
                 "inline" | "full" => {
+                    let before = match a.placement.as_str() {
+                        "before" => true,
+                        "after" => false,
+                        "" if a.role == "full" => !o.full_page_after,
+                        "" => o.inline_before,
+                        _ => return Err("插图位置无效".into()),
+                    };
                     let align = match a.align.as_str() {
                         "left" => "left",
                         "right" => "right",
@@ -241,18 +318,30 @@ fn build(
                         r#"<img src="{file}" alt="插图" style="width:{width}%;float:{align}"/>"#
                     );
                     if a.role == "full" && a.anchor.is_empty() {
-                        full.push(tag)
+                        let key = (a.chapters.trim(), a.every.max(1), before);
+                        if let Some((_, group)) = full.iter_mut().find(|(k, _)| *k == key) {
+                            group.push(tag);
+                        } else {
+                            full.push((key, vec![tag]));
+                        }
                     } else {
-                        inline.push((*a, tag, false))
+                        inline.push((*a, tag, false, before))
                     }
                 }
                 _ => {}
             }
         }
+        if let Some(source) = previous.filter(|_| {
+            fixed.is_none() && headers.is_empty() && inline.is_empty() && full.is_empty()
+        }) {
+            pkg.reuse_page(source, &format!("c{n}.xhtml"))?;
+            continue;
+        }
         if let Some(tag) = fixed {
             html += &tag
         } else if !headers.is_empty() {
-            html += &headers[index % headers.len()]
+            let group = index.checked_div(o.header_rotation as usize).unwrap_or(0);
+            html += &headers[group % headers.len()]
         }
         html += &format!("<h1>{}</h1>", escape(&c.title));
         let mut notes = vec![];
@@ -263,8 +352,8 @@ fn build(
             .filter(|s| !s.is_empty())
             .enumerate()
         {
-            html += &styles.paragraph(line, &mut notes);
-            for (a, tag, used) in &mut inline {
+            let mut after = String::new();
+            for (a, tag, used, before) in &mut inline {
                 if !*used
                     && if a.anchor.is_empty() {
                         a.paragraph.max(1) as usize == p + 1
@@ -274,20 +363,36 @@ fn build(
                 {
                     *used = true;
                     let class = if a.role == "full" { "full" } else { "inline" };
-                    html += &format!(r#"<div class="{class}">{tag}</div>"#);
+                    let dest = if *before { &mut html } else { &mut after };
+                    dest.push_str(&format!(r#"<div class="{class}">{tag}</div>"#));
                 }
             }
+            html += &styles.paragraph(line, &mut notes, p == 0);
+            html += &after;
         }
         html += &notes.join("");
-        pkg.page(&format!("c{n}.xhtml"), &c.title, &html)?;
-        for (i, tag) in full.iter().enumerate() {
+        let chapter = format!("c{n}.xhtml");
+        full.sort_by_key(|((_, _, before), _)| !before);
+        let mut written = false;
+        for (i, (key, group)) in full.into_iter().enumerate() {
+            if !key.2 && !written {
+                pkg.page(&chapter, &c.title, &html)?;
+                written = true;
+            }
+            let cursor = rotations.entry(key).or_insert(0usize);
+            let tag = &group[*cursor % group.len()];
+            *cursor += 1;
             pkg.page(
                 &format!("plate{n}-{i}.xhtml"),
                 "插图",
                 &format!(r#"<div class="full">{tag}</div>"#),
             )?
         }
+        if !written {
+            pkg.page(&chapter, &c.title, &html)?;
+        }
     }
+    pkg.matter("backmatter", "书后说明", &book.back_matter)?;
     let now = chrono::Utc::now();
     let id = if book.isbn.is_empty() {
         format!(
@@ -320,8 +425,14 @@ fn build(
     {
         meta += &format!("<dc:subject>{}</dc:subject>", escape(tag))
     }
+    pkg.add(
+        "toc.ncx",
+        "application/x-dtbncx+xml",
+        navigation::ncx(book, &id).into_bytes(),
+        "",
+    )?;
     let opf = format!(
-        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{meta}</metadata><manifest>{}</manifest><spine>{}</spine></package>"#,
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{meta}</metadata><manifest>{}</manifest><spine toc="toc.ncx">{}</spine></package>"#,
         pkg.manifest, pkg.spine
     );
     pkg.ws.insert_member("book.opf".into(), opf.into_bytes())?;

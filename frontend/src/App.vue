@@ -599,10 +599,12 @@ const retainedCachePaths = (): string[] => {
     }
   }
   for (const asset of [...studio.settings.images, ...studio.settings.fonts]) retained.add(asset.path);
+  for (const path of studio.drafts.state.paths) retained.add(path);
   return [...retained];
 };
 const pruneCachedFiles = async () => {
-  if (!isTauriRuntime() || taskRunning.value) {
+  const drafts = studio.drafts.state;
+  if (!isTauriRuntime() || taskRunning.value || !drafts.ready || drafts.pending || drafts.error) {
     return;
   }
   try {
@@ -611,6 +613,10 @@ const pruneCachedFiles = async () => {
     // Cache cleanup is best effort and must never interrupt task flow.
   }
 };
+watch(
+  () => [studio.drafts.state.ready, studio.drafts.state.pending, studio.drafts.state.paths.length],
+  () => scheduleCachePrune(),
+);
 const scheduleCachePrune = () => {
   if (!isTauriRuntime() || typeof window === "undefined") {
     return;
@@ -3146,7 +3152,8 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         </button>
                       </div>
 
-                      <TypesetPanel v-if="activeTask === 'typeset'" :studio="studio" :path="selectedFile?.path" :mobile="isMobile" :running="taskRunning" />
+                      <TypesetPanel v-if="activeTask === 'typeset'" :studio="studio" :path="selectedFile?.path" :mobile="isMobile" :running="taskRunning"
+                        @restore="path => { queuePaths([path]); ensureSelectedFile(path); }" />
 
                       <button v-if="activeTask === 'replace_cover'" class="secondary-btn wide" type="button"
                         :disabled="taskRunning || !files.length" @click="pickCoverForFiles([...files])">

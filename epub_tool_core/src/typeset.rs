@@ -15,6 +15,10 @@ pub struct Book {
     pub date: String,
     pub tags: String,
     pub chapters: Vec<Chapter>,
+    #[serde(default)]
+    pub front_matter: String,
+    #[serde(default)]
+    pub back_matter: String,
 }
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct BookEdit {
@@ -46,6 +50,8 @@ pub struct Artwork {
     pub width: u32,
     pub align: String,
     pub every: u32,
+    #[serde(default)]
+    pub placement: String,
 }
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct TypesetOptions {
@@ -70,7 +76,39 @@ pub struct TypesetOptions {
     pub colors: u32,
     pub woff2: bool,
     pub target_kb: u32,
+    pub toc_page_size: u32,
+    pub toc_background_interval: u32,
+    pub full_page_after: bool,
+    pub inline_before: bool,
+    pub header_rotation: u32,
+    pub header_top: f64,
+    pub header_left: f64,
+    pub header_right: f64,
+    pub drop_size: f64,
+    pub drop_slot: String,
+    pub drop_color: String,
+    pub note_size: f64,
+    pub note_slot: String,
+    pub note_color: String,
+    pub header_width: u32,
+    pub toc_background_width: u32,
+    pub full_width: u32,
+    pub full_height: u32,
+    pub inline_width: u32,
+    pub crop_full: bool,
+    pub crop_header: bool,
 }
+impl TypesetOptions {
+    pub(crate) fn edited_book(&self, input: &std::path::Path) -> Option<&Book> {
+        let path = input.to_string_lossy();
+        self.edits
+            .iter()
+            .find(|edit| edit.path == path)?
+            .book
+            .as_ref()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ReadBookRequest {
     pub path: String,

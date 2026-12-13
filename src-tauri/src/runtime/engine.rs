@@ -144,6 +144,108 @@ mod tests {
     use crate::runtime::RuntimeResources;
 
     #[test]
+    fn typeset_wire_roundtrip_through_runtime() {
+        use crate::{engine_adapter, engine_protocol::v1 as wire};
+        use std::{
+            fs,
+            time::{SystemTime, UNIX_EPOCH},
+        };
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("epub-tool-runtime-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let path = crate::runtime::files::staging::stage_reader(
+            &root,
+            "content://provider/document/primary%3ABooks%2F测试.txt",
+            "book",
+            &mut "第一章 开始\n正文\n第二章 结束\n尾段".as_bytes(),
+        )
+        .unwrap();
+        let input = path.to_string_lossy().to_string();
+        let runtime = create(RuntimeResources {
+            opencc_dir: None,
+            ocr_model_dir: None,
+            temp_dir: Some(root.clone()),
+        });
+        let read = |path: String| {
+            runtime
+                .read_book(
+                    wire::ReadBookRequest {
+                        path,
+                        ..Default::default()
+                    }
+                    .into(),
+                )
+                .unwrap()
+        };
+        let mut book: wire::Book = read(input.clone()).into();
+        // Model a restored draft after the system removed the previous import.
+        fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        book.front_matter = "书前测试".into();
+        book.back_matter = "附录测试".into();
+        book.chapters[0].volume = "上部 › 卷一".into();
+        book.chapters[1].text = "修改后的尾段".into();
+        let options = wire::TypesetOptions {
+            edits: vec![wire::BookEdit {
+                path: input.clone(),
+                book: Some(book),
+            }],
+            images: vec![wire::Artwork {
+                role: "toc".into(),
+                path: "missing-background.png".into(),
+                ..Default::default()
+            }],
+            target_kb: 1,
+            ..Default::default()
+        };
+        let request = wire::RunTaskRequest {
+            task_id: "typeset-runtime".into(),
+            task_type: wire::TaskType::Typeset as i32,
+            input_files: vec![input],
+            output_dir: None,
+            options: Some(wire::TaskOptions {
+                kind: Some(wire::task_options::Kind::Typeset(options)),
+            }),
+        };
+        let mut events = vec![];
+        let result = runtime
+            .execute(
+                super::ExecutionRequest {
+                    task: engine_adapter::task_spec(&request).unwrap(),
+                    log_path: root.join("run.log"),
+                },
+                &mut |event| {
+                    events.push(event.event);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert!(result.ok, "{:?}", result.errors);
+        assert!(!path.exists());
+        assert_eq!(
+            std::path::Path::new(&result.outputs[0]),
+            path.with_file_name("测试_typeset.epub")
+        );
+        assert_eq!(events.first().unwrap(), "task.started");
+        assert_eq!(events.last().unwrap(), "task.finished");
+        let imported = read(result.outputs[0].clone());
+        assert_eq!(imported.front_matter, "书前测试");
+        assert_eq!(imported.back_matter, "附录测试");
+        assert_eq!(imported.chapters.len(), 2);
+        assert_eq!(imported.chapters[0].volume, "上部 › 卷一");
+        assert_eq!(imported.chapters[1].text, "修改后的尾段");
+        assert!(fs::read_dir(&root).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".epub-tool-workspace-")));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn default_status_is_ready_in_process() {
         let status = EngineStatus::default();
         assert_eq!(status.state, "ready");

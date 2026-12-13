@@ -42,6 +42,8 @@ impl From<wire::Book> for core::Book {
             isbn: value.isbn,
             date: value.date,
             tags: value.tags,
+            front_matter: value.front_matter,
+            back_matter: value.back_matter,
             chapters: value.chapters.into_iter().map(Into::into).collect(),
         }
     }
@@ -56,6 +58,8 @@ impl From<core::Book> for wire::Book {
             isbn: value.isbn,
             date: value.date,
             tags: value.tags,
+            front_matter: value.front_matter,
+            back_matter: value.back_matter,
             chapters: value.chapters.into_iter().map(Into::into).collect(),
         }
     }
@@ -100,6 +104,7 @@ impl From<wire::Artwork> for core::Artwork {
             width: value.width,
             align: value.align,
             every: value.every,
+            placement: value.placement,
         }
     }
 }
@@ -127,6 +132,27 @@ impl From<wire::TypesetOptions> for core::TypesetOptions {
             colors: value.colors,
             woff2: value.woff2,
             target_kb: value.target_kb,
+            toc_page_size: value.toc_page_size,
+            toc_background_interval: value.toc_background_interval,
+            full_page_after: value.full_page_after,
+            inline_before: value.inline_before,
+            header_rotation: value.header_rotation,
+            header_top: value.header_top,
+            header_left: value.header_left,
+            header_right: value.header_right,
+            drop_size: value.drop_size,
+            drop_slot: value.drop_slot,
+            drop_color: value.drop_color,
+            note_size: value.note_size,
+            note_slot: value.note_slot,
+            note_color: value.note_color,
+            header_width: value.header_width,
+            toc_background_width: value.toc_background_width,
+            full_width: value.full_width,
+            full_height: value.full_height,
+            inline_width: value.inline_width,
+            crop_full: value.crop_full,
+            crop_header: value.crop_header,
         }
     }
 }

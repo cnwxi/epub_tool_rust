@@ -1,4 +1,5 @@
 import { reactive, watch } from "vue";
+import { useTypesetDrafts } from "./useTypesetDrafts";
 import type {
   BookJson,
   ChapterJson,
@@ -13,7 +14,7 @@ export type Book = Required<Omit<BookJson, "chapters">> & {
 };
 type Profile = {
   fonts: Required<TypefaceJson>[];
-  rules: Required<StyleRuleJson>[];
+  rules: (Required<StyleRuleJson> & {disabled?: boolean})[];
   noteIcon: string;
   noteCss: string;
 };
@@ -57,6 +58,16 @@ export const chapterRules = [
 export function useTypeset() {
   const chapter = reactive({ selected: "", custom: "" });
   const books = reactive(new Map<string, Book>());
+  const drafts = useTypesetDrafts(books);
+  const profile = reactive({
+    error: "",
+    ads: [
+      { name: "网址", pattern: String.raw`(?i)https?://|www\.`, enabled: true },
+      { name: "本站推广", pattern: "本站首发|本书来自|最新网址|请记住本站", enabled: true },
+      { name: "关注推广", pattern: "微信公众号|扫码关注|关注公众号", enabled: true },
+      { name: "下载推广", pattern: "下载本站|手机用户请浏览|无弹窗阅读", enabled: true },
+    ],
+  });
   const settings = reactive({
     ...loadProfile(),
     get pattern() {
@@ -67,9 +78,34 @@ export function useTypeset() {
     edge: "方正",
     fade: 0,
     trim: true,
-    headerHeight: 0,
+    headerHeight: 500,
+    headerWidth: 1080,
+    tocBackgroundWidth: 880,
+    fullWidth: 1024,
+    fullHeight: 2048,
+    inlineWidth: 1080,
+    cropFull: false,
+    cropHeader: false,
+    headerRotation: 1,
+    headerTop: 0,
+    headerLeft: 0,
+    headerRight: 0,
+    tocPageSize: 0,
+    tocBackgroundInterval: 1,
+    fullPageAfter: true,
+    inlineBefore: false,
+    dropSize: 3,
+    dropSlot: "",
+    dropColor: "",
+    noteSize: 0.85,
+    noteBold: false,
+    noteItalic: false,
+    titleSize: 1.5,
+    titleBold: true,
+    noteSlot: "",
+    noteColor: "",
     headerMargin: 0.5,
-    coverWidth: 0,
+    coverWidth: 1200,
     tocSize: 100,
     opacity: 70,
     quality: 100,
@@ -86,33 +122,65 @@ export function useTypeset() {
     indent: 2,
     drop: false,
   });
+  const profileKey = "typeset.profile.v2";
+  try {
+    const saved = JSON.parse(localStorage.getItem(profileKey) || "null");
+    if (saved) {
+      for (const [name, value] of Object.entries(settings)) {
+        const stored = saved.settings?.[name];
+        if (name === "pattern") continue;
+        // Older profiles persisted 20 even if the option was never touched.
+        if (name === "tocPageSize" && stored === 20 && !saved.tocDefaultOff) continue;
+        if (Array.isArray(value)
+          ? Array.isArray(stored) && stored.every(item => item && typeof item === "object")
+          : typeof value === typeof stored) {
+          Object.assign(settings, { [name]: name === "images"
+            ? stored.map((image: ArtworkJson) => ({ placement: "", ...image }))
+            : stored });
+        }
+      }
+      if (typeof saved.chapter?.selected === "string" && typeof saved.chapter.custom === "string") {
+        chapter.selected = saved.chapter.selected;
+        chapter.custom = saved.chapter.custom;
+      }
+      if (Array.isArray(saved.ads) && saved.ads.every((rule: typeof profile.ads[number]) =>
+        typeof rule?.name === "string" && typeof rule.pattern === "string" && typeof rule.enabled === "boolean",
+      )) profile.ads = saved.ads;
+    }
+  } catch {
+    profile.error = "读取精排配置失败，已使用默认设置。";
+  }
   watch(
-    () => [settings.fonts, settings.rules, settings.noteIcon, settings.noteCss],
+    [settings, chapter, () => profile.ads],
     () => {
-      const { fonts, rules, noteIcon, noteCss } = settings;
-      localStorage.setItem(
-        key,
-        JSON.stringify({ fonts, rules, noteIcon, noteCss }),
-      );
+      try {
+        localStorage.setItem(profileKey, JSON.stringify({ settings, chapter, ads: profile.ads, tocDefaultOff: true }));
+        profile.error = "";
+      } catch {
+        profile.error = "无法保存精排配置，请检查本机存储空间。";
+      }
     },
     { deep: true },
   );
   function options(): TypesetOptionsJson {
-    const { top, right, bottom, left, spacing, line, indent, drop, ...wire } =
+    const { top, right, bottom, left, spacing, line, indent, drop, titleSize, titleBold, noteBold, noteItalic, ...wire } =
       settings;
     const layout = `body{margin:${top}% ${right}% ${bottom}% ${left}%;line-height:${line}}p{text-indent:${indent}em;margin:${spacing}em 0}`;
-    const initial = drop
-      ? "h1+p{text-indent:0}h1+p::first-letter{float:left;font-size:3em;line-height:1}"
-      : "";
     return {
       ...wire,
-      css: layout + initial + wire.css,
+      dropSize: drop ? wire.dropSize : 0,
+      rules: wire.rules.filter(r => !r.disabled).map(({disabled, ...rule}) => rule),
+      noteCss: `font-weight:${noteBold ? "bold" : "normal"};font-style:${noteItalic ? "italic" : "normal"};` + wire.noteCss,
+      css: layout + `h1{font-size:${titleSize || 1.5}em;font-weight:${titleBold ? "bold" : "normal"}}` + wire.css,
       edits: Array.from(books, ([path, book]) => ({ path, book })),
     };
   }
   function discardRemoved(paths: string[]) {
     for (const path of books.keys())
-      if (!paths.includes(path)) books.delete(path);
+      if (!paths.includes(path)) {
+        books.delete(path);
+        drafts.positions.delete(path);
+      }
   }
-  return { books, settings, chapter, options, discardRemoved };
+  return { books, settings, chapter, options, discardRemoved, drafts, profile };
 }

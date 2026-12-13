@@ -7,25 +7,138 @@ use dom_query::Document;
 use regex::Regex;
 use std::{collections::HashMap, fs, path::Path};
 
-fn split(text: &str, pattern: &str) -> Result<Vec<Chapter>, String> {
-    const DEFAULT_PATTERN: &str = r"^(?:第[零〇一二三四五六七八九十百千万两0-9０-９]+[章回卷节部篇集]|序章|楔子|尾声|后记|番外|[0-9]{1,4}[、. ：:])";
-    let re = Regex::new(if pattern.is_empty() {
-        DEFAULT_PATTERN
+const NUMBERED: &str = r"第\s*[零〇一二三四五六七八九十百千万两兩0-9０-９]+\s*[章回卷节節部篇集]";
+fn chapter_regex(pattern: &str, strong: bool) -> Result<Regex, String> {
+    let re = if pattern.is_empty() {
+        let numeric = if strong {
+            ""
+        } else {
+            r"|[0-9０-９]{1,4}[、.． ：:]"
+        };
+        Regex::new(&format!(
+            r"^(?:{NUMBERED}|序章|楔子|尾声|尾聲|后记|後記|番外{numeric})"
+        ))
     } else {
-        pattern
-    })
+        Regex::new(pattern)
+    }
     .map_err(|e| format!("章节正则错误：{e}"))?;
-    let mut chapters = vec![];
-    let mut current = Chapter::default();
-    for line in text
-        .replace('\r', "\n")
-        .lines()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    Ok(re)
+}
+
+// Traditional paired headings may appear below a rule or share a line with prose.
+fn paired_heading(line: &str) -> Option<(&str, &str)> {
+    let mut words = line.split_whitespace();
+    let left = words.next()?;
+    let right = words.next()?;
+    let width = left.chars().count();
+    if !(5..=12).contains(&width)
+        || right.chars().count() != width
+        || !left
+            .chars()
+            .chain(right.chars())
+            .all(|c| matches!(c, '\u{3400}'..='\u{9fff}' | '\u{20000}'..='\u{323af}'))
     {
-        if re.is_match(line) {
+        return None;
+    }
+    let Some(first) = words.next() else {
+        return Some((line, ""));
+    };
+    let end = line.len()
+        - line
+            .strip_prefix(left)?
+            .trim_start()
+            .strip_prefix(right)?
+            .len();
+    let tail = line[end..].trim_start();
+    if first == "話"
+        || first == "话"
+        || first == "卻"
+        || first == "却"
+        || [
+            "話說", "话说", "卻說", "却说", "且說", "且说", "原來", "原来",
+        ]
+        .iter()
+        .any(|p| tail.starts_with(p))
+    {
+        return Some((&line[..end], tail));
+    }
+    None
+}
+
+#[derive(Default)]
+struct Splitter {
+    chapters: Vec<Chapter>,
+    current: Chapter,
+    pending_opener: bool,
+}
+
+impl Splitter {
+    fn push(&mut self, line: &str, re: &Regex, auto: bool) {
+        let line = line.trim();
+        if line.is_empty() {
+            return;
+        }
+        let Self {
+            chapters,
+            current,
+            pending_opener,
+        } = self;
+        if std::mem::take(pending_opener) && line.starts_with(['說', '说']) {
+            current.text.push_str(line);
+            return;
+        }
+        if auto
+            && current.title.ends_with('回')
+            && current.text.len() <= 512
+            && current
+                .text
+                .chars()
+                .all(|c| c.is_whitespace() || matches!(c, '-' | '—' | '=' | '*'))
+            && re
+                .find(&current.title)
+                .is_some_and(|m| m.end() == current.title.len())
+            && !re.is_match(line)
+        {
+            if let Some((title, tail)) = paired_heading(line) {
+                current.title.push('　');
+                current.title.push_str(title);
+                if !tail.is_empty() {
+                    if !current.text.is_empty() {
+                        current.text.push('\n');
+                    }
+                    current.text.push_str(tail);
+                    *pending_opener = matches!(tail, "話" | "话" | "卻" | "却");
+                }
+                return;
+            }
+        }
+        let heading = re.find(line).is_some_and(|m| {
+            if !auto {
+                return true;
+            }
+            let suffix = &line[m.end()..];
+            let prose = suffix.starts_with(['中', '了', '的', '里', '裏', '时', '時'])
+                && suffix.contains(['。', '．', '，', '？', '！', '；']);
+            let repeated = line == current.title.as_str()
+                && current
+                    .text
+                    .chars()
+                    .all(|c| c.is_whitespace() || matches!(c, '-' | '—' | '=' | '*'));
+            !prose && !repeated
+        });
+        if heading {
             if !current.title.is_empty() {
-                chapters.push(std::mem::take(&mut current));
+                chapters.push(std::mem::take(current));
+            }
+            if auto {
+                if let Some(m) = re.find(line).filter(|m| m.as_str().ends_with('回')) {
+                    if let Some((_, tail)) = paired_heading(line[m.end()..].trim_start()) {
+                        current.title = line[..line.len() - tail.len()].trim_end().into();
+                        current.text.push_str(tail);
+                        *pending_opener = matches!(tail, "話" | "话" | "卻" | "却");
+                        return;
+                    }
+                }
             }
             current.title = line.into();
         } else {
@@ -38,21 +151,465 @@ fn split(text: &str, pattern: &str) -> Result<Vec<Chapter>, String> {
             current.text.push_str(line);
         }
     }
-    if !current.title.is_empty() {
-        chapters.push(current);
+    fn finish(mut self) -> Vec<Chapter> {
+        if !self.current.title.is_empty() {
+            self.chapters.push(self.current);
+        }
+        self.chapters
     }
-    Ok(chapters)
+}
+
+fn split_lines<'a>(
+    lines: impl Iterator<Item = &'a str> + Clone,
+    pattern: &str,
+) -> Result<Vec<Chapter>, String> {
+    let numbered = Regex::new(&format!("^{NUMBERED}")).unwrap();
+    let strong = pattern.is_empty()
+        && lines
+            .clone()
+            .filter(|l| numbered.is_match(l.trim()))
+            .take(2)
+            .count()
+            == 2;
+    let re = chapter_regex(pattern, strong)?;
+    let mut splitter = Splitter::default();
+    for line in lines {
+        splitter.push(line, &re, pattern.is_empty());
+    }
+    Ok(splitter.finish())
+}
+#[cfg(test)]
+fn split(text: &str, pattern: &str) -> Result<Vec<Chapter>, String> {
+    split_lines(text.split(['\r', '\n']), pattern)
+}
+
+// Two bounded passes. The first validates the encoding and counts explicit headings.
+// The second retains only the editable chapters, never a second full input buffer.
+fn visit_lines(
+    file: &mut fs::File,
+    legacy: bool,
+    mut visit: impl FnMut(usize, &str),
+) -> std::io::Result<()> {
+    use std::io::{BufRead, BufReader, Error, ErrorKind, Seek};
+    file.rewind()?;
+    let mut input = BufReader::with_capacity(65536, file);
+    let head = input.fill_buf()?;
+    let utf32 = match head {
+        [255, 254, 0, 0, ..] => Some(true),
+        [0, 0, 254, 255, ..] => Some(false),
+        _ => None,
+    };
+    let enc = encoding_rs::Encoding::for_bom(head)
+        .map(|(e, _)| e)
+        .unwrap_or(if legacy {
+            encoding_rs::GB18030
+        } else {
+            encoding_rs::UTF_8
+        });
+    let mut decoder = enc.new_decoder_with_bom_removal();
+    let mut line = String::new();
+    let mut position = 0;
+    let mut cr = false;
+    let mut consume = |chunk: &str| {
+        for c in chunk.chars() {
+            if c == '\r' || c == '\n' {
+                if !(cr && c == '\n') {
+                    visit(position, &line);
+                    position += 1;
+                    line.clear();
+                }
+            } else {
+                line.push(c);
+            }
+            cr = c == '\r';
+        }
+    };
+    let invalid = || Error::new(ErrorKind::InvalidData, "无法识别 TXT 编码");
+    if let Some(little) = utf32 {
+        use std::io::Read;
+        input.consume(4);
+        while !input.fill_buf()?.is_empty() {
+            let mut word = [0; 4];
+            input.read_exact(&mut word)?;
+            let code = if little {
+                u32::from_le_bytes(word)
+            } else {
+                u32::from_be_bytes(word)
+            };
+            consume(
+                char::from_u32(code)
+                    .ok_or_else(invalid)?
+                    .encode_utf8(&mut [0; 4]),
+            );
+        }
+    } else {
+        let mut chunk = String::with_capacity(65536);
+        loop {
+            let data = input.fill_buf()?;
+            let last = data.is_empty();
+            chunk.clear();
+            let (status, read) =
+                decoder.decode_to_string_without_replacement(data, &mut chunk, last);
+            if matches!(status, encoding_rs::DecoderResult::Malformed(..)) {
+                return Err(invalid());
+            }
+            consume(&chunk);
+            input.consume(read);
+            if last && matches!(status, encoding_rs::DecoderResult::InputEmpty) {
+                break;
+            }
+        }
+    }
+    if !line.is_empty() {
+        visit(position, &line);
+    }
+    Ok(())
+}
+
+fn text_book(path: &Path, pattern: &str) -> Result<Book, String> {
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let numbered = Regex::new(&format!("^{NUMBERED}")).unwrap();
+    let mut inspect = |legacy| {
+        let (mut count, mut start, mut end) = (0, None, None);
+        visit_lines(&mut file, legacy, |i, line| {
+            let l = line.trim();
+            if pattern.is_empty() {
+                if l.starts_with("*** START OF THE PROJECT GUTENBERG EBOOK ") {
+                    start = Some(i);
+                }
+                if start.is_some() && l.starts_with("*** END OF THE PROJECT GUTENBERG EBOOK ") {
+                    end = Some(i);
+                }
+                if count < 2 && numbered.is_match(l) {
+                    count += 1;
+                }
+            }
+        })?;
+        Ok::<_, std::io::Error>((legacy, count, start, end))
+    };
+    let (legacy, count, start, end) = inspect(false)
+        .or_else(|e| {
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                inspect(true)
+            } else {
+                Err(e)
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    let re = chapter_regex(pattern, count >= 2)?;
+    let mut splitter = Splitter::default();
+    let mut book = Book::default();
+    visit_lines(&mut file, legacy, |i, line| {
+        let matter = if start.is_some_and(|j| i <= j) {
+            Some(&mut book.front_matter)
+        } else if end.is_some_and(|j| i >= j) {
+            Some(&mut book.back_matter)
+        } else {
+            None
+        };
+        if let Some(dest) = matter {
+            if !dest.is_empty() {
+                dest.push('\n');
+            }
+            dest.push_str(line);
+        } else {
+            splitter.push(line, &re, pattern.is_empty());
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    book.chapters = splitter.finish();
+    Ok(book)
 }
 
 fn document(ws: &EpubWorkspace, path: &str) -> Result<Document, String> {
-    let html = decode_epub_text(&ws.read_member(path)?, TextKind::Html, path)?;
+    let html = ws.with_member_bytes(path, |data| decode_epub_text(data, TextKind::Html, path))?;
     let doc = Document::from(html);
     doc.select("script,style").remove();
     Ok(doc)
 }
 
+struct Label {
+    title: String,
+    volume: String,
+}
+
+type Anchors = HashMap<String, Label>;
+type Toc = HashMap<String, Anchors>;
+
+fn usable<'a>(doc: &Document, anchors: Option<&'a Anchors>) -> Option<&'a Anchors> {
+    anchors.filter(|labels| {
+        labels.contains_key("")
+            || doc.select("body").nodes().iter().any(|root| {
+                std::iter::once(*root)
+                    .chain(root.descendants_it())
+                    .any(|node| {
+                        node.attr("id")
+                            .into_iter()
+                            .chain(node.attr("xml:id"))
+                            .chain(
+                                (node.node_name().as_deref() == Some("a"))
+                                    .then(|| node.attr("name"))
+                                    .flatten(),
+                            )
+                            .any(|id| !id.is_empty() && labels.contains_key(id.as_ref()))
+                    })
+            })
+    })
+}
+
+fn add_label(
+    toc: &mut Toc,
+    base: &str,
+    href: &str,
+    title: &str,
+    volume: String,
+) -> Result<(), String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Ok(());
+    }
+    let href = href.trim();
+    if let Some(path) = resolve_reference(base, href)? {
+        let anchor = href.split_once('#').map_or("", |(_, id)| id);
+        let id = percent_encoding::percent_decode_str(anchor)
+            .decode_utf8_lossy()
+            .into_owned();
+        let labels = toc.entry(path).or_default();
+        // A volume and its first chapter can share a target. Prefer the leaf.
+        if labels.get(&id).is_none_or(|prev| {
+            let depth = |path: &str| path.split(" › ").filter(|level| !level.is_empty()).count();
+            depth(&volume) > depth(&prev.volume)
+        }) {
+            labels.insert(
+                id,
+                Label {
+                    title: title.into(),
+                    volume,
+                },
+            );
+        }
+    }
+    Ok(())
+}
+
+fn nav_labels(toc: &mut Toc, file: &str, doc: &Document) -> Result<(), String> {
+    let navs = doc.select("nav");
+    let root = navs
+        .nodes()
+        .iter()
+        .find(|n| {
+            n.attr_or("epub:type", "")
+                .split_whitespace()
+                .any(|s| s == "toc")
+                || n.attr_or("role", "")
+                    .split_whitespace()
+                    .any(|s| s == "doc-toc")
+        })
+        .or_else(|| {
+            navs.nodes()
+                .iter()
+                .find(|n| n.attr("epub:type").is_none() && n.attr("role").is_none())
+        });
+    let Some(root) = root else {
+        return Ok(());
+    };
+    for a in root
+        .descendants_it()
+        .filter(|n| n.node_name().as_deref() == Some("a"))
+    {
+        let Some(href) = a.attr("href") else {
+            continue;
+        };
+        let volume = a
+            .ancestors_it(None)
+            .take_while(|n| n.id != root.id)
+            .filter(|n| n.node_name().as_deref() == Some("li"))
+            .skip(1)
+            .filter_map(|n| {
+                n.children_it(false)
+                    .find(|child| matches!(child.node_name().as_deref(), Some("a" | "span")))
+            })
+            .map(|n| n.text().trim().to_owned())
+            .filter(|v| !v.is_empty())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join(" › ");
+        add_label(toc, file, &href, &a.text(), volume)?;
+    }
+    Ok(())
+}
+
+fn ncx_labels(toc: &mut Toc, file: &str, xml: &str) -> Result<(), String> {
+    let Ok(tree) = roxmltree::Document::parse(xml) else {
+        return Ok(());
+    };
+    let label = |point: roxmltree::Node<'_, '_>| {
+        point
+            .children()
+            .find(|n| n.has_tag_name("navLabel"))
+            .and_then(|n| n.children().find(|n| n.has_tag_name("text")))
+            .map(|n| {
+                n.descendants()
+                    .filter(|n| n.is_text())
+                    .filter_map(|n| n.text())
+                    .collect::<String>()
+                    .trim()
+                    .to_owned()
+            })
+            .unwrap_or_default()
+    };
+    for point in tree.descendants().filter(|n| n.has_tag_name("navPoint")) {
+        let Some(src) = point
+            .children()
+            .find(|n| n.has_tag_name("content"))
+            .and_then(|n| n.attribute("src"))
+        else {
+            continue;
+        };
+        let volume = point
+            .ancestors()
+            .skip(1)
+            .filter(|n| n.has_tag_name("navPoint"))
+            .map(label)
+            .filter(|v| !v.is_empty())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join(" › ");
+        add_label(toc, file, src, &label(point), volume)?;
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct ChapterReader {
+    chapters: Vec<Chapter>,
+    current: Chapter,
+    in_toc: bool,
+}
+
+impl ChapterReader {
+    fn finish(&mut self) {
+        let mut chapter = std::mem::take(&mut self.current);
+        let text = chapter.text.trim();
+        if text.is_empty() {
+            return;
+        }
+        if chapter.title.is_empty() {
+            chapter.title = format!("第{}章", self.chapters.len() + 1);
+        } else if let Some(rest) = text
+            .strip_prefix(&chapter.title)
+            .filter(|rest| rest.starts_with('\n') || rest.is_empty())
+        {
+            chapter.text = rest.trim().into();
+        } else if text.len() != chapter.text.len() {
+            chapter.text = text.into();
+        }
+        self.chapters.push(chapter);
+    }
+
+    fn start(&mut self, label: &Label) {
+        self.finish();
+        self.current.title.clone_from(&label.title);
+        self.current.volume.clone_from(&label.volume);
+        self.in_toc = true;
+    }
+
+    fn read(&mut self, doc: &Document, anchors: Option<&Anchors>) {
+        if anchors.is_none()
+            && doc.select("body > nav:only-child").nodes().iter().any(|n| {
+                n.attr_or("epub:type", "")
+                    .split_whitespace()
+                    .any(|s| s == "toc")
+                    || n.attr_or("role", "")
+                        .split_whitespace()
+                        .any(|s| s == "doc-toc")
+            })
+        {
+            return;
+        }
+        if let Some(label) = anchors.and_then(|a| a.get("")) {
+            self.start(label);
+        } else if self.in_toc && anchors.is_none() {
+            // A partial TOC can omit standalone chapters. Only a leading,
+            // different heading counts here, never a heading later in a continuation.
+            let heading = doc
+                .select_single(
+                    "body > h1:first-child, body > h2:first-child, body > h3:first-child",
+                )
+                .text();
+            let title = heading.trim();
+            if !title.is_empty() && self.current.title != title {
+                let volume = self.current.volume.clone();
+                self.finish();
+                self.current.title = title.into();
+                self.current.volume = volume;
+            }
+        } else if !self.in_toc {
+            // Before the first resolved TOC target, preserve the file-based fallback.
+            self.finish();
+            self.current.title = doc.select_single("h1,h2,h3,h4,h5,h6").text().trim().into();
+        }
+        let mut newline = true;
+        for root in doc.select("body").nodes() {
+            for n in std::iter::once(*root).chain(root.descendants_it()) {
+                if n.is_text() {
+                    let text = n.text();
+                    if text.trim().is_empty() && (newline || text.contains('\n')) {
+                        continue;
+                    }
+                    if newline && !self.current.text.is_empty() {
+                        self.current.text.push('\n');
+                    }
+                    self.current.text.push_str(&text);
+                    newline = false;
+                    continue;
+                }
+                let name = n.node_name();
+                if let Some(labels) = anchors {
+                    let id = n.attr("id").or_else(|| n.attr("xml:id")).or_else(|| {
+                        (name.as_deref() == Some("a"))
+                            .then(|| n.attr("name"))
+                            .flatten()
+                    });
+                    if let Some(label) = id
+                        .filter(|s| !s.is_empty())
+                        .and_then(|id| labels.get(id.as_ref()))
+                    {
+                        self.start(label);
+                        newline = true;
+                    }
+                }
+                if matches!(
+                    name.as_deref(),
+                    Some(
+                        "p" | "div"
+                            | "br"
+                            | "li"
+                            | "h1"
+                            | "h2"
+                            | "h3"
+                            | "h4"
+                            | "h5"
+                            | "h6"
+                            | "section"
+                            | "blockquote"
+                            | "tr"
+                            | "article"
+                    )
+                ) {
+                    newline = true;
+                }
+            }
+        }
+    }
+}
+
 fn epub(path: &Path) -> Result<Book, String> {
-    let ws = EpubWorkspace::load(path, None, |_| {})?;
+    let ws = EpubWorkspace::open_for_typesetting(path)?;
     let xml = decode_epub_text(&ws.read_member(&ws.opf_path)?, TextKind::Xml, &ws.opf_path)?;
     let opf = roxmltree::Document::parse(&xml).map_err(|e| e.to_string())?;
     let meta = |name: &str| {
@@ -100,60 +657,21 @@ fn epub(path: &Path) -> Result<Book, String> {
         }
         items.insert(item.attribute("id").unwrap_or_default(), href);
     }
-    let mut labels = HashMap::new();
-    let mut link = |base: &str, href: &str, title: String| -> Result<(), String> {
-        if let Some(file) = resolve_reference(base, href)? {
-            let anchor = href.split_once('#').map_or("", |(_, id)| id);
-            labels.insert(
-                (
-                    file,
-                    percent_encoding::percent_decode_str(anchor)
-                        .decode_utf8_lossy()
-                        .into_owned(),
-                ),
-                title.trim().to_owned(),
-            );
-        }
-        Ok(())
-    };
-    if let Some(file) = ncx {
-        let xml = decode_epub_text(&ws.read_member(&file)?, TextKind::Xml, &file)?;
-        if let Ok(tree) = roxmltree::Document::parse(&xml) {
-            for point in tree.descendants().filter(|n| n.has_tag_name("navPoint")) {
-                if let Some(src) = point
-                    .children()
-                    .find(|n| n.has_tag_name("content"))
-                    .and_then(|n| n.attribute("src"))
-                {
-                    let title = point
-                        .descendants()
-                        .find(|n| n.has_tag_name("text"))
-                        .and_then(|n| n.text())
-                        .unwrap_or_default();
-                    link(&file, src, title.into())?;
-                }
-            }
-        }
+    let mut toc = Toc::new();
+    if let Some(file) = nav.as_ref().filter(|f| ws.contains_member(f)) {
+        nav_labels(&mut toc, file, &document(&ws, file)?)?;
+        toc.retain(|path, _| ws.contains_member(path));
     }
-    if let Some(file) = &nav {
-        let doc = document(&ws, file)?;
-        let toc = doc
-            .select("nav")
-            .nodes()
-            .iter()
-            .find(|n| {
-                n.attr_or("epub:type", "")
-                    .split_whitespace()
-                    .any(|s| s == "toc")
-            })
-            .copied();
-        for a in doc.select("nav a[href]").nodes() {
-            if toc.is_some_and(|root| !a.ancestors_it(None).any(|n| n.id == root.id)) {
-                continue;
-            }
-            link(file, &a.attr_or("href", ""), a.text().to_string())?;
-        }
-    }
+    let mut fallback = None;
+    let spine_toc = opf
+        .descendants()
+        .find(|n| n.has_tag_name("spine"))
+        .and_then(|n| n.attribute("toc"))
+        .and_then(|id| items.get(id))
+        .filter(|file| ws.contains_member(file))
+        .or(ncx.as_ref())
+        .filter(|file| ws.contains_member(file));
+    let mut reader = ChapterReader::default();
     for item in opf.descendants().filter(|n| n.has_tag_name("itemref")) {
         let file = items
             .get(item.attribute("idref").unwrap_or_default())
@@ -162,52 +680,44 @@ fn epub(path: &Path) -> Result<Book, String> {
             continue;
         }
         let doc = document(&ws, file)?;
-        let mut title = labels
-            .get(&(file.clone(), String::new()))
-            .cloned()
-            .unwrap_or_else(|| doc.select_single("h1,h2,h3").text().trim().to_string());
-        let mut text = String::new();
-        let finish = |book: &mut Book, title: &str, text: &str| {
-            let text = text.trim();
-            if text.is_empty() {
-                return;
-            }
-            let title = if title.is_empty() {
-                format!("第{}章", book.chapters.len() + 1)
-            } else {
-                title.into()
+        let matter = doc.select_single("body > section.book-matter:only-child");
+        if let Some(kind) = matter.attr("epub:type") {
+            let dest = match kind.as_ref() {
+                "frontmatter" => Some(&mut book.front_matter),
+                "backmatter" => Some(&mut book.back_matter),
+                _ => None,
             };
-            let body = text
-                .strip_prefix(&title)
-                .filter(|rest| rest.starts_with('\n') || rest.is_empty())
-                .unwrap_or(text);
-            book.chapters.push(Chapter {
-                title,
-                text: body.trim().into(),
-                volume: String::new(),
-            });
-        };
-        for root in doc.select("body").nodes() {
-            for n in root.descendants_it() {
-                if let Some(id) = n.attr("id") {
-                    if let Some(label) = labels.get(&(file.clone(), id.to_string())) {
-                        finish(&mut book, &title, &text);
-                        text.clear();
-                        title.clone_from(label);
-                    }
-                }
-                if n.is_text() {
-                    text.push_str(&n.text());
-                } else if matches!(
-                    n.node_name().as_deref(),
-                    Some("p" | "div" | "br" | "li" | "h1" | "h2" | "h3" | "section" | "blockquote")
-                ) {
-                    text.push('\n');
-                }
+            if let Some(dest) = dest {
+                *dest = matter
+                    .select("p")
+                    .nodes()
+                    .iter()
+                    .map(|n| n.text().to_string())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                continue;
             }
         }
-        finish(&mut book, &title, &text);
+        // Prefer a valid NAV per spine item. Never merge two sets of anchors
+        // for the same document, as they can split a chapter twice.
+        let mut labels = usable(&doc, toc.get(file));
+        if labels.is_none() {
+            if let Some(ncx_file) = spine_toc {
+                if fallback.is_none() {
+                    let mut secondary = Toc::new();
+                    let xml = ws.with_member_bytes(ncx_file, |data| {
+                        decode_epub_text(data, TextKind::Xml, ncx_file)
+                    })?;
+                    ncx_labels(&mut secondary, ncx_file, &xml)?;
+                    fallback = Some(secondary);
+                }
+                labels = usable(&doc, fallback.as_ref().and_then(|map| map.get(file)));
+            }
+        }
+        reader.read(&doc, labels);
     }
+    reader.finish();
+    book.chapters = reader.chapters;
     Ok(book)
 }
 
@@ -219,17 +729,7 @@ pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
     {
-        let bytes = fs::read(path).map_err(|e| e.to_string())?;
-        let text = decode_epub_text(&bytes, TextKind::Html, &req.path).or_else(|_| {
-            encoding_rs::GB18030
-                .decode_without_bom_handling_and_without_replacement(&bytes)
-                .map(|s| s.into_owned())
-                .ok_or("无法识别 TXT 编码")
-        })?;
-        Book {
-            chapters: split(&text, &req.pattern)?,
-            ..Default::default()
-        }
+        text_book(path, &req.pattern)?
     } else {
         epub(path)?
     };
@@ -241,7 +741,7 @@ pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
             .into_owned();
     }
     match req.action.as_str() {
-        "replace" | "scan" => {
+        "replace" | "scan" | "clean_ads" => {
             if req.find.is_empty() {
                 return Err("请输入查找内容".into());
             }
@@ -251,16 +751,22 @@ pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
                 regex::escape(&req.find)
             })
             .map_err(|e| e.to_string())?;
-            if req.action == "scan" {
+            if req.action == "scan" || req.action == "clean_ads" {
+                let scan = req.action == "scan";
+                if !scan && re.is_match("") {
+                    return Err("广告规则不能匹配空字符串".into());
+                }
                 for c in &mut book.chapters {
                     c.text = c
                         .text
                         .lines()
-                        .filter(|line| re.is_match(line))
+                        .filter(|line| re.is_match(line) == scan)
                         .collect::<Vec<_>>()
                         .join("\n");
                 }
-                book.chapters.retain(|c| !c.text.is_empty());
+                if scan {
+                    book.chapters.retain(|c| !c.text.is_empty());
+                }
                 return Ok(book);
             }
             for c in &mut book.chapters {
@@ -301,13 +807,11 @@ pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
             }
         }
         "split" => {
-            let text = book
+            let lines = book
                 .chapters
                 .iter()
-                .map(|c| format!("{}\n{}", c.title, c.text))
-                .collect::<Vec<_>>()
-                .join("\n");
-            book.chapters = split(&text, &req.pattern)?;
+                .flat_map(|c| std::iter::once(c.title.as_str()).chain(c.text.split(['\r', '\n'])));
+            book.chapters = split_lines(lines, &req.pattern)?;
         }
         _ => {}
     }
@@ -344,5 +848,135 @@ fn chinese_number(value: &str) -> String {
         "零".into()
     } else {
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nav_keeps_continuations_until_the_next_target() {
+        let mut toc = Toc::new();
+        let nav = Document::from(
+            r#"
+          <nav epub:type="page-list"><a href="../b.html">页码</a></nav>
+          <nav epub:type="toc"><ol><li><span>第一卷</span><ol>
+            <li><a href="../a%20one.html#%E7%94%B2">第一<span>章</span></a></li>
+            <li><a href="../c.html#two">第二章</a></li>
+          </ol></li></ol></nav>
+          <nav epub:type="landmarks"><a href="../a%20one.html">正文</a></nav>"#,
+        );
+        nav_labels(&mut toc, "Book/Contents/nav.xhtml", &nav).unwrap();
+        assert_eq!(toc.len(), 2);
+        let mut reader = ChapterReader::default();
+        for (file, html) in [
+            (
+                "Book/a one.html",
+                "<body id='甲'><h2>第一章</h2><p>上</p></body>",
+            ),
+            ("Book/b.html", "<p>中</p>"),
+            (
+                "Book/c.html",
+                "<p>下</p><a name='two'></a><h4>第二章</h4><p>完</p>",
+            ),
+        ] {
+            reader.read(&Document::from(html), toc.get(file));
+        }
+        reader.finish();
+        assert_eq!(reader.chapters.len(), 2);
+        assert_eq!(reader.chapters[0].text, "上\n中\n下");
+        assert_eq!(reader.chapters[1].text, "完");
+        assert_eq!(reader.chapters[1].title, "第二章");
+        assert!(reader.chapters.iter().all(|c| c.volume == "第一卷"));
+    }
+
+    #[test]
+    fn nested_toc_prefers_deepest_target_and_keeps_repeated_names() {
+        let mut toc = Toc::new();
+        let nav = Document::from(
+            r#"<nav epub:type="toc"><ol>
+        <li><a href="a.xhtml">部</a><ol><li><a href="a.xhtml">卷</a><ol>
+        <li><a href="a.xhtml">第一章</a></li></ol></li></ol></li>
+        <li><span>附录</span><ol><li><a href="a.xhtml">索引</a></li></ol></li>
+        <li><span>另一部</span><ol><li><span>卷</span><ol><li><a href="b.xhtml">第二章</a></li></ol></li></ol></li>
+        </ol></nav>"#,
+        );
+        nav_labels(&mut toc, "nav.xhtml", &nav).unwrap();
+        assert_eq!(toc["a.xhtml"][""].title, "第一章");
+        assert_eq!(toc["a.xhtml"][""].volume, "部 › 卷");
+        assert_eq!(toc["b.xhtml"][""].volume, "另一部 › 卷");
+    }
+
+    #[test]
+    fn ncx_parent_and_child_share_target() {
+        let mut toc = Toc::new();
+        ncx_labels(&mut toc, "toc.ncx", r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/">
+          <navMap><navPoint><navLabel><text>卷一</text></navLabel><content src="a.xhtml"/>
+            <navPoint><navLabel><text>甲 &amp; 乙</text></navLabel><content src="a.xhtml"/></navPoint>
+          </navPoint></navMap></ncx>"#).unwrap();
+        let label = &toc["a.xhtml"][""];
+        assert_eq!(label.volume, "卷一");
+        assert_eq!(label.title, "甲 & 乙");
+    }
+
+    #[test]
+    fn sparse_toc_keeps_untargeted_leading_headings() {
+        let mut reader = ChapterReader::default();
+        let mut toc = Toc::new();
+        add_label(&mut toc, "nav.xhtml", "a.xhtml", "第一章", "卷一".into()).unwrap();
+        reader.read(&Document::from("<p>甲</p>"), toc.get("a.xhtml"));
+        reader.read(&Document::from("<h1>第二章</h1><p>乙</p>"), None);
+        reader.read(&Document::from("<p>丙</p><h2>小节</h2><p>丁</p>"), None);
+        reader.finish();
+        assert_eq!(reader.chapters.len(), 2);
+        assert_eq!(reader.chapters[1].title, "第二章");
+        assert_eq!(reader.chapters[1].volume, "卷一");
+        assert_eq!(reader.chapters[1].text, "乙\n丙\n小节\n丁");
+    }
+
+    #[test]
+    fn paired_titles_preserve_prose_and_respect_explicit_patterns() {
+        let wrapped = "第三十一回　撕扇子作千金一笑　因麒麟伏白首雙星　話\n說襲人見了自己吐";
+        assert_eq!(split(wrapped, "").unwrap()[0].text, "話說襲人見了自己吐");
+        let repeated = "第一回 一二三四五 一二三四五 話\n正文";
+        assert_eq!(split(repeated, "").unwrap()[0].text, "話\n正文");
+        assert_eq!(
+            split("第一回\n話\n說起來", "").unwrap()[0].text,
+            "話\n說起來"
+        );
+        let source="第三回\n-----\n賈雨村夤緣复舊職　林黛玉拋父進京都\n開頭\n第一零四回　醉金剛小鰍生大浪　痴公子余痛触前情 話說賈雨村剛欲過渡，\n下文";
+        let book = split(source, "").unwrap();
+        assert_eq!(book[0].title, "第三回　賈雨村夤緣复舊職　林黛玉拋父進京都");
+        assert_eq!(book[0].text, "-----\n開頭");
+        assert!(book[1].title.ends_with("前情"));
+        assert_eq!(book[1].text, "話說賈雨村剛欲過渡，\n下文");
+        assert_eq!(split(source, "^第").unwrap()[0].title, "第三回");
+        assert_eq!(
+            split("第一回\n他转身说， 从这里离开。", "").unwrap()[0].title,
+            "第一回"
+        );
+    }
+
+    #[test]
+    fn auto_distinguishes_prose_and_keeps_numeric_fallback() {
+        let source = "第一回 起\n第四回中既已表明，且慢。\n第二回 续\n---\n第二回 续\n1.A. license";
+        let chapters = split(source, "").unwrap();
+        assert_eq!(chapters.len(), 2);
+        assert!(chapters[0].text.contains("第四回中"));
+        assert!(chapters[1].text.contains("1.A."));
+        assert_eq!(split(source, "^第").unwrap().len(), 4);
+        assert_eq!(split("1、甲\n内容\n2、乙", "").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn no_toc_uses_each_spine_heading() {
+        let mut reader = ChapterReader::default();
+        reader.read(&Document::from("<h1>前言</h1><p>甲</p>"), None);
+        reader.read(&Document::from("<h2>正文</h2><p>乙</p>"), None);
+        reader.finish();
+        assert_eq!(reader.chapters.len(), 2);
+        assert_eq!(reader.chapters[0].title, "前言");
+        assert_eq!(reader.chapters[1].text, "乙");
     }
 }

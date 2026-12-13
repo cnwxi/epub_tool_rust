@@ -61,15 +61,27 @@ pub fn stage_reader(
     reader: &mut impl Read,
 ) -> Result<PathBuf, String> {
     let mut prefix = Vec::new();
-    let extension = if extension == "book" {
+    let extension = if matches!(extension, "book" | "font" | "image") {
         reader
-            .take(4)
+            .take(12)
             .read_to_end(&mut prefix)
             .map_err(|e| e.to_string())?;
-        if prefix == b"PK\x03\x04" {
-            "epub"
-        } else {
-            "txt"
+        match extension {
+            "book" if prefix.starts_with(b"PK\x03\x04") => "epub",
+            "book" => "txt",
+            "font" if prefix.starts_with(b"OTTO") => "otf",
+            "font" if prefix.starts_with(b"\0\x01\0\0") || prefix.starts_with(b"true") => "ttf",
+            "image" if prefix.starts_with(b"\x89PNG\r\n\x1a\n") => "png",
+            "image" if prefix.starts_with(b"\xff\xd8\xff") => {
+                let path = source.split(['?', '#']).next().unwrap_or_default();
+                if path.to_ascii_lowercase().ends_with(".jpeg") {
+                    "jpeg"
+                } else {
+                    "jpg"
+                }
+            }
+            "image" if prefix.starts_with(b"RIFF") && prefix.get(8..12) == Some(b"WEBP") => "webp",
+            _ => extension,
         }
     } else {
         extension
@@ -125,6 +137,33 @@ mod tests {
             )
             .unwrap();
             assert_eq!(path.extension().unwrap(), ext);
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn typeset_assets_keep_detected_extensions_and_stream_prefix() {
+        let dir = Scratch::new();
+        for (name, kind, bytes, expected) in [
+            (
+                "123",
+                "image",
+                b"RIFF1234WEBPpayload".as_slice(),
+                "123.webp",
+            ),
+            ("cover.JPEG", "image", b"\xff\xd8\xffpayload", "cover.JPEG"),
+            ("123", "image", b"\x89PNG\r\n\x1a\npayload", "123.png"),
+            ("123", "font", b"OTTOpayload", "123.otf"),
+            ("body.ttf", "font", b"\0\x01\0\0payload", "body.ttf"),
+        ] {
+            let path = stage_reader(
+                &dir.0,
+                &format!("content://provider/{name}?id=42"),
+                kind,
+                &mut Cursor::new(bytes),
+            )
+            .unwrap();
+            assert_eq!(path.file_name().unwrap(), expected);
             assert_eq!(fs::read(path).unwrap(), bytes);
         }
     }

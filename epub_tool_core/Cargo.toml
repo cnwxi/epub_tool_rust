@@ -23,17 +23,18 @@ font = [
     "dep:sha1",
     "dep:serde_json",
     "dep:style",
-    "dep:ttf-parser",
     "dep:woff",
     "dep:write-fonts",
 ]
 
 [dependencies]
+allsorts = { version = "0.17", default-features = false, features = ["flate2_rust"] }
 chrono = { version = "0.4", default-features = false, features = ["now"] }
 color_quant = "1.1"
 cssparser = "0.37"
 dom_query = { version = "0.27", default-features = false }
 encoding_rs = "0.8"
+flate2 = "1"
 fontcull = "2.0.1"
 html5ever = "0.39"
 image = { version = "0.25.5", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
@@ -56,7 +57,7 @@ ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "
 rand = { version = "0.8", optional = true }
 sha1 = { version = "0.10", optional = true }
 style = { package = "stylo", version = "0.19", optional = true }
-ttf-parser = { version = "0.25", optional = true }
+ttf-parser = "0.25"
 woff = { version = "0.6.3", optional = true }
 write-fonts = { version = "0.51", features = ["read"], optional = true }
 

@@ -1,0 +1,242 @@
+use super::*;
+
+#[test]
+fn retries_reuse_unillustrated_pages_and_rebuild_image_references() {
+    use crate::backend::epub::workspace::MemberStorage;
+    let book = Book {
+        title: "测试".into(),
+        chapters: vec![
+            Chapter {
+                title: "一".into(),
+                text: "甲".into(),
+                ..Default::default()
+            },
+            Chapter {
+                title: "二".into(),
+                text: "乙".into(),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let options = TypesetOptions {
+        images: vec![Artwork {
+            chapters: "2".into(),
+            ..image("inline")
+        }],
+        ..Default::default()
+    };
+    let mut first = EpubWorkspace::empty(None);
+    let mut retry = EpubWorkspace::empty(None);
+    let fonts = fonts::Fonts::default();
+    build(&mut first, &book, &options, |_| 0, &fonts, None).unwrap();
+    first.spool_resident_members().unwrap();
+    build(&mut retry, &book, &options, |_| 1, &fonts, Some(&first)).unwrap();
+    assert!(matches!(
+        retry.member_storage_for_test("c1.xhtml"),
+        Some(MemberStorage::Spool { .. })
+    ));
+    assert!(matches!(
+        retry.member_storage_for_test("c2.xhtml"),
+        Some(MemberStorage::Memory(_))
+    ));
+    assert_eq!(xml(&retry, "c1.xhtml"), xml(&first, "c1.xhtml"));
+    assert!(xml(&retry, "c2.xhtml").contains("img0.png"));
+    assert!(xml(&retry, "book.opf")
+        .contains(r#"<itemref idref="c1.xhtml"/><itemref idref="c2.xhtml"/>"#));
+}
+
+#[test]
+fn retries_stream_assets_and_spool_large_pages() {
+    use crate::backend::epub::workspace::MemberStorage;
+    let mut ws = export(TypesetOptions {
+        images: vec![image("header")],
+        ..Default::default()
+    });
+    let size = 3 * 1024 * 1024 + 17;
+    ws.stage_asset("test.ttf".into(), &mut std::io::repeat(42), size)
+        .unwrap();
+    ws.insert_member("large.xhtml".into(), vec![0; size as usize])
+        .unwrap();
+    let mut retry = EpubWorkspace::empty(None);
+    for name in ["img0.png", "large.xhtml", "test.ttf"] {
+        assert!(matches!(
+            ws.member_storage_for_test(name),
+            Some(MemberStorage::Spool { .. })
+        ));
+        retry.copy_asset_from(&ws, name).unwrap();
+        assert!(matches!(
+            retry.member_storage_for_test(name),
+            Some(MemberStorage::Spool { .. })
+        ));
+    }
+    drop(ws);
+    let data = retry.read_member("test.ttf").unwrap();
+    assert_eq!(data.len() as u64, size);
+    assert!(data.iter().all(|b| *b == 42));
+}
+
+fn export(o: TypesetOptions) -> EpubWorkspace {
+    let mut ws = EpubWorkspace::empty(None);
+    let book = Book {
+        title: "甲 & 乙".into(),
+        isbn: "1234567890".into(),
+        chapters: (1..=6)
+            .map(|i| Chapter {
+                title: format!("章 <{i}>"),
+                volume: if i <= 3 {
+                    "卷 & 一".into()
+                } else {
+                    String::new()
+                },
+                text: "开头\n正文".into(),
+            })
+            .collect(),
+        ..Default::default()
+    };
+    build(&mut ws, &book, &o, |_| 0, &fonts::Fonts::default(), None).unwrap();
+    ws
+}
+
+fn image(role: &str) -> Artwork {
+    Artwork {
+        role: role.into(),
+        path: concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/backend/typeset/icons/书.png"
+        )
+        .into(),
+        ..Default::default()
+    }
+}
+
+fn xml(ws: &EpubWorkspace, name: &str) -> String {
+    let text = String::from_utf8(ws.read_member(name).unwrap()).unwrap();
+    roxmltree::Document::parse(&text).unwrap();
+    text
+}
+
+#[test]
+fn default_omits_directory_pages_and_never_opens_unused_backgrounds() {
+    let missing = Artwork {
+        role: "toc".into(),
+        path: "missing-background.png".into(),
+        ..Default::default()
+    };
+    let ws = export(TypesetOptions {
+        images: vec![missing.clone()],
+        ..Default::default()
+    });
+    assert!(!ws.contains_member("toc1.xhtml"));
+    assert!(!xml(&ws, "book.opf").contains("img0"));
+    assert_eq!(xml(&ws, "nav.xhtml").matches("<a ").count(), 6);
+    assert!(xml(&ws, "toc.ncx").contains("c6.xhtml"));
+    let enabled = export(TypesetOptions {
+        toc_page_size: 2,
+        toc_background_interval: 3,
+        images: vec![image("toc"), missing],
+        ..Default::default()
+    });
+    assert!(xml(&enabled, "toc3.xhtml").contains("img0.png"));
+    assert!(!xml(&enabled, "book.opf").contains("img1"));
+}
+
+#[test]
+fn navigation_is_complete_while_spine_toc_is_paginated() {
+    let ws = export(TypesetOptions {
+        toc_page_size: 2,
+        toc_background_interval: 2,
+        images: vec![image("toc"), image("toc")],
+        ..Default::default()
+    });
+    let opf = xml(&ws, "book.opf");
+    assert!(opf.contains(r#"<spine toc="toc.ncx">"#));
+    assert!(opf.contains(r#"media-type="application/x-dtbncx+xml""#));
+    assert!(!opf.contains(r#"idref="nav.xhtml""#));
+    assert!(opf.contains(r#"idref="toc3.xhtml"/><itemref idref="c1.xhtml""#));
+    let ncx = xml(&ws, "toc.ncx");
+    let doc = roxmltree::Document::parse(&ncx).unwrap();
+    assert!(ncx.contains("urn:isbn:1234567890"));
+    let volume = doc
+        .descendants()
+        .find(|n| n.attribute("id") == Some("v1"))
+        .unwrap();
+    assert_eq!(
+        volume
+            .children()
+            .filter(|n| n.has_tag_name("navPoint"))
+            .count(),
+        3
+    );
+    let nav = xml(&ws, "nav.xhtml");
+    assert_eq!(nav.matches("<a ").count(), 6);
+    for (i, bg) in ["img0.png", "img0.png", "img1.png"].iter().enumerate() {
+        let page = xml(&ws, &format!("toc{}.xhtml", i + 1));
+        assert!(page.contains(bg));
+        assert_eq!(page.matches("<a ").count(), 2);
+        assert_eq!(page.contains("卷 &amp; 一"), i < 2);
+        assert!(page.contains(&format!("c{}.xhtml", i * 2 + 1)));
+    }
+}
+
+#[test]
+fn placement_overrides_can_surround_one_chapter_and_paragraph() {
+    let placed = |role: &str, placement: &str| Artwork {
+        placement: placement.into(),
+        ..image(role)
+    };
+    let ws = export(TypesetOptions {
+        images: vec![
+            placed("full", "after"),
+            placed("full", "before"),
+            placed("inline", "after"),
+            placed("inline", "before"),
+        ],
+        ..Default::default()
+    });
+    let opf = xml(&ws, "book.opf");
+    assert!(opf.contains(r#"<itemref idref="plate1-0.xhtml"/><itemref idref="c1.xhtml"/><itemref idref="plate1-1.xhtml"/>"#));
+    assert!(xml(&ws, "plate1-0.xhtml").contains("img1.png"));
+    assert!(xml(&ws, "plate1-1.xhtml").contains("img0.png"));
+    let page = xml(&ws, "c1.xhtml");
+    let start = page.find("开头").unwrap();
+    assert!(page.find("img3.png").unwrap() < start && page.find("img2.png").unwrap() > start);
+}
+
+#[test]
+fn plates_rotate_on_eligible_chapters_and_inline_images_follow_position() {
+    for after in [false, true] {
+        let plate = Artwork {
+            every: 2,
+            ..image("full")
+        };
+        let ws = export(TypesetOptions {
+            full_page_after: after,
+            inline_before: !after,
+            images: vec![
+                plate.clone(),
+                plate,
+                Artwork {
+                    paragraph: 2,
+                    ..image("inline")
+                },
+            ],
+            ..Default::default()
+        });
+        let opf = xml(&ws, "book.opf");
+        assert!(!opf.contains("toc1.xhtml"));
+        assert!(!opf.contains("plate1-") && !opf.contains("plate2-1"));
+        for (n, bg) in [(2, "img0.png"), (4, "img1.png"), (6, "img0.png")] {
+            let plate = format!("plate{n}-0.xhtml");
+            assert!(xml(&ws, &plate).contains(bg));
+            let chapter = format!("c{n}.xhtml");
+            let pos = |file: &str| opf.find(&format!(r#"idref="{file}""#)).unwrap();
+            assert_eq!(pos(&chapter) < pos(&plate), after);
+            let html = xml(&ws, &chapter);
+            assert_eq!(
+                html.find("正文").unwrap() < html.find("img2.png").unwrap(),
+                after
+            );
+        }
+    }
+}

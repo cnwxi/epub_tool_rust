@@ -3,11 +3,80 @@ use regex::Regex;
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    io::{Read, Seek},
 };
+
+// fontcull's TrueType subsetter drops CFF outlines. Build a Unicode OpenType
+// subset for PostScript outlines before considering WOFF2 compression.
+fn subset_font(src: &[u8], chars: &HashSet<char>) -> Result<Vec<u8>, String> {
+    if !src.starts_with(b"OTTO") {
+        return fontcull::subset_font_data(src, chars, &[]).map_err(|e| e.to_string());
+    }
+    use allsorts::{
+        binary::read::ReadScope,
+        subset::{subset, CmapTarget, SubsetProfile},
+        tables::OpenTypeFont,
+    };
+    let face = ttf_parser::Face::parse(src, 0).map_err(|e| e.to_string())?;
+    let mut ids = vec![0];
+    ids.extend(
+        chars
+            .iter()
+            .filter_map(|&c| face.glyph_index(c).map(|id| id.0)),
+    );
+    ids.sort_unstable();
+    ids.dedup();
+    let font = ReadScope::new(src)
+        .read::<OpenTypeFont<'_>>()
+        .map_err(|e| e.to_string())?;
+    let provider = font.table_provider(0).map_err(|e| e.to_string())?;
+    subset(
+        &provider,
+        &ids,
+        &SubsetProfile::Minimal,
+        CmapTarget::Unicode,
+    )
+    .map_err(|e| e.to_string())
+}
 
 struct Face {
     name: String,
     slots: Vec<String>,
+}
+
+impl Face {
+    fn choose_subset(
+        &mut self,
+        subset: Vec<u8>,
+        candidate: Result<Vec<u8>, fontcull::SubsetError>,
+        log: &mut dyn FnMut(TaskUpdate),
+    ) -> Result<Vec<u8>, String> {
+        let slots = self.slots.join(", ");
+        let (stem, ext) = self.name.rsplit_once('.').unwrap();
+        let format = ext.to_ascii_uppercase();
+        let woff2 = match candidate {
+            Ok(data) => data,
+            Err(e) => {
+                log(TaskUpdate::message(format!(
+                    "字体槽 {slots} 转换 WOFF2 失败，保留 {format} 子集：{e}"
+                )));
+                return Ok(subset);
+            }
+        };
+        // The EPUB writer deflates both formats, so raw lengths can be misleading.
+        let original_size = EpubWorkspace::deflated_size(&subset)?;
+        let woff2_size = EpubWorkspace::deflated_size(&woff2)?;
+        let (data, decision) = if woff2_size < original_size {
+            self.name = format!("{stem}.woff2");
+            (woff2, "采用 WOFF2".to_owned())
+        } else {
+            (subset, format!("保留 {format} 子集"))
+        };
+        log(TaskUpdate::message(format!(
+            "字体槽 {slots} 在 EPUB 内占用 {format} {original_size} 字节，WOFF2 {woff2_size} 字节，{decision}"
+        )));
+        Ok(data)
+    }
 }
 
 #[derive(Default)]
@@ -31,14 +100,14 @@ impl Fonts {
             let i = fonts.0.len();
             let index = *paths.entry(path.clone()).or_insert(i);
             if index == i {
-                let src = fs::read(path).map_err(err)?;
-                let ext = if src.starts_with(b"OTTO") {
-                    "otf"
-                } else {
-                    "ttf"
-                };
+                let mut src = fs::File::open(path).map_err(err)?;
+                let size = src.metadata().map_err(err)?.len();
+                let mut header = [0; 4];
+                src.read_exact(&mut header).map_err(err)?;
+                src.rewind().map_err(err)?;
+                let ext = if &header == b"OTTO" { "otf" } else { "ttf" };
                 let name = format!("font{i}.{ext}");
-                ws.insert_member(name.clone(), src)?;
+                ws.stage_asset(name.clone(), &mut src, size)?;
                 fonts.0.push(Face {
                     name,
                     slots: Vec::new(),
@@ -99,6 +168,9 @@ impl Fonts {
             let mut chars: HashSet<char> = "目录注0123456789[]↩ "
                 .chars()
                 .chain(_book.title.chars())
+                .chain(_book.front_matter.chars())
+                .chain(_book.back_matter.chars())
+                .chain("书前后说明".chars())
                 .collect();
             for c in &_book.chapters {
                 chars.extend(
@@ -110,7 +182,7 @@ impl Fonts {
             }
             chars
         };
-        for face in std::mem::take(&mut self.0) {
+        for mut face in std::mem::take(&mut self.0) {
             let slots = face.slots.join(", ");
             #[cfg(feature = "font")]
             let chars = usage.remove(&face.name).unwrap_or_default();
@@ -125,27 +197,26 @@ impl Fonts {
             }
             let src = ws.read_member(&face.name)?;
             ws.take_member_storage(&face.name);
-            let mut name = face.name;
+            let source_size = src.len();
             #[cfg(feature = "font")]
             let chars = &chars;
-            let data = if o.woff2 {
-                name = format!("{}.woff2", name.rsplit_once('.').unwrap().0);
-                fontcull::subset_font_to_woff2(&src, chars, &[])
-            } else {
-                fontcull::subset_font_data(&src, chars, &[])
-            }
-            .map_err(|e| format!("字体槽 {slots} 子集化失败：{e}"))?;
+            let subset =
+                subset_font(&src, chars).map_err(|e| format!("字体槽 {slots} 子集化失败：{e}"))?;
+            drop(src);
             log(TaskUpdate::message(format!(
                 "字体槽 {slots} 子集化 {} 个字符，{} → {} 字节",
                 chars.len(),
-                src.len(),
-                data.len()
+                source_size,
+                subset.len()
             )));
-            ws.insert_member(name.clone(), data)?;
-            self.0.push(Face {
-                name,
-                slots: face.slots,
-            });
+            let data = if o.woff2 {
+                let candidate = fontcull::compress_to_woff2(&subset);
+                face.choose_subset(subset, candidate, log)?
+            } else {
+                subset
+            };
+            ws.insert_member(face.name.clone(), data)?;
+            self.0.push(face);
         }
         // Only replace the contiguous blocks emitted by this exporter, never user CSS.
         for (file, old, new) in [
@@ -158,5 +229,54 @@ impl Fonts {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn woff2_selection_uses_deflated_size_and_updates_both_references() {
+        // The shorter payload is larger after Deflate.
+        let compact: Vec<u8> = (0..=255).collect();
+        let repetitive = vec![0; 4096];
+        for (subset, candidate, ext) in [
+            (&compact, &repetitive, "woff2"),
+            (&repetitive, &compact, "otf"),
+            (&compact, &compact, "otf"),
+        ] {
+            let mut fonts = Fonts(vec![Face {
+                name: "font0.otf".into(),
+                slots: vec!["body".into(), "title".into()],
+            }]);
+            let selected = fonts.0[0]
+                .choose_subset(subset.clone(), Ok(candidate.clone()), &mut |_| {})
+                .unwrap();
+            assert_eq!(&selected, if ext == "woff2" { candidate } else { subset });
+            assert_eq!(fonts.css().matches(&format!("url(font0.{ext})")).count(), 2);
+            assert!(fonts
+                .manifest()
+                .contains(&format!(r#"href="font0.{ext}" media-type="font/{ext}""#)));
+        }
+    }
+
+    #[test]
+    fn woff2_conversion_failure_keeps_original_subset() {
+        let mut face = Face {
+            name: "font0.ttf".into(),
+            slots: vec!["body".into()],
+        };
+        let mut message = String::new();
+        let data = face
+            .choose_subset(
+                vec![1, 2, 3],
+                Err(fontcull::SubsetError::Woff2("test failure".into())),
+                &mut |update| message = update.message,
+            )
+            .unwrap();
+        assert_eq!(data, [1, 2, 3]);
+        assert_eq!(face.name, "font0.ttf");
+        assert!(message.contains("保留 TTF 子集"));
     }
 }

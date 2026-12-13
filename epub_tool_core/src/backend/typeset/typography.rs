@@ -6,19 +6,50 @@ pub struct Typography {
     rules: Vec<(Regex, bool)>,
     markers: Regex,
     icon: bool,
+    drop_initial: bool,
 }
 impl Typography {
     pub fn new(o: &TypesetOptions, faces: &str, pkg: &mut Package) -> Result<Self, String> {
         let mut css = String::from(include_str!("book.css"));
+        let horizontal = if o.header_left == 0. && o.header_right == 0. {
+            "margin-inline:auto;".to_string()
+        } else {
+            format!(
+                "margin-left:{}em;margin-right:{}em;max-width:calc(100% - {}em);",
+                o.header_left,
+                o.header_right,
+                o.header_left + o.header_right
+            )
+        };
         css += &format!(
-            ".note,.ref{{{}}}.header{{margin-bottom:{}em}}",
-            o.note_css, o.header_margin
+            ".header{{margin-top:{}em;margin-bottom:{}em;{horizontal}}}",
+            o.header_top, o.header_margin
         );
         if o.header_height > 0 {
             css += &format!(".header{{max-height:{}px}}", o.header_height)
         }
         let slot = Regex::new("^[a-zA-Z0-9_-]+$").unwrap();
         css += faces;
+        for (selector, family, size, color) in [
+            (".note", &o.note_slot, o.note_size, &o.note_color),
+            (".initial", &o.drop_slot, o.drop_size, &o.drop_color),
+        ] {
+            css += &format!("{selector}{{");
+            if slot.is_match(family) {
+                css += &format!("font-family:f-{family},serif;");
+            }
+            if size > 0. {
+                css += &format!("font-size:{size}em;");
+            }
+            if !color.is_empty() {
+                css += &format!("color:{color};");
+            }
+            css += "}";
+        }
+        css += &format!(".note,.ref{{{}}}", o.note_css);
+        if o.drop_size > 0. {
+            css += "p.opening{text-indent:0}.initial{float:left;line-height:1}";
+        }
         let mut rules = vec![];
         for (i, r) in o.rules.iter().enumerate() {
             if r.pattern.is_empty() {
@@ -60,6 +91,7 @@ impl Typography {
         Ok(Self {
             rules,
             icon,
+            drop_initial: o.drop_size > 0.,
             markers: Regex::new(r"\{\{(?:注[:：]([^}]+)|font:([\w-]+)\|([^}]+))\}\}").unwrap(),
         })
     }
@@ -86,7 +118,7 @@ impl Typography {
         html + &escape(&text[start..])
     }
 
-    pub fn paragraph(&self, text: &str, notes: &mut Vec<String>) -> String {
+    pub fn paragraph(&self, text: &str, notes: &mut Vec<String>, first: bool) -> String {
         let mut html = String::new();
         let mut start = 0;
         for cap in self.markers.captures_iter(text) {
@@ -111,7 +143,7 @@ impl Typography {
             start = m.end();
         }
         html += &self.inline(&text[start..]);
-        let classes = self
+        let mut classes = self
             .rules
             .iter()
             .enumerate()
@@ -119,6 +151,33 @@ impl Typography {
             .map(|(i, _)| format!("r{i}"))
             .collect::<Vec<_>>()
             .join(" ");
+        if first && self.drop_initial {
+            // Locate a text node so inline styling, XML entities and note links stay intact.
+            let prefix = "<p xmlns:epub=\"http://www.idpf.org/2007/ops\">";
+            let fragment = format!("{prefix}{html}</p>");
+            if let Ok(doc) = roxmltree::Document::parse(&fragment) {
+                if let Some(node) = doc
+                    .descendants()
+                    .find(|n| n.is_text() && !n.ancestors().any(|a| a.has_tag_name("a")))
+                {
+                    let raw = &fragment[node.range()];
+                    let len = if raw.starts_with('&') {
+                        raw.find(';').unwrap_or(0) + 1
+                    } else {
+                        raw.chars().next().map_or(0, char::len_utf8)
+                    };
+                    let start = node.range().start - prefix.len();
+                    html.replace_range(
+                        start..start + len,
+                        &format!("<span class=\"initial\">{}</span>", &raw[..len]),
+                    );
+                    if !classes.is_empty() {
+                        classes.push(' ');
+                    }
+                    classes.push_str("opening");
+                }
+            }
+        }
         format!("<p class=\"{classes}\">{html}</p>")
     }
 }
