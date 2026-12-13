@@ -18,4 +18,4 @@
 - 章头图默认按章轮换，指定范围如 `1-20,25,30-40` 的图片优先。可选 11 种边缘、渐隐和底部裁白。正文图按非空段号或首个匹配段落定位，支持左右环绕。全屏图可按章节、间隔或文字位置插入。目录背景每 20 章轮换。封面和插图设置应用于整批书籍。
 - 可控制 JPEG 质量、图片最长边、PNG 调色板和 WOFF2。设置目标体积后最多试排五次，逐步降低图片分辨率与 JPEG 质量，未达到目标时记录日志。目标是尽力达到的上限。阅读器对 WOFF2、分页和浮动样式的支持各异。
 
-功能参考 [kasaki-book-typesetting](https://github.com/kasaki-7/kasaki-book-typesetting/tree/5d320f9)。脚注图标来自该项目，保留[原 MIT 许可](../../epub_tool_core/src/backend/typeset/icons/LICENSE)。章节解析、排版与图片处理在本仓库的 Rust 核心中执行。边缘效果为独立实现。
+功能参考 [kasaki-book-typesetting](https://github.com/kasaki-7/kasaki-book-typesetting/tree/5d320f9)。脚注图标由本项目独立绘制，[SVG 源图](../img/footnotes/)导出为 96 × 96 的透明 PNG 后嵌入 EPUB。章节解析、排版与图片处理在本仓库的 Rust 核心中执行。边缘效果为独立实现。
