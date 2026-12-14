@@ -438,7 +438,12 @@ fn add_label(
         return Ok(());
     }
     let href = href.trim();
-    if let Some(path) = resolve_reference(base, href)? {
+    let target = if href.starts_with('#') {
+        Some(base.to_owned())
+    } else {
+        resolve_reference(base, href)?
+    };
+    if let Some(path) = target {
         let anchor = href.split_once('#').map_or("", |(_, id)| id);
         let id = percent_encoding::percent_decode_str(anchor)
             .decode_utf8_lossy()
@@ -597,18 +602,6 @@ impl ChapterReader {
     }
 
     fn read(&mut self, doc: &Document, anchors: Option<&Anchors>) {
-        if anchors.is_none()
-            && doc.select("body > nav:only-child").nodes().iter().any(|n| {
-                n.attr_or("epub:type", "")
-                    .split_whitespace()
-                    .any(|s| s == "toc")
-                    || n.attr_or("role", "")
-                        .split_whitespace()
-                        .any(|s| s == "doc-toc")
-            })
-        {
-            return;
-        }
         if let Some(label) = anchors.and_then(|a| a.get("")) {
             self.start(label);
         } else if self.in_toc && anchors.is_none() {
@@ -632,16 +625,25 @@ impl ChapterReader {
             self.current.title = doc.select_single("h1,h2,h3,h4,h5,h6").text().trim().into();
         }
         let mut newline = true;
+        let mut pending_space = false;
         for root in doc.select("body").nodes() {
             for n in std::iter::once(*root).chain(root.descendants_it()) {
                 if n.is_text() {
                     let text = n.text();
-                    if text.trim().is_empty() && (newline || text.contains('\n')) {
+                    if text.chars().all(|c| c.is_ascii_whitespace()) {
+                        pending_space = !newline;
                         continue;
                     }
                     if newline && !self.current.text.is_empty() {
                         self.current.text.push('\n');
+                    } else if pending_space
+                        && !newline
+                        && !text.starts_with(char::is_whitespace)
+                        && !self.current.text.ends_with(char::is_whitespace)
+                    {
+                        self.current.text.push(' ');
                     }
+                    pending_space = false;
                     self.current.text.push_str(&text);
                     newline = false;
                     continue;
@@ -744,10 +746,15 @@ fn epub(path: &Path) -> Result<Book, String> {
         let file = items
             .get(item.attribute("idref").unwrap_or_default())
             .ok_or("书脊引用缺失")?;
-        if Some(file) == nav.as_ref() {
-            continue;
-        }
         let doc = document(&ws, file)?;
+        // A navigation document can itself contain chapters and local targets.
+        // Remove navigation before checking which anchors still exist.
+        if doc.select("nav").length() > 0 {
+            doc.select("nav").remove();
+            if doc.select("body").text().trim().is_empty() {
+                continue;
+            }
+        }
         let matter = doc.select_single("body > section.book-matter:only-child");
         if let Some(kind) = matter.attr("epub:type") {
             let dest = match kind.as_ref() {
@@ -922,6 +929,14 @@ fn chinese_number(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collapses_inline_whitespace_without_padding_block_boundaries() {
+        let mut reader = ChapterReader::default();
+        reader.read(&Document::from("<h1>Title</h1>\n  <p><span>Hello</span>\n  <em>world</em><b>!</b></p>\n  <p>Next</p>"), None);
+        reader.finish();
+        assert_eq!(reader.chapters[0].text, "Hello world!\nNext");
+    }
 
     #[test]
     fn nav_keeps_continuations_until_the_next_target() {

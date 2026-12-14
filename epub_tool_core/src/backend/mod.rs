@@ -164,27 +164,34 @@ pub(crate) fn run(
         ))?;
         let started = Instant::now();
         let output_existed_before = output.exists();
-        let result =
-            if request.task_type == TaskType::Typeset && !typeset_outputs.insert(output.clone()) {
-                Err(format!(
-                    "本批次已有同名精排输出，请修改输入文件名：{}",
-                    output.display()
-                ))
-            } else {
-                run_file(
-                    task.as_ref(),
-                    input,
-                    &output,
-                    &output_suffix,
-                    &request.options,
-                    config,
-                    log_path,
-                    request,
-                    index,
-                    total_files,
-                    emit,
-                )
-            };
+        // Once written, the filesystem can identify aliases even on volumes
+        // with different case sensitivity or Unicode normalization rules.
+        let duplicate = request.task_type == TaskType::Typeset
+            && (!typeset_outputs.insert(output.clone())
+                || (output_existed_before
+                    && outputs.iter().any(|previous: &String| {
+                        same_file::is_same_file(previous, &output).unwrap_or(false)
+                    })));
+        let result = if duplicate {
+            Err(format!(
+                "本批次已有同名精排输出，请修改输入文件名：{}",
+                output.display()
+            ))
+        } else {
+            run_file(
+                task.as_ref(),
+                input,
+                &output,
+                &output_suffix,
+                &request.options,
+                config,
+                log_path,
+                request,
+                index,
+                total_files,
+                emit,
+            )
+        };
         let elapsed = started.elapsed().as_millis();
         match result {
             Ok(TaskOutcome::Success) => {

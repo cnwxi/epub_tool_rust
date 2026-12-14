@@ -1473,6 +1473,7 @@ dependencies = [
  "rand",
  "regex",
  "roxmltree",
+ "same-file",
  "serde",
  "serde_json",
  "sha1",

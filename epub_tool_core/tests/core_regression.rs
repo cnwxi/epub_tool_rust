@@ -1123,6 +1123,66 @@ fn typeset_txt_edit_export_and_reimport() {
 }
 
 #[test]
+fn typeset_reads_chapters_in_the_navigation_document() {
+    use epub_tool_core::{read_book, typeset::ReadBookRequest};
+    let dir = TestDirectory::new("nav-body");
+    let path = dir.path().join("single.epub");
+    let opf = r#"<package><manifest><item id="nav" href="nav.xhtml" properties="nav"/>
+        </manifest><spine><itemref idref="nav"/></spine></package>"#;
+    let nav = r##"<body><nav epub:type="toc"><h1>目录</h1><ol>
+        <li><a href="#one">第一章</a></li><li><a href="nav.xhtml#two">第二章</a></li>
+        </ol></nav><p id="one">甲</p><nav epub:type="page-list">页码</nav>
+        <p id="two">乙</p></body>"##;
+    write_test_epub_with(
+        &path,
+        &[("OPS/nav.xhtml", nav.as_bytes())],
+        Some(("OPS/package.opf", opf)),
+    );
+    let book = read_book(ReadBookRequest {
+        path: path.display().to_string(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(book.chapters.len(), 2);
+    assert_eq!(book.chapters[0].title, "第一章");
+    assert_eq!(book.chapters[0].text, "甲");
+    assert_eq!(book.chapters[1].title, "第二章");
+    assert_eq!(book.chapters[1].text, "乙");
+}
+
+#[test]
+fn typeset_checks_batch_collisions_on_the_output_volume() {
+    let dir = TestDirectory::new("case-collision");
+    let root = dir.path();
+    let first = root.join("Book.txt");
+    let second = root.join("book.epub");
+    fs::write(&first, "first book").unwrap();
+    let insensitive = root.join("book.txt").exists();
+    write_test_epub(&second);
+    let result = run(
+        TaskSpec {
+            task_id: "case-collision".into(),
+            task_type: TaskType::Typeset,
+            input_files: vec![first, second],
+            output_dir: Some(root.into()),
+            options: TaskOptions::Typeset(Box::default()),
+        },
+        EngineConfig::new(root.join("case.log")),
+        &mut |_| Ok::<_, EngineError>(()),
+    )
+    .unwrap();
+    assert!(archive_text(&root.join("Book_typeset.epub"), "c1.xhtml").contains("first book"));
+    if insensitive {
+        assert_eq!(result.outputs.len(), 1);
+        assert_eq!(result.errors.len(), 1);
+        assert!(result.errors[0].message.contains("同名精排输出"));
+    } else {
+        assert!(result.ok, "{:?}", result.errors);
+        assert_eq!(result.outputs.len(), 2);
+    }
+}
+
+#[test]
 fn typeset_recovers_only_spine_items_with_unusable_nav() {
     use epub_tool_core::{read_book, typeset::ReadBookRequest};
     let dir = TestDirectory::new("mixed-nav");
