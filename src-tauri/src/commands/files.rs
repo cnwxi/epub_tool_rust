@@ -53,11 +53,14 @@ pub async fn read_image_preview(path: String) -> Result<ImagePreviewResponse, St
 pub async fn collect_epub_files(
     services: State<'_, RuntimeServices>,
     directory_path: String,
+    include_txt: Option<bool>,
 ) -> Result<Vec<String>, String> {
     let files = services.files();
-    tauri::async_runtime::spawn_blocking(move || files.collect_epub_files(&directory_path))
-        .await
-        .map_err(|error| format!("扫描 EPUB 目录失败: {error}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        files.collect_epub_files(&directory_path, include_txt.unwrap_or_default())
+    })
+    .await
+    .map_err(|error| format!("扫描 EPUB 目录失败: {error}"))?
 }
 
 #[tauri::command]
@@ -75,11 +78,14 @@ pub async fn validate_output_directory(
 pub async fn resolve_input_sources(
     services: State<'_, RuntimeServices>,
     input_paths: Vec<String>,
+    include_txt: Option<bool>,
 ) -> Result<Vec<String>, String> {
     let files = services.files();
-    tauri::async_runtime::spawn_blocking(move || files.resolve_input_sources(&input_paths))
-        .await
-        .map_err(|error| format!("解析输入来源失败: {error}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        files.resolve_input_sources(&input_paths, include_txt.unwrap_or_default())
+    })
+    .await
+    .map_err(|error| format!("解析输入来源失败: {error}"))?
 }
 
 fn detect_preview_image_mime(bytes: &[u8]) -> Option<&'static str> {

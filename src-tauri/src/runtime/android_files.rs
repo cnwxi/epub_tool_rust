@@ -28,10 +28,14 @@ impl AndroidFiles {
 }
 
 impl PlatformFiles for AndroidFiles {
-    fn resolve_input_sources(&self, input_paths: &[String]) -> Result<Vec<String>, String> {
+    fn resolve_input_sources(
+        &self,
+        input_paths: &[String],
+        include_txt: bool,
+    ) -> Result<Vec<String>, String> {
         input_paths
             .iter()
-            .map(|path| self.stage_source(path, "epub"))
+            .map(|path| self.stage_source(path, if include_txt { "book" } else { "epub" }))
             .collect()
     }
 

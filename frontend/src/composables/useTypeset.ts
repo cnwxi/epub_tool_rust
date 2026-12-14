@@ -1,0 +1,186 @@
+import { reactive, watch } from "vue";
+import { useTypesetDrafts } from "./useTypesetDrafts";
+import type {
+  BookJson,
+  ChapterJson,
+  StyleRuleJson,
+  TypefaceJson,
+  ArtworkJson,
+  TypesetOptionsJson,
+} from "../generated/epub_tool/v1/engine_pb";
+
+export type Book = Required<Omit<BookJson, "chapters">> & {
+  chapters: Required<ChapterJson>[];
+};
+type Profile = {
+  fonts: Required<TypefaceJson>[];
+  rules: (Required<StyleRuleJson> & {disabled?: boolean})[];
+  noteIcon: string;
+  noteCss: string;
+};
+const key = "typeset.profile.v1";
+
+function loadProfile(): Profile {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "null");
+    if (Array.isArray(saved?.fonts) && Array.isArray(saved.rules)) return saved;
+  } catch {
+    /* A damaged profile should not prevent startup. */
+  }
+  return { fonts: [], rules: [], noteIcon: "", noteCss: "" };
+}
+
+const number = "[零〇一二三四五六七八九十百千万两0-9０-９]+";
+export const chapterRules = [
+  { label: "自动识别（推荐）", pattern: "" },
+  { label: "章节 · 第一章、第 12 章", pattern: "^第\\s*" + number + "\\s*章" },
+  { label: "章回 · 第一回、第十二回", pattern: "^第\\s*" + number + "\\s*回" },
+  {
+    label: "分卷 · 第一卷、卷二",
+    pattern: "^(?:第\\s*" + number + "\\s*卷|卷\\s*" + number + ")",
+  },
+  { label: "小节 · 第一节、第 3 节", pattern: "^第\\s*" + number + "\\s*节" },
+  {
+    label: "数字标题 · 01、启程",
+    pattern: "^[0-9０-９]{1,5}(?:[、.．:：]|\\s+)",
+  },
+  {
+    label: "中文编号 · 一、初见",
+    pattern: "^[零〇一二三四五六七八九十百千万两]+[、.．:：]",
+  },
+  { label: "纯数字行 · 001", pattern: "^[0-9０-９]{1,5}$" },
+  {
+    label: "英文 · Chapter 1、Chapter IV",
+    pattern: "(?i)^chapter\\s+(?:[0-9]+|[ivxlcdm]+)\\b",
+  },
+];
+
+export function useTypeset() {
+  const chapter = reactive({ selected: "", custom: "" });
+  const books = reactive(new Map<string, Book>());
+  const drafts = useTypesetDrafts(books);
+  const profile = reactive({
+    error: "",
+    ads: [
+      { name: "网址", pattern: String.raw`(?i)https?://|www\.`, enabled: true },
+      { name: "本站推广", pattern: "本站首发|本书来自|最新网址|请记住本站", enabled: true },
+      { name: "关注推广", pattern: "微信公众号|扫码关注|关注公众号", enabled: true },
+      { name: "下载推广", pattern: "下载本站|手机用户请浏览|无弹窗阅读", enabled: true },
+    ],
+  });
+  const settings = reactive({
+    ...loadProfile(),
+    get pattern() {
+      return chapter.selected === "custom" ? chapter.custom : chapter.selected;
+    },
+    images: [] as Required<ArtworkJson>[],
+    css: "",
+    edge: "方正",
+    fade: 0,
+    trim: true,
+    headerHeight: 500,
+    headerWidth: 1080,
+    tocBackgroundWidth: 880,
+    fullWidth: 1024,
+    fullHeight: 2048,
+    inlineWidth: 1080,
+    cropFull: false,
+    cropHeader: false,
+    headerRotation: 1,
+    headerTop: 0,
+    headerLeft: 0,
+    headerRight: 0,
+    tocPageSize: 0,
+    tocBackgroundInterval: 1,
+    fullPageAfter: true,
+    inlineBefore: false,
+    dropSize: 3,
+    dropSlot: "",
+    dropColor: "",
+    noteSize: 0.85,
+    noteBold: false,
+    noteItalic: false,
+    titleSize: 1.5,
+    titleBold: true,
+    noteSlot: "",
+    noteColor: "",
+    headerMargin: 0.5,
+    coverWidth: 1200,
+    tocSize: 100,
+    opacity: 70,
+    quality: 100,
+    longest: 0,
+    colors: 0,
+    woff2: false,
+    targetKb: 0,
+    top: 3,
+    right: 3,
+    bottom: 3,
+    left: 3,
+    spacing: 0.5,
+    line: 1.75,
+    indent: 2,
+    drop: false,
+  });
+  const profileKey = "typeset.profile.v2";
+  try {
+    const saved = JSON.parse(localStorage.getItem(profileKey) || "null");
+    if (saved) {
+      for (const [name, value] of Object.entries(settings)) {
+        const stored = saved.settings?.[name];
+        if (name === "pattern") continue;
+        // Older profiles persisted 20 even if the option was never touched.
+        if (name === "tocPageSize" && stored === 20 && !saved.tocDefaultOff) continue;
+        if (Array.isArray(value)
+          ? Array.isArray(stored) && stored.every(item => item && typeof item === "object")
+          : typeof value === typeof stored) {
+          Object.assign(settings, { [name]: name === "images"
+            ? stored.map((image: ArtworkJson) => ({ placement: "", ...image }))
+            : stored });
+        }
+      }
+      if (typeof saved.chapter?.selected === "string" && typeof saved.chapter.custom === "string") {
+        chapter.selected = saved.chapter.selected;
+        chapter.custom = saved.chapter.custom;
+      }
+      if (Array.isArray(saved.ads) && saved.ads.every((rule: typeof profile.ads[number]) =>
+        typeof rule?.name === "string" && typeof rule.pattern === "string" && typeof rule.enabled === "boolean",
+      )) profile.ads = saved.ads;
+    }
+  } catch {
+    profile.error = "读取精排配置失败，已使用默认设置。";
+  }
+  watch(
+    [settings, chapter, () => profile.ads],
+    () => {
+      try {
+        localStorage.setItem(profileKey, JSON.stringify({ settings, chapter, ads: profile.ads, tocDefaultOff: true }));
+        profile.error = "";
+      } catch {
+        profile.error = "无法保存精排配置，请检查本机存储空间。";
+      }
+    },
+    { deep: true },
+  );
+  function options(): TypesetOptionsJson {
+    const { top, right, bottom, left, spacing, line, indent, drop, titleSize, titleBold, noteBold, noteItalic, ...wire } =
+      settings;
+    const layout = `body{margin:${top}% ${right}% ${bottom}% ${left}%;line-height:${line}}p{text-indent:${indent}em;margin:${spacing}em 0}`;
+    return {
+      ...wire,
+      dropSize: drop ? wire.dropSize : 0,
+      rules: wire.rules.filter(r => !r.disabled).map(({disabled, ...rule}) => rule),
+      noteCss: `font-weight:${noteBold ? "bold" : "normal"};font-style:${noteItalic ? "italic" : "normal"};` + wire.noteCss,
+      css: layout + `h1{font-size:${titleSize || 1.5}em;font-weight:${titleBold ? "bold" : "normal"}}` + wire.css,
+      edits: Array.from(books, ([path, book]) => ({ path, book })),
+    };
+  }
+  function discardRemoved(paths: string[]) {
+    for (const path of books.keys())
+      if (!paths.includes(path)) {
+        books.delete(path);
+        drafts.positions.delete(path);
+      }
+  }
+  return { books, settings, chapter, options, discardRemoved, drafts, profile };
+}

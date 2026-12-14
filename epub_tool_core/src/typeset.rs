@@ -1,0 +1,123 @@
+use serde::{Deserialize, Serialize};
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Chapter {
+    pub title: String,
+    pub text: String,
+    pub volume: String,
+    #[serde(default)]
+    pub toc_parent: bool,
+}
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Book {
+    pub title: String,
+    pub author: String,
+    pub description: String,
+    pub publisher: String,
+    pub isbn: String,
+    pub date: String,
+    pub tags: String,
+    pub chapters: Vec<Chapter>,
+    #[serde(default)]
+    pub front_matter: String,
+    #[serde(default)]
+    pub back_matter: String,
+}
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct BookEdit {
+    pub path: String,
+    pub book: Option<Book>,
+}
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct StyleRule {
+    pub pattern: String,
+    pub slot: String,
+    pub color: String,
+    pub size: f64,
+    pub bold: bool,
+    pub italic: bool,
+    pub block: bool,
+}
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Typeface {
+    pub slot: String,
+    pub path: String,
+}
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Artwork {
+    pub path: String,
+    pub role: String,
+    pub chapters: String,
+    pub anchor: String,
+    pub paragraph: u32,
+    pub width: u32,
+    pub align: String,
+    pub every: u32,
+    #[serde(default)]
+    pub placement: String,
+}
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct TypesetOptions {
+    pub pattern: String,
+    pub edits: Vec<BookEdit>,
+    pub rules: Vec<StyleRule>,
+    pub fonts: Vec<Typeface>,
+    pub images: Vec<Artwork>,
+    pub css: String,
+    pub note_icon: String,
+    pub note_css: String,
+    pub edge: String,
+    pub fade: u32,
+    pub trim: bool,
+    pub header_height: u32,
+    pub header_margin: f64,
+    pub cover_width: u32,
+    pub toc_size: u32,
+    pub opacity: u32,
+    pub quality: u32,
+    pub longest: u32,
+    pub colors: u32,
+    pub woff2: bool,
+    pub target_kb: u32,
+    pub toc_page_size: u32,
+    pub toc_background_interval: u32,
+    pub full_page_after: bool,
+    pub inline_before: bool,
+    pub header_rotation: u32,
+    pub header_top: f64,
+    pub header_left: f64,
+    pub header_right: f64,
+    pub drop_size: f64,
+    pub drop_slot: String,
+    pub drop_color: String,
+    pub note_size: f64,
+    pub note_slot: String,
+    pub note_color: String,
+    pub header_width: u32,
+    pub toc_background_width: u32,
+    pub full_width: u32,
+    pub full_height: u32,
+    pub inline_width: u32,
+    pub crop_full: bool,
+    pub crop_header: bool,
+}
+impl TypesetOptions {
+    pub(crate) fn edited_book(&self, input: &std::path::Path) -> Option<&Book> {
+        let path = input.to_string_lossy();
+        self.edits
+            .iter()
+            .find(|edit| edit.path == path)?
+            .book
+            .as_ref()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ReadBookRequest {
+    pub path: String,
+    pub pattern: String,
+    pub book: Option<Book>,
+    pub find: String,
+    pub replacement: String,
+    pub regex: bool,
+    pub action: String,
+}

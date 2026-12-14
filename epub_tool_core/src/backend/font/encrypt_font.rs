@@ -14,7 +14,7 @@ use crate::task::{FontTaskOptions, TaskOptions, TaskType};
 use rand::Rng;
 use regex::Regex;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::Path,
     sync::{Arc, LazyLock},
 };
@@ -144,6 +144,52 @@ impl FontEncryptionPlan {
     /// this scan keeps skipping `display: none` subtrees.
     pub(crate) fn build_for_target_scan(workspace: &EpubWorkspace) -> Result<Self, String> {
         Self::build_for_font_formats(workspace, None, true, true, false)
+    }
+
+    pub(super) fn typeset_usage(workspace: &EpubWorkspace) -> Result<super::TypesetUsage, String> {
+        let plan = Self::build_for_target_scan(workspace)?;
+        let mut coverage = HashMap::new();
+        for path in plan.target_fonts() {
+            let cmap = workspace
+                .with_member_bytes(path, unicode_cmap)
+                .map_err(|err| format!("{path}: {err}"))?;
+            coverage.insert(path.as_str(), cmap.into_keys().collect::<HashSet<_>>());
+        }
+        let (mut used, mut missing) = super::TypesetUsage::default();
+        for member in plan.xhtml_members() {
+            let source = text_member(workspace, member, "XHTML")?;
+            let resolver = plan.font_resolver(member)?;
+            // One resolution per unique character and interned computed request.
+            let mut seen = HashSet::new();
+            walk_xhtml(
+                &source,
+                plan.computed_font_map(member)?,
+                |text, request, _| {
+                    for ch in typeset_characters(text) {
+                        if ch.is_control() || !seen.insert((std::ptr::from_ref(request), ch)) {
+                            continue;
+                        }
+                        let mut attempted = false;
+                        let matched = resolver.resolve_with_coverage(
+                            request,
+                            ch,
+                            |path| coverage.contains_key(path),
+                            |path| {
+                                attempted = true;
+                                coverage[path].contains(&u32::from(ch))
+                            },
+                        );
+                        if let Some(face) = matched {
+                            used.entry(face.source.to_owned()).or_default().insert(ch);
+                        } else if attempted {
+                            missing.insert(ch);
+                        }
+                    }
+                },
+            )
+            .map_err(|error| format!("{member}: {error}"))?;
+        }
+        Ok((used, missing))
     }
 
     fn build_for_font_formats(
@@ -438,6 +484,58 @@ fn transform_xhtml(
         Regex::new(r"&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9._-]*);")
             .expect("literal entity regex")
     });
+    walk_xhtml(source, computed_fonts, |text, request, result| {
+        result.push_str(&rewrite_text_with_resolver(
+            text,
+            request,
+            font_resolver,
+            available_font_paths,
+            replacements,
+            failure_markup,
+            &HTML_ENTITY,
+            &mut visit_text,
+        ));
+    })
+}
+
+// Typesetting writes escaped XML text. Decode only once, so a literal "&lt;"
+// represented as "&amp;lt;" remains the four characters the reader sees.
+fn typeset_characters(mut text: &str) -> impl Iterator<Item = char> + '_ {
+    std::iter::from_fn(move || {
+        if let Some(rest) = text.strip_prefix('&') {
+            if let Some((entity, tail)) = rest.split_once(';') {
+                let ch = match entity {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    _ => entity
+                        .strip_prefix('#')
+                        .and_then(|number| match number.strip_prefix(['x', 'X']) {
+                            Some(hex) => u32::from_str_radix(hex, 16).ok(),
+                            None => number.parse().ok(),
+                        })
+                        .and_then(char::from_u32),
+                };
+                if ch.is_some() {
+                    text = tail;
+                    return ch;
+                }
+            }
+        }
+        let mut chars = text.chars();
+        let ch = chars.next()?;
+        text = chars.as_str();
+        Some(ch)
+    })
+}
+
+fn walk_xhtml(
+    source: &str,
+    computed_fonts: &ComputedFontMap,
+    mut render: impl FnMut(&str, &FontRequest, &mut String),
+) -> Result<String, String> {
     let mut result = String::with_capacity(source.len());
     let mut stack = Vec::<ElementContext>::new();
     let mut cursor = 0;
@@ -452,16 +550,7 @@ fn transform_xhtml(
                     .font_request
                     .as_deref()
                     .ok_or_else(|| format!("Stylo 未返回 <{}> 的计算字体样式", context.name))?;
-                result.push_str(&rewrite_text_with_resolver(
-                    text,
-                    request,
-                    font_resolver,
-                    available_font_paths,
-                    replacements,
-                    failure_markup,
-                    &HTML_ENTITY,
-                    &mut visit_text,
-                ));
+                render(text, request, &mut result);
             } else {
                 result.push_str(text);
             }
@@ -739,6 +828,34 @@ mod tests {
     use rand::{rngs::StdRng, SeedableRng};
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
+
+    #[test]
+    fn typeset_uses_visible_decoded_text_and_font_coverage() {
+        use crate::backend::font::font_cmap::{rewrite_unicode_cmap, unicode_cmap};
+        use std::collections::HashSet;
+        let font = blitz_dom::BULLET_FONT;
+        let cmap = unicode_cmap(font).unwrap();
+        let glyph = *cmap.values().next().unwrap();
+        let make_font = |chars: &str| {
+            let additions = chars.chars().map(|ch| (u32::from(ch), glyph)).collect();
+            rewrite_unicode_cmap(font, &additions, &[]).unwrap()
+        };
+        let workspace = EpubWorkspace::from_members(BTreeMap::from([
+            ("first.otf".into(),make_font("甲&")),
+            ("second.otf".into(),make_font("甲乙")),
+            ("book.css".into(),br#"
+              @font-face { font-family: First; src: url(first.otf); }
+              @font-face { font-family: Second; src: url(second.otf); }
+              p {font-family:First,Second,serif}
+              .hidden {display:none}
+            "#.to_vec()),
+            ("c1.xhtml".into(),r#"<html><head><link rel="stylesheet" href="book.css"/></head><body><p>甲&amp;&#x4e59;丙</p><p class="hidden">丁</p><div>戊</div></body></html>"#.as_bytes().to_vec())
+        ]),"book.opf".into());
+        let (used, missing) = crate::backend::font::typeset_usage(&workspace).unwrap();
+        assert_eq!(used["first.otf"], HashSet::from(['甲', '&']));
+        assert_eq!(used["second.otf"], HashSet::from(['乙']));
+        assert_eq!(missing, HashSet::from(['丙']));
+    }
 
     #[test]
     fn maps_processed_font_files_to_their_requested_families() {

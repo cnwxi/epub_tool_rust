@@ -80,12 +80,38 @@ impl Drop for EpubWorkspace {
 }
 
 impl EpubWorkspace {
+    /// Match the ZIP writer's default DEFLATE settings without retaining compressed bytes.
+    pub(crate) fn deflated_size(data: &[u8]) -> Result<u64, String> {
+        let mut stream =
+            flate2::write::DeflateEncoder::new(std::io::sink(), flate2::Compression::default());
+        for chunk in data.chunks(MEMBER_COPY_BUFFER) {
+            stream.write_all(chunk).map_err(|e| e.to_string())?;
+        }
+        stream.try_finish().map_err(|e| e.to_string())?;
+        Ok(stream.total_out())
+    }
+
     /// Loads an EPUB. Only CSS and HTML are decompressed up front; every other
     /// member is read lazily from the input ZIP or spilled to the workspace
     /// spool when modified.
     pub fn load(
         input_path: &Path,
         temp_dir: Option<&Path>,
+        log: impl FnMut(String),
+    ) -> Result<Self, String> {
+        Self::open_archive(input_path, temp_dir, true, log)
+    }
+
+    /// Typesetting consumes each spine document once. Keep the source compressed
+    /// while building the editable chapter list, including small XHTML and CSS.
+    pub(crate) fn open_for_typesetting(input_path: &Path) -> Result<Self, String> {
+        Self::open_archive(input_path, None, false, |_| {})
+    }
+
+    fn open_archive(
+        input_path: &Path,
+        temp_dir: Option<&Path>,
+        cache_text: bool,
         mut log: impl FnMut(String),
     ) -> Result<Self, String> {
         let file = File::open(input_path)
@@ -128,7 +154,7 @@ impl EpubWorkspace {
             {
                 return Err(format!("EPUB 成员压缩比异常: {name}"));
             }
-            let storage = if is_in_memory_member(&name, entry.size()) {
+            let storage = if cache_text && is_in_memory_member(&name, entry.size()) {
                 let mut data = Vec::with_capacity(entry.size() as usize);
                 entry
                     .read_to_end(&mut data)
@@ -164,6 +190,53 @@ impl EpubWorkspace {
         Ok(workspace)
     }
 
+    pub(crate) fn empty(temp_dir: Option<&Path>) -> Self {
+        Self {
+            members: Default::default(),
+            opf_path: "book.opf".into(),
+            input_path: None,
+            input_archive: RefCell::new(None),
+            spool_file: RefCell::new(None),
+            workspace_dir: workspace_directory(temp_dir),
+        }
+    }
+    pub(crate) fn trial_size(
+        &mut self,
+        mut image_size: impl FnMut(usize, u64),
+    ) -> Result<u64, String> {
+        self.mark_generated_by_tool()?;
+        let file = self.workspace_dir.join("trial.epub");
+        self.write(&file, |_| {})?;
+        let size = fs::metadata(&file).map_err(|e| e.to_string())?.len();
+        {
+            let mut archive = ZipArchive::new(File::open(&file).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+            for index in 0..archive.len() {
+                let entry = archive.by_index_raw(index).map_err(|e| e.to_string())?;
+                if let Some(i) = entry
+                    .name()
+                    .strip_prefix("img")
+                    .and_then(|s| s.split_once('.'))
+                    .and_then(|(id, _)| id.parse().ok())
+                {
+                    image_size(i, entry.compressed_size());
+                }
+            }
+        }
+        fs::remove_file(file).map_err(|e| e.to_string())?;
+        Ok(size)
+    }
+
+    /// Keep the current best trial without retaining a second set of pages in RAM.
+    pub(crate) fn spool_resident_members(&mut self) -> Result<(), String> {
+        for name in self.member_names() {
+            if let Some(MemberStorage::Memory(data)) = self.members.get(&name) {
+                let storage = self.spill_member(data)?;
+                self.members.insert(name, storage);
+            }
+        }
+        Ok(())
+    }
     #[cfg(test)]
     pub(crate) fn from_members(members: BTreeMap<String, Vec<u8>>, opf_path: String) -> Self {
         Self {
@@ -404,7 +477,47 @@ impl EpubWorkspace {
         })
     }
 
+    pub(crate) fn stage_asset(
+        &mut self,
+        name: String,
+        input: &mut impl Read,
+        size: u64,
+    ) -> Result<(), String> {
+        let storage = self.append_spool(size, |out| copy_exact(input, out, size))?;
+        self.members.insert(name, storage);
+        Ok(())
+    }
+
+    pub(crate) fn copy_asset_from(&mut self, source: &Self, name: &str) -> Result<(), String> {
+        let storage = match source
+            .members
+            .get(name)
+            .ok_or_else(|| format!("缺少资源 {name}"))?
+        {
+            MemberStorage::Spool { offset, size } => {
+                self.append_spool(*size, |out| source.copy_spool_to(*offset, *size, out))?
+            }
+            MemberStorage::Zip { index, size } => {
+                self.append_spool(*size, |out| source.copy_zip_to(*index, *size, out))?
+            }
+            MemberStorage::Memory(data) => self.spill_member(data)?,
+        };
+        self.members.insert(name.to_owned(), storage);
+        Ok(())
+    }
+
     fn spill_member(&self, data: &[u8]) -> Result<MemberStorage, String> {
+        self.append_spool(data.len() as u64, |file| {
+            file.write_all(data)
+                .map_err(|error| format!("写入工作区临时文件失败: {error}"))
+        })
+    }
+
+    fn append_spool(
+        &self,
+        size: u64,
+        write: impl FnOnce(&mut File) -> Result<(), String>,
+    ) -> Result<MemberStorage, String> {
         self.ensure_spool()?;
         let mut spool = self.spool_file.borrow_mut();
         let file = spool
@@ -413,12 +526,8 @@ impl EpubWorkspace {
         let offset = file
             .seek(SeekFrom::End(0))
             .map_err(|error| format!("定位工作区临时文件失败: {error}"))?;
-        file.write_all(data)
-            .map_err(|error| format!("写入工作区临时文件失败: {error}"))?;
-        Ok(MemberStorage::Spool {
-            offset,
-            size: data.len() as u64,
-        })
+        write(file)?;
+        Ok(MemberStorage::Spool { offset, size })
     }
 
     fn ensure_spool(&self) -> Result<(), String> {
@@ -912,6 +1021,31 @@ mod tests {
         );
 
         let workspace = EpubWorkspace::load(&epub_path, Some(&path), |_| {}).unwrap();
+        {
+            let lazy = EpubWorkspace::open_for_typesetting(&epub_path).unwrap();
+            assert_eq!(lazy.opf_path, workspace.opf_path);
+            for name in [
+                "OEBPS/text/ch1.xhtml",
+                "OEBPS/text/big.xhtml",
+                "OEBPS/style.css",
+                "OEBPS/fonts/a.ttf",
+                "OEBPS/img/cover.jpg",
+            ] {
+                assert!(matches!(
+                    lazy.members.get(name),
+                    Some(MemberStorage::Zip { .. })
+                ));
+            }
+            let page = "OEBPS/text/ch1.xhtml";
+            assert_eq!(
+                lazy.read_member(page).unwrap(),
+                workspace.read_member(page).unwrap()
+            );
+            assert!(matches!(
+                lazy.members.get(page),
+                Some(MemberStorage::Zip { .. })
+            ));
+        }
         for resident in [
             "OEBPS/content.opf",
             "OEBPS/toc.ncx",

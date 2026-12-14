@@ -1,5 +1,6 @@
 <script setup lang="ts">
 defineProps<{
+  typeset?: boolean;
   isActive: boolean;
   fileCount: number;
   supportsDirectoryScan: boolean;
@@ -50,9 +51,9 @@ const handleDrop = (event: DragEvent) => {
         </svg>
       </span>
       <div>
-        <h2>{{ isActive ? "松开以添加 EPUB" : "添加 EPUB" }}</h2>
+        <h2>{{ (isActive ? "松开以添加 " : "添加 ") + (typeset ? "TXT 或 EPUB" : "EPUB") }}</h2>
         <p class="muted">
-          {{ supportsDirectoryScan ? "拖入 EPUB 或文件夹，也可以选择文件或扫描目录。" : "从文件选择器添加一本或多本 EPUB。" }}
+          {{ typeset ? "支持多本书共用版式，可在队列中选择单本编辑。" : supportsDirectoryScan ? "拖入 EPUB 或文件夹，也可以选择文件或扫描目录。" : "从文件选择器添加一本或多本 EPUB。" }}
         </p>
       </div>
     </div>

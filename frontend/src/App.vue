@@ -6,6 +6,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import TypesetPanel from "./components/TypesetPanel.vue";
+import { useTypeset } from "./composables/useTypeset";
 import DropZone from "./components/DropZone.vue";
 import SettingSlider from "./components/SettingSlider.vue";
 import SideNav from "./components/SideNav.vue";
@@ -72,6 +74,7 @@ const wireTaskTypeByTask: Record<TaskType, WireTaskType> = {
   image_compress: "TASK_TYPE_IMAGE_COMPRESS",
   image_to_webp: "TASK_TYPE_IMAGE_TO_WEBP",
   chinese_convert: "TASK_TYPE_CHINESE_CONVERT",
+  typeset: "TASK_TYPE_TYPESET",
   replace_cover: "TASK_TYPE_REPLACE_COVER",
 };
 
@@ -92,6 +95,7 @@ const sectionItems: Array<{
     { key: "image_to_webp", label: "图片转 WebP", description: "转换 JPG、PNG、BMP 并同步引用" },
     { key: "replace_cover", label: "更换封面", description: "为每本 EPUB 独立指定封面" },
     { key: "chinese_convert", label: "简繁转换", description: "简体与繁体文本双向转换" },
+    { key: "typeset", label: "书籍精排", description: "将 TXT 或 EPUB 排成新书" },
     { key: "settings", label: "设置", description: "更新、偏好与历史记录" },
     { key: "about", label: "关于", description: "统计、能力范围与路径" },
   ];
@@ -126,8 +130,8 @@ const overviewTaskGroups: Array<{
     },
     {
       label: "文本处理",
-      description: "在不改变资源路径和文档结构的前提下转换可见中文文本。",
-      taskTypes: ["chinese_convert"],
+      description: "转换简繁中文，或为 TXT 和 EPUB 重新排版。",
+      taskTypes: ["chinese_convert", "typeset"],
     },
   ];
 const overviewGroups = computed(() =>
@@ -230,6 +234,7 @@ const createTaskRecord = <T,>(factory: () => T): Record<TaskType, T> => ({
   image_compress: factory(),
   image_to_webp: factory(),
   chinese_convert: factory(),
+  typeset: factory(),
   replace_cover: factory(),
 });
 const createOutputDirectoryMap = (): TaskOutputDirectoryMap => createTaskRecord(() => "");
@@ -568,6 +573,8 @@ const progress = ref(0);
 const taskRunning = ref(false);
 const batchExporting = ref(false);
 let cachePruneTimer = 0;
+const studio = useTypeset();
+watch(() => taskFilesByType.value.typeset.map(file => file.path), paths => studio.discardRemoved(paths));
 const retainedCachePaths = (): string[] => {
   const retained = new Set<string>();
   for (const entry of taskHistory.value) {
@@ -591,10 +598,13 @@ const retainedCachePaths = (): string[] => {
       }
     }
   }
+  for (const asset of [...studio.settings.images, ...studio.settings.fonts]) retained.add(asset.path);
+  for (const path of studio.drafts.state.paths) retained.add(path);
   return [...retained];
 };
 const pruneCachedFiles = async () => {
-  if (!isTauriRuntime() || taskRunning.value) {
+  const drafts = studio.drafts.state;
+  if (!isTauriRuntime() || taskRunning.value || !drafts.ready || drafts.pending || drafts.error) {
     return;
   }
   try {
@@ -603,6 +613,10 @@ const pruneCachedFiles = async () => {
     // Cache cleanup is best effort and must never interrupt task flow.
   }
 };
+watch(
+  () => [studio.drafts.state.ready, studio.drafts.state.pending, studio.drafts.state.paths.length],
+  () => scheduleCachePrune(),
+);
 const scheduleCachePrune = () => {
   if (!isTauriRuntime() || typeof window === "undefined") {
     return;
@@ -1040,6 +1054,8 @@ const activeTaskDescription = computed(() => {
       return "将 JPG、PNG、BMP 转为 WebP 并同步 OPF、正文、SVG 与 CSS 引用；旧阅读器可能不兼容。";
     case "chinese_convert":
       return "使用 OpenCC 双向转换可见中文文本，路径、ID、CSS 与脚本保持不变。";
+    case "typeset":
+      return "按章节重建 EPUB 3。仅读取原书文本和元数据，原图、字体与样式需重新配置。";
     case "replace_cover":
       return "为队列中的每本 EPUB 独立选择 JPG、PNG 或 WebP 封面；未选择的文件会明确跳过。";
     default:
@@ -1208,6 +1224,8 @@ const activeTitle = computed(() => {
       return "图片转 WebP";
     case "chinese_convert":
       return "简繁转换";
+    case "typeset":
+      return "书籍精排";
     case "replace_cover":
       return "更换封面";
     case "settings":
@@ -1232,6 +1250,7 @@ const activeDescription = computed(() => {
     case "image_compress":
     case "image_to_webp":
     case "chinese_convert":
+    case "typeset":
     case "replace_cover":
       return activeTaskDescription.value;
     case "settings":
@@ -1613,7 +1632,7 @@ const queuePaths = (paths: string[]) => {
   const addedPaths: string[] = [];
   const valid = paths
     .map((path) => path.trim())
-    .filter((path) => path.toLowerCase().endsWith(".epub"));
+    .filter((path) => path.toLowerCase().endsWith(".epub") || (activeTask.value === "typeset" && /\.txt$/i.test(path)));
 
   for (const path of valid) {
     if (files.value.some((item) => item.path === path)) {
@@ -1658,7 +1677,7 @@ const resolveAndQueuePaths = async (paths: string[]) => {
   }
 
   if (isTauriRuntime()) {
-    const resolved = await resolveInputSources(normalized);
+    const resolved = await resolveInputSources(normalized, activeTask.value === "typeset");
     queuePaths(resolved);
     return;
   }
@@ -1675,7 +1694,7 @@ const pickFiles = async () => {
   const selected = await open({
     multiple: true,
     directory: false,
-    filters: [{ name: "EPUB", extensions: ["epub"] }],
+    filters: activeTask.value === "typeset" ? [{name: "书籍", extensions: ["epub", "txt"]}] : [{ name: "EPUB", extensions: ["epub"] }],
   });
   if (selected == null) {
     return;
@@ -1695,7 +1714,7 @@ const scanInputDirectory = async () => {
   });
 
   if (typeof selected === "string") {
-    const found = await collectEpubFiles(selected);
+    const found = await collectEpubFiles(selected, activeTask.value === "typeset");
     queuePaths(found);
   }
 };
@@ -2034,6 +2053,8 @@ const buildRequest = (taskType: TaskType, requestId: string): TaskRequest => {
     runTask.options = {
       chineseConvert: { direction: newTaskSettings.value.chineseDirection },
     };
+  } else if (taskType === "typeset") {
+    runTask.options = { typeset: studio.options() };
   } else if (taskType === "replace_cover") {
     runTask.options = {
       replaceCover: {
@@ -2144,6 +2165,8 @@ const formatTaskType = (taskType: TaskType): string => {
       return "图片压缩";
     case "image_to_webp":
       return "图片转 WebP";
+    case "typeset":
+      return "书籍精排";
     case "replace_cover":
       return "更换封面";
     case "chinese_convert":
@@ -2987,7 +3010,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
           </section>
 
           <template v-if="isTaskSection">
-            <DropZone :supports-directory-scan="platformCapabilities.supportsDirectoryScan" :is-active="dragActive"
+            <DropZone :typeset="activeTask === 'typeset'" :supports-directory-scan="platformCapabilities.supportsDirectoryScan" :is-active="dragActive"
               :file-count="files.length" @drag-state="dragActive = $event" @drop-files="handleDropZoneFiles"
               @pick-files="pickFiles" @scan-directory="scanInputDirectory" @clear="clearFiles" />
 
@@ -3006,7 +3029,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
                     <div class="file-table">
                       <div v-if="files.length === 0" class="empty-state">
-                        队列为空。添加 EPUB 后，文件会显示在这里。
+                        队列为空。添加文件后，文件会显示在这里。
                       </div>
                       <div v-for="file in files" :key="file.path" class="file-row"
                         :class="{ active: file.path === selectedFilePath }">
@@ -3128,6 +3151,9 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                           重置为默认
                         </button>
                       </div>
+
+                      <TypesetPanel v-if="activeTask === 'typeset'" :studio="studio" :path="selectedFile?.path" :mobile="isMobile" :running="taskRunning"
+                        @restore="path => { queuePaths([path]); ensureSelectedFile(path); }" />
 
                       <button v-if="activeTask === 'replace_cover'" class="secondary-btn wide" type="button"
                         :disabled="taskRunning || !files.length" @click="pickCoverForFiles([...files])">
@@ -3517,5 +3543,5 @@ activeSection.value = normalizeSectionKey(activeSection.value);
       </div>
     </div>
   </div>
-  <input ref="browserFileInput" accept=".epub" hidden multiple type="file" @change="handleBrowserFiles" />
+  <input ref="browserFileInput" :accept="activeTask === 'typeset' ? '.epub,.txt' : '.epub'" hidden multiple type="file" @change="handleBrowserFiles" />
 </template>

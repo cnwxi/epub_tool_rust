@@ -89,6 +89,16 @@ impl FontFaceResolver {
         character: char,
         source_exists: impl Fn(&str) -> bool,
     ) -> Option<ResolvedFont<'a>> {
+        self.resolve_with_coverage(request, character, source_exists, |_| true)
+    }
+
+    pub(crate) fn resolve_with_coverage<'a>(
+        &'a self,
+        request: &FontRequest,
+        character: char,
+        source_exists: impl Fn(&str) -> bool,
+        mut covers: impl FnMut(&str) -> bool,
+    ) -> Option<ResolvedFont<'a>> {
         for family in &request.families {
             let normalized = normalize_font_family(family);
             let mut candidates = self
@@ -111,6 +121,11 @@ impl FontFaceResolver {
             });
             for face in candidates {
                 if let Some(source) = face.sources.iter().find(|source| source_exists(source)) {
+                    // The src list selects one available resource per face. A missing
+                    // glyph falls through to another face, not a second encoding.
+                    if !covers(source) {
+                        continue;
+                    }
                     return Some(ResolvedFont {
                         family: &face.family,
                         source,
