@@ -100,7 +100,9 @@ npm run build:verify-ocr-model
 
 每次修改版本号时，更新以下字段并保持一致：`src-tauri/Cargo.toml` 的 `[package] version`、`src-tauri/tauri.conf.json` 根级 `version`，以及 `src-tauri/Cargo.lock` 中 `epub_tool_newui` 包的 `version`（可通过 Cargo 命令刷新）。同时在 `assets/docs/CHANGELOG.md` 新增对应版本标题（格式为 `### 年.月.日`）和变更记录。Android 的 `versionName` 使用 Tauri 配置中的根级 `version`，因此不能只修改 Cargo 版本。
 
-GitHub Release 发布 Windows、macOS 和 Linux 桌面安装包。发布前在 `assets/docs/CHANGELOG.md` 添加对应版本记录。
+尚未随安装包发布的改动先记在 `assets/docs/CHANGELOG.md` 顶部的“未发布”下。准备发版时，将本次包含的条目移到对应版本号下，保留“未发布”标题供后续使用。
+
+GitHub Release 发布 Windows、macOS 和 Linux 桌面安装包。
 
 ## Android 与统一发布
 

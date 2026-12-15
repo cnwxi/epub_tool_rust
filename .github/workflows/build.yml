@@ -74,7 +74,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: ${{ matrix.target.rust_target }}
       - name: Configure Android SDK
@@ -291,7 +291,7 @@ jobs:
           node-version-file: ".nvmrc"
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@1.99.1
+        uses: dtolnay/rust-toolchain@1.100.1
 
       - name: Install Linux dependencies
         if: matrix.target.platform == 'linux'
