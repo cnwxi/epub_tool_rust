@@ -999,6 +999,73 @@ fn typeset_ad_rules_only_remove_matching_body_lines() {
 }
 
 #[test]
+fn typeset_batch_keeps_artwork_with_its_source() {
+    use epub_tool_core::typeset::*;
+    let dir = TestDirectory::new("scoped-artwork");
+    let root = dir.path();
+    let inputs = ["first", "second", "plain"].map(|name| root.join(format!("{name}.txt")));
+    for input in &inputs {
+        fs::write(input, "第一章 开篇\n相同的正文").unwrap();
+    }
+    let edit = |i: usize, width| {
+        let path = root.join(format!("{i}.png"));
+        fs::write(&path, fixture_png(width, 60)).unwrap();
+        let image = |role: &str| Artwork {
+            role: role.into(),
+            path: path.display().to_string(),
+            ..Default::default()
+        };
+        BookEdit {
+            path: inputs[i].display().to_string(),
+            book: None,
+            images: if i == 0 {
+                vec![image("cover"), image("inline")]
+            } else {
+                vec![image("cover")]
+            },
+        }
+    };
+    let options = TypesetOptions {
+        edits: vec![edit(1, 40), edit(0, 80)],
+        images: vec![Artwork {
+            role: "cover".into(),
+            path: "unused-legacy-cover.png".into(),
+            ..Default::default()
+        }],
+        css: "p{line-height:1.8}".into(),
+        target_kb: 1,
+        ..Default::default()
+    };
+    let result = run(
+        TaskSpec {
+            task_id: "scoped".into(),
+            task_type: TaskType::Typeset,
+            input_files: inputs.into(),
+            output_dir: Some(root.into()),
+            options: TaskOptions::Typeset(Box::new(options)),
+        },
+        EngineConfig::new(root.join("scoped.log")),
+        &mut |_| Ok::<_, EngineError>(()),
+    )
+    .unwrap();
+    assert!(result.ok, "{:?}", result.errors);
+    for (name, width, count) in [("first", 80, 2), ("second", 40, 1), ("plain", 0, 0)] {
+        let file = root.join(format!("{name}_typeset.epub"));
+        assert!(archive_text(&file, "book.css").contains("p{line-height:1.8}"));
+        let members = archive_members(&file);
+        assert_eq!(
+            members.iter().filter(|n| n.starts_with("img")).count(),
+            count
+        );
+        assert_eq!(members.contains(&"cover.xhtml".into()), count > 0);
+        if count > 0 {
+            let cover = image::load_from_memory(&archive_bytes(&file, "img0.png")).unwrap();
+            assert_eq!(cover.width(), width);
+        }
+    }
+}
+
+#[test]
 fn typeset_txt_edit_export_and_reimport() {
     use epub_tool_core::{read_book, typeset::*};
     let dir = TestDirectory::new("typeset");
@@ -1033,15 +1100,15 @@ fn typeset_txt_edit_export_and_reimport() {
         edits: vec![BookEdit {
             path,
             book: Some(book),
+            images: ["cover", "header", "full", "inline", "toc"]
+                .map(|role| Artwork {
+                    path: image.to_string_lossy().into_owned(),
+                    role: role.into(),
+                    chapters: "1-1".into(),
+                    ..Default::default()
+                })
+                .into(),
         }],
-        images: ["cover", "header", "full", "inline", "toc"]
-            .map(|role| Artwork {
-                path: image.to_string_lossy().into_owned(),
-                role: role.into(),
-                chapters: "1-1".into(),
-                ..Default::default()
-            })
-            .into(),
         rules: vec![StyleRule {
             pattern: "“[^”]+”".into(),
             bold: true,
@@ -1109,6 +1176,7 @@ fn typeset_txt_edit_export_and_reimport() {
     })
     .unwrap();
     assert_eq!(imported.author, "作者 & 朋友");
+    assert_eq!(imported.languages, ["zh"]);
     assert_eq!(imported.chapters[0].volume, "上部 › 卷一");
     assert_eq!(imported.chapters.len(), 2);
     assert!(imported.chapters[1].text.contains("再见"));
@@ -1120,6 +1188,43 @@ fn typeset_txt_edit_export_and_reimport() {
         TaskOptions::Typeset(Default::default()),
     );
     assert_eq!(skipped.summary.skipped, 1);
+}
+
+#[test]
+fn typeset_preserves_languages_and_uses_the_first_for_pages_and_ncx() {
+    use epub_tool_core::{read_book, typeset::ReadBookRequest};
+    let dir = TestDirectory::new("typeset-languages");
+    let source = dir.path().join("multilingual.epub");
+    let opf = r#"<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <dc:title>Sample</dc:title><dc:language> en-GB </dc:language><dc:language>fr</dc:language>
+        </metadata><manifest><item id="chapter" href="Text/chapter.xhtml"/></manifest>
+        <spine><itemref idref="chapter"/></spine></package>"#;
+    write_test_epub_with(&source, &[], Some(("OPS/package.opf", opf)));
+    let (result, _) = run_task(
+        dir.path(),
+        "languages",
+        TaskType::Typeset,
+        source,
+        TaskOptions::Typeset(Box::default()),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let output = Path::new(&result.outputs[0]);
+    for name in ["c1.xhtml", "nav.xhtml", "toc.ncx"] {
+        let xml = archive_text(output, name);
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        assert_eq!(
+            doc.root_element()
+                .attribute(("http://www.w3.org/XML/1998/namespace", "lang")),
+            Some("en-GB"),
+            "{name}"
+        );
+    }
+    let imported = read_book(ReadBookRequest {
+        path: result.outputs[0].clone(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(imported.languages, ["en-GB", "fr"]);
 }
 
 #[test]
@@ -1148,6 +1253,50 @@ fn typeset_reads_chapters_in_the_navigation_document() {
     assert_eq!(book.chapters[0].text, "甲");
     assert_eq!(book.chapters[1].title, "第二章");
     assert_eq!(book.chapters[1].text, "乙");
+}
+
+#[test]
+fn typeset_protects_batch_inputs_and_skips_before_reserving_outputs() {
+    let dir = TestDirectory::new("typeset-protected-inputs");
+    let root = dir.path();
+    let input = root.join("book.txt");
+    let protected = root.join("book_typeset.epub");
+    let other = root.join("other/book_typeset.epub");
+    fs::create_dir(root.join("other")).unwrap();
+    fs::write(&input, "新书").unwrap();
+    write_test_epub(&protected);
+    let original = fs::read(&protected).unwrap();
+    fs::hard_link(&protected, &other).unwrap();
+    let batch = |input_files| {
+        run(
+            TaskSpec {
+                task_id: "protected-inputs".into(),
+                task_type: TaskType::Typeset,
+                input_files,
+                output_dir: Some(root.to_owned()),
+                options: TaskOptions::Typeset(Box::default()),
+            },
+            EngineConfig::new(root.join("protected.log")),
+            |_| Ok::<_, EngineError>(()),
+        )
+        .unwrap()
+    };
+    for files in [
+        vec![input.clone(), protected.clone()],
+        vec![protected.clone(), input.clone()],
+        vec![input, other.clone()],
+    ] {
+        let result = batch(files);
+        assert!(result.outputs.is_empty());
+        assert_eq!(result.summary.skipped, 1);
+        assert_eq!(result.summary.failed, 1);
+        assert!(result.errors[0].message.contains("输入文件冲突"));
+        assert_eq!(fs::read(&protected).unwrap(), original);
+    }
+    let result = batch(vec![protected, other]);
+    assert!(result.ok, "{:?}", result.errors);
+    assert_eq!(result.summary.skipped, 2);
+    assert!(result.outputs.is_empty());
 }
 
 #[test]
@@ -1231,6 +1380,7 @@ fn typeset_missing_source_requires_matching_draft() {
         edits: vec![
             BookEdit {
                 path: other.display().to_string(),
+                images: vec![],
                 book: Some(Book {
                     title: "其他书籍".into(),
                     chapters: vec![Chapter {
@@ -1244,6 +1394,7 @@ fn typeset_missing_source_requires_matching_draft() {
             BookEdit {
                 path: input.display().to_string(),
                 book: None,
+                images: vec![],
             },
         ],
         ..Default::default()

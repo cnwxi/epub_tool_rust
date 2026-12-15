@@ -425,6 +425,13 @@ fn usable<'a>(doc: &Document, anchors: Option<&'a Anchors>) -> Option<&'a Anchor
     })
 }
 
+fn heading_text(text: &str) -> String {
+    text.trim()
+        .split_ascii_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn add_label(
     toc: &mut Toc,
     base: &str,
@@ -433,7 +440,7 @@ fn add_label(
     volume: String,
     parent: bool,
 ) -> Result<(), String> {
-    let title = title.trim();
+    let title = heading_text(title);
     if title.is_empty() {
         return Ok(());
     }
@@ -458,7 +465,7 @@ fn add_label(
                 id,
                 Label {
                     parent,
-                    title: title.into(),
+                    title,
                     volume,
                 },
             );
@@ -612,67 +619,102 @@ impl ChapterReader {
                     "body > h1:first-child, body > h2:first-child, body > h3:first-child",
                 )
                 .text();
-            let title = heading.trim();
+            let title = heading_text(&heading);
             if !title.is_empty() && self.current.title != title {
                 let volume = self.current.volume.clone();
                 self.finish();
-                self.current.title = title.into();
+                self.current.title = title;
                 self.current.volume = volume;
             }
         } else if !self.in_toc {
-            // Before the first resolved TOC target, preserve the file-based fallback.
+            // Discover the fallback heading while walking the untargeted prefix.
             self.finish();
-            self.current.title = doc.select_single("h1,h2,h3,h4,h5,h6").text().trim().into();
         }
         let mut newline = true;
         let mut pending_space = false;
+        let mut pre_depth = 0;
         for root in doc.select("body").nodes() {
-            for n in std::iter::once(*root).chain(root.descendants_it()) {
+            // Visit both edges of blocks so text following a closing tag starts
+            // a new paragraph even when it has no enclosing paragraph of its own.
+            let mut stack = vec![(*root, false)];
+            while let Some((n, closing)) = stack.pop() {
                 if n.is_text() {
                     let text = n.text();
-                    if text.chars().all(|c| c.is_ascii_whitespace()) {
-                        pending_space = !newline;
+                    if pre_depth > 0 {
+                        if newline && !self.current.text.is_empty() {
+                            self.current.text.push('\n');
+                        }
+                        self.current.text.push_str(&text);
+                        newline = false;
+                        pending_space = false;
                         continue;
                     }
-                    if newline && !self.current.text.is_empty() {
-                        self.current.text.push('\n');
-                    } else if pending_space
-                        && !newline
-                        && !text.starts_with(char::is_whitespace)
-                        && !self.current.text.ends_with(char::is_whitespace)
-                    {
-                        self.current.text.push(' ');
+                    for ch in text.chars() {
+                        if ch.is_ascii_whitespace() {
+                            pending_space = true;
+                            continue;
+                        }
+                        if newline {
+                            if !self.current.text.is_empty() {
+                                self.current.text.push('\n');
+                            }
+                        } else if pending_space {
+                            self.current.text.push(' ');
+                        }
+                        self.current.text.push(ch);
+                        pending_space = false;
+                        newline = false;
                     }
-                    pending_space = false;
-                    self.current.text.push_str(&text);
-                    newline = false;
                     continue;
                 }
                 let name = n.node_name();
+                let heading = matches!(
+                    name.as_deref(),
+                    Some("h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+                );
+                if closing {
+                    if name.as_deref() == Some("pre") {
+                        pre_depth -= 1;
+                    }
+                    if heading && !self.in_toc && self.current.title.is_empty() {
+                        self.current.title = heading_text(&n.text());
+                    }
+                    newline = true;
+                    continue;
+                }
                 if let Some(label) = anchors.and_then(|labels| anchor_label(&n, labels)) {
+                    if !self.in_toc
+                        && self.current.title.is_empty()
+                        && !self.current.text.is_empty()
+                    {
+                        self.current.title = "前言".into();
+                    }
                     self.start(label);
                     newline = true;
                 }
-                if matches!(
-                    name.as_deref(),
-                    Some(
-                        "p" | "div"
-                            | "br"
-                            | "li"
-                            | "h1"
-                            | "h2"
-                            | "h3"
-                            | "h4"
-                            | "h5"
-                            | "h6"
-                            | "section"
-                            | "blockquote"
-                            | "tr"
-                            | "article"
-                    )
-                ) {
-                    newline = true;
+                if name.as_deref() == Some("pre") {
+                    pre_depth += 1;
                 }
+                if heading
+                    || matches!(
+                        name.as_deref(),
+                        Some(
+                            "p" | "div"
+                                | "br"
+                                | "li"
+                                | "pre"
+                                | "aside"
+                                | "section"
+                                | "blockquote"
+                                | "tr"
+                                | "article"
+                        )
+                    )
+                {
+                    newline = true;
+                    stack.push((n, true));
+                }
+                stack.extend(n.children_it(true).map(|child| (child, false)));
             }
         }
     }
@@ -691,6 +733,16 @@ fn epub(path: &Path) -> Result<Book, String> {
     };
     let mut book = Book {
         title: meta("title"),
+        languages: opf
+            .descendants()
+            .filter(|n| {
+                n.has_tag_name("language") && n.parent().is_some_and(|p| p.has_tag_name("metadata"))
+            })
+            .filter_map(|n| n.text())
+            .map(str::trim)
+            .filter(|language| !language.is_empty())
+            .map(str::to_owned)
+            .collect(),
         author: meta("creator"),
         description: meta("description"),
         date: meta("date"),
@@ -929,6 +981,45 @@ fn chinese_number(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_wrapping_preserves_paragraphs_and_preformatted_lines() {
+        let mut reader = ChapterReader::default();
+        reader.read(&Document::from(
+            "<h1>Chapter\n  one</h1><p> One\n two <em>three</em>\n  four<br/>Five</p>Six<aside>Note</aside><pre>A\nB</pre>"
+        ), None);
+        reader.finish();
+        assert_eq!(reader.chapters[0].title, "Chapter one");
+        assert_eq!(
+            reader.chapters[0].text,
+            "One two three four\nFive\nSix\nNote\nA\nB"
+        );
+    }
+
+    #[test]
+    fn first_anchor_does_not_supply_the_intro_heading() {
+        let mut toc = Toc::new();
+        add_label(
+            &mut toc,
+            "nav.xhtml",
+            "a.xhtml#first",
+            "First",
+            String::new(),
+            false,
+        )
+        .unwrap();
+        for (prefix, title) in [("", "前言"), ("<h2>Preface</h2>", "Preface")] {
+            let mut reader = ChapterReader::default();
+            let html = format!("{prefix}<p>Introduction</p><h1 id='first'>First</h1><p>Body</p>");
+            reader.read(&Document::from(html), toc.get("a.xhtml"));
+            reader.finish();
+            assert_eq!(reader.chapters.len(), 2);
+            assert_eq!(reader.chapters[0].title, title);
+            assert_eq!(reader.chapters[0].text, "Introduction");
+            assert_eq!(reader.chapters[1].title, "First");
+            assert_eq!(reader.chapters[1].text, "Body");
+        }
+    }
 
     #[test]
     fn collapses_inline_whitespace_without_padding_block_boundaries() {

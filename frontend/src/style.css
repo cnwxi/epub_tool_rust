@@ -838,6 +838,146 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   line-height: 1.45;
 }
 
+/* 单本编辑与批量设置共用任务页的表单和折叠行。 */
+.typeset-fields {
+  min-width: 0;
+  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.typeset-fields:not(.font-advanced-options) {
+  border: 0;
+  padding: 0;
+}
+
+.panel:has(.typeset-fields .font-select.open) {
+  z-index: 60;
+}
+
+.typeset-fields :is(.settings-stack, .item) {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.typeset-fields details {
+  min-width: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.typeset-fields summary {
+  display: flex;
+  gap: var(--layout-gap-2);
+  align-items: center;
+  min-height: 46px;
+  color: var(--text-primary);
+  font-weight: 650;
+  list-style: none;
+  cursor: pointer;
+}
+
+.typeset-fields summary::-webkit-details-marker {
+  display: none;
+}
+
+.typeset-fields summary::after {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 5px 4px auto;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  color: var(--text-secondary);
+  transform: rotate(45deg);
+}
+
+.typeset-settings > details > summary::after {
+  margin-left: 0;
+}
+
+.typeset-fields details[open] > summary::after {
+  margin-block: 4px 0;
+  transform: rotate(225deg);
+}
+
+.typeset-fields summary:hover {
+  background: var(--surface-hover);
+}
+
+.typeset-fields details[open] > summary {
+  color: var(--accent-dark);
+}
+
+.typeset-fields summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.typeset-fields summary + .settings-stack {
+  padding-block: var(--layout-gap-1) var(--layout-gap-3);
+}
+
+.typeset-fields .grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 142px), 1fr));
+  gap: var(--layout-gap-3) var(--layout-gap-2);
+  align-items: end;
+}
+
+.typeset-fields .actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--layout-gap-2);
+}
+
+.typeset-fields .actions > :is(.secondary-btn, .setting-select) {
+  flex: 1 1 auto;
+}
+
+.typeset-fields button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.typeset-fields label:not(.toggle-option, .font-slider-field) {
+  display: grid;
+  gap: var(--layout-gap-2);
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.typeset-fields :is(label > input, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  border: 1px solid var(--border-control);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  border-radius: var(--layout-radius-sm);
+  padding: var(--layout-pad-sm) var(--layout-pad-md);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.typeset-fields textarea {
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.typeset-fields .problem {
+  margin: 0;
+  color: var(--danger);
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .typeset-fields :is(button, .toggle-option, label > input) {
+    min-height: 44px;
+  }
+}
+
 .task-progress {
   display: grid;
   gap: 10px;

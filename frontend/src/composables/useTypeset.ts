@@ -1,4 +1,6 @@
-import { reactive, watch } from "vue";
+import { reactive, ref, watch } from "vue";
+import { open } from "@tauri-apps/plugin-dialog";
+import { useTaskBridge } from "./useTaskBridge";
 import { useTypesetDrafts } from "./useTypesetDrafts";
 import type {
   BookJson,
@@ -12,6 +14,7 @@ import type {
 export type Book = Required<Omit<BookJson, "chapters">> & {
   chapters: Required<ChapterJson>[];
 };
+export type Artwork = Required<ArtworkJson>;
 type Profile = {
   fonts: Required<TypefaceJson>[];
   rules: (Required<StyleRuleJson> & {disabled?: boolean})[];
@@ -23,7 +26,9 @@ const key = "typeset.profile.v1";
 function loadProfile(): Profile {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || "null");
-    if (Array.isArray(saved?.fonts) && Array.isArray(saved.rules)) return saved;
+    if (Array.isArray(saved?.fonts) && Array.isArray(saved.rules)) return {
+      fonts: saved.fonts, rules: saved.rules, noteIcon: saved.noteIcon ?? "", noteCss: saved.noteCss ?? "",
+    };
   } catch {
     /* A damaged profile should not prevent startup. */
   }
@@ -58,7 +63,12 @@ export const chapterRules = [
 export function useTypeset() {
   const chapter = reactive({ selected: "", custom: "" });
   const books = reactive(new Map<string, Book>());
-  const drafts = useTypesetDrafts(books);
+  const imagesByPath = reactive(new Map<string, Artwork[]>());
+  const legacyImages = ref<Artwork[]>([]);
+  const drafts = useTypesetDrafts(books, imagesByPath);
+  function hasEdit(path: string) {
+    return books.has(path) || imagesByPath.has(path);
+  }
   const profile = reactive({
     error: "",
     ads: [
@@ -73,7 +83,6 @@ export function useTypeset() {
     get pattern() {
       return chapter.selected === "custom" ? chapter.custom : chapter.selected;
     },
-    images: [] as Required<ArtworkJson>[],
     css: "",
     edge: "方正",
     fade: 0,
@@ -122,10 +131,54 @@ export function useTypeset() {
     indent: 2,
     drop: false,
   });
+  const busy = ref(false);
+  const slot = ref("body");
+  const { stageSourceForTask } = useTaskBridge();
+  async function addAsset(role: string, mobile: boolean, source?: string, anchor = "", chapterNumber = 0, paragraph = 1) {
+    const font = role === "font";
+    const selected = await open({
+      multiple: false,
+      filters: [
+        font
+          ? { name: "字体", extensions: ["ttf", "otf"] }
+          : { name: "图片", extensions: ["jpg", "jpeg", "png", "webp"] },
+      ],
+    });
+    if (!selected) return;
+    const path = mobile
+      ? await stageSourceForTask(selected, font ? "font" : "image")
+      : selected;
+    if (font) {
+      const used = settings.fonts.find((f) => f.slot === slot.value);
+      if (used) used.path = path;
+      else settings.fonts.push({ slot: slot.value, path });
+    } else if (source) {
+      const current = imagesByPath.get(source) ?? [];
+      const images = role === "cover" ? current.filter(image => image.role !== "cover") : [...current];
+      images.push({
+        role,
+        path,
+        chapters: anchor ? String(chapterNumber) : "",
+        anchor,
+        paragraph,
+        width: 100,
+        align: "none",
+        every: 0,
+        placement: "",
+      });
+      imagesByPath.set(source, images);
+    }
+  }
+
   const profileKey = "typeset.profile.v2";
   try {
     const saved = JSON.parse(localStorage.getItem(profileKey) || "null");
     if (saved) {
+      const oldImages = saved.legacyImages ?? saved.settings?.images;
+      if (Array.isArray(oldImages)) {
+        legacyImages.value = oldImages.filter(image => typeof image?.path === "string")
+          .map(image => ({ placement: "", ...image }));
+      }
       for (const [name, value] of Object.entries(settings)) {
         const stored = saved.settings?.[name];
         if (name === "pattern") continue;
@@ -134,9 +187,7 @@ export function useTypeset() {
         if (Array.isArray(value)
           ? Array.isArray(stored) && stored.every(item => item && typeof item === "object")
           : typeof value === typeof stored) {
-          Object.assign(settings, { [name]: name === "images"
-            ? stored.map((image: ArtworkJson) => ({ placement: "", ...image }))
-            : stored });
+          Object.assign(settings, { [name]: stored });
         }
       }
       if (typeof saved.chapter?.selected === "string" && typeof saved.chapter.custom === "string") {
@@ -151,10 +202,10 @@ export function useTypeset() {
     profile.error = "读取精排配置失败，已使用默认设置。";
   }
   watch(
-    [settings, chapter, () => profile.ads],
+    [settings, chapter, legacyImages, () => profile.ads],
     () => {
       try {
-        localStorage.setItem(profileKey, JSON.stringify({ settings, chapter, ads: profile.ads, tocDefaultOff: true }));
+        localStorage.setItem(profileKey, JSON.stringify({ settings, chapter, ads: profile.ads, legacyImages: legacyImages.value, tocDefaultOff: true }));
         profile.error = "";
       } catch {
         profile.error = "无法保存精排配置，请检查本机存储空间。";
@@ -162,7 +213,7 @@ export function useTypeset() {
     },
     { deep: true },
   );
-  function options(): TypesetOptionsJson {
+  function options(paths: string[]): TypesetOptionsJson {
     const { top, right, bottom, left, spacing, line, indent, drop, titleSize, titleBold, noteBold, noteItalic, ...wire } =
       settings;
     const layout = `body{margin:${top}% ${right}% ${bottom}% ${left}%;line-height:${line}}p{text-indent:${indent}em;margin:${spacing}em 0}`;
@@ -172,15 +223,19 @@ export function useTypeset() {
       rules: wire.rules.filter(r => !r.disabled).map(({disabled, ...rule}) => rule),
       noteCss: `font-weight:${noteBold ? "bold" : "normal"};font-style:${noteItalic ? "italic" : "normal"};` + wire.noteCss,
       css: layout + `h1{font-size:${titleSize || 1.5}em;font-weight:${titleBold ? "bold" : "normal"}}` + wire.css,
-      edits: Array.from(books, ([path, book]) => ({ path, book })),
+      edits: paths.filter(hasEdit).map(path => ({
+        path, book: books.get(path), images: imagesByPath.get(path),
+      })),
     };
   }
   function discardRemoved(paths: string[]) {
-    for (const path of books.keys())
-      if (!paths.includes(path)) {
+    const queued = new Set(paths);
+    for (const path of new Set([...books.keys(), ...imagesByPath.keys()]))
+      if (!queued.has(path)) {
+        imagesByPath.delete(path);
         books.delete(path);
         drafts.positions.delete(path);
       }
   }
-  return { books, settings, chapter, options, discardRemoved, drafts, profile };
+  return { books, imagesByPath, legacyImages, hasEdit, settings, chapter, busy, slot, addAsset, options, discardRemoved, drafts, profile };
 }

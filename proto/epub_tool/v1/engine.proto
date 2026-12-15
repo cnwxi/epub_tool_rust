@@ -76,11 +76,14 @@ message Book {
   repeated Chapter chapters = 8;
   string front_matter = 9;
   string back_matter = 10;
+  repeated string languages = 11;
 }
 
 message BookEdit {
   string path = 1;
   Book book = 2;
+  // Images belong to this input even when the book is read lazily.
+  repeated Artwork images = 3;
 }
 
 message StyleRule {
@@ -115,6 +118,7 @@ message TypesetOptions {
   repeated BookEdit edits = 2;
   repeated StyleRule rules = 3;
   repeated Typeface fonts = 4;
+  // Legacy batch requests only. New clients use BookEdit.images.
   repeated Artwork images = 5;
   string css = 6;
   string note_icon = 7;

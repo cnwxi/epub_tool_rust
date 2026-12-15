@@ -1,4 +1,5 @@
 mod art;
+mod edges;
 #[cfg(test)]
 mod export_tests;
 mod fonts;
@@ -30,8 +31,15 @@ impl EpubTask for TypesetTask {
         let TaskOptions::Typeset(o) = options else {
             return Err("缺少精排参数".into());
         };
+        let edit = o.edit_for(input);
+        // Never fall back to shared images for an unillustrated book in a scoped batch.
+        let artwork = if o.images.is_empty() || o.edits.iter().any(|e| !e.images.is_empty()) {
+            edit.map_or(&[][..], |e| e.images.as_slice())
+        } else {
+            &o.images
+        };
         let loaded;
-        let book = if let Some(b) = o.edited_book(input) {
+        let book = if let Some(b) = edit.and_then(|e| e.book.as_ref()) {
             if !input.is_file() {
                 log(TaskUpdate::message("源文件已不在原位置，使用本机草稿导出"));
             }
@@ -54,7 +62,7 @@ impl EpubTask for TypesetTask {
         )));
         let mut fonts = fonts::Fonts::load(ws, o)?;
         let mut best: Option<(u64, u32, EpubWorkspace)> = None;
-        let mut image_trials = vec![(u64::MAX, 0); o.images.len()];
+        let mut image_trials = vec![(u64::MAX, 0); artwork.len()];
         for step in 0..=5 {
             if step > 0 {
                 let mut next = EpubWorkspace::empty(config.temp_dir());
@@ -68,6 +76,7 @@ impl EpubTask for TypesetTask {
                 ws,
                 book,
                 o,
+                artwork,
                 |_| Some(step),
                 &fonts,
                 best.as_ref().map(|(_, _, saved)| saved),
@@ -130,6 +139,7 @@ impl EpubTask for TypesetTask {
                         &mut mixed,
                         book,
                         o,
+                        artwork,
                         |i| (image_trials[i].1 != selected).then_some(image_trials[i].1),
                         &fonts,
                         Some(ws),
@@ -180,6 +190,7 @@ fn escape(text: &str) -> String {
 }
 struct Package<'a> {
     ws: &'a mut EpubWorkspace,
+    language: &'a str,
     manifest: String,
     spine: String,
 }
@@ -213,7 +224,8 @@ impl Package<'_> {
             self.spine += &format!(r#"<itemref idref="{file}"/>"#);
         }
         let page = format!(
-            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh"><head><title>{}</title><link rel="stylesheet" href="book.css" type="text/css"/></head><body>{html}</body></html>"#,
+            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>{}</title><link rel="stylesheet" href="book.css" type="text/css"/></head><body>{html}</body></html>"#,
+            self.language,
             escape(title)
         );
         self.add(
@@ -233,12 +245,21 @@ fn build(
     ws: &mut EpubWorkspace,
     book: &Book,
     o: &TypesetOptions,
+    artwork: &[Artwork],
     step: impl Fn(usize) -> Option<u32>,
     fonts: &fonts::Fonts,
     previous: Option<&EpubWorkspace>,
 ) -> Result<(), String> {
+    let mut languages = book
+        .languages
+        .iter()
+        .map(|lang| lang.trim())
+        .filter(|lang| !lang.is_empty())
+        .map(escape);
+    let primary = languages.next().unwrap_or_else(|| "zh".into());
     let mut pkg = Package {
         ws,
+        language: &primary,
         manifest: String::new(),
         spine: String::new(),
     };
@@ -255,14 +276,20 @@ fn build(
         .map_or(0, |last_page| {
             last_page / o.toc_background_interval.max(1) as usize + 1
         });
-    for (i, a) in o.images.iter().enumerate() {
+    let mut header_count = 0;
+    for (i, a) in artwork.iter().enumerate() {
+        // Count even headers reused from an earlier compression trial.
+        let header_index = header_count;
+        if a.role == "header" {
+            header_count += 1;
+        }
         if a.role == "toc" && bgs.len() >= background_count {
             continue;
         }
         // During mixed trials the chosen workspace already owns every
         // unchanged image. Copy its spooled bytes without opening the source.
         let (ext, data) = if let Some(tier) = step(i) {
-            let (ext, data) = art::encode(a, o, tier)?;
+            let (ext, data) = art::encode(a, o, tier, header_index)?;
             (ext, Some(data))
         } else {
             let source = previous.ok_or("缺少试排工作区")?;
@@ -460,9 +487,12 @@ fn build(
         format!("urn:isbn:{}", escape(&book.isbn))
     };
     let mut meta = format!(
-        r#"<dc:identifier id="uid">{id}</dc:identifier><dc:language>zh</dc:language><meta property="dcterms:modified">{}</meta>"#,
+        r#"<dc:identifier id="uid">{id}</dc:identifier><dc:language>{primary}</dc:language><meta property="dcterms:modified">{}</meta>"#,
         now.format("%Y-%m-%dT%H:%M:%SZ")
     );
+    for language in languages {
+        meta += &format!("<dc:language>{language}</dc:language>");
+    }
     for (name, value) in [
         ("title", &book.title),
         ("creator", &book.author),
@@ -485,7 +515,7 @@ fn build(
     pkg.add(
         "toc.ncx",
         "application/x-dtbncx+xml",
-        navigation::ncx(book, &id).into_bytes(),
+        navigation::ncx(book, &id, &primary).into_bytes(),
         "",
     )?;
     let opf = format!(

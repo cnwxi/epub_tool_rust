@@ -17,6 +17,7 @@ use font::DecryptFontTask;
 use font::EncryptFontTask;
 use image::{ImageProcessOutcome, ImageTask, ReplaceCoverTask};
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
     time::Instant,
@@ -143,7 +144,10 @@ pub(crate) fn run(
     let mut outputs = Vec::new();
     let mut errors = Vec::new();
     let mut skipped = Vec::new();
-    let mut typeset_outputs = std::collections::HashSet::new();
+    let mut typeset_paths = (request.task_type == TaskType::Typeset).then(|| TypesetPaths {
+        inputs: request.input_files.iter().map(PathBuf::as_path).collect(),
+        outputs: HashSet::new(),
+    });
     for (position, input) in request.input_files.iter().enumerate() {
         let index = position + 1;
         let normalized = input.to_string_lossy().to_string();
@@ -164,34 +168,19 @@ pub(crate) fn run(
         ))?;
         let started = Instant::now();
         let output_existed_before = output.exists();
-        // Once written, the filesystem can identify aliases even on volumes
-        // with different case sensitivity or Unicode normalization rules.
-        let duplicate = request.task_type == TaskType::Typeset
-            && (!typeset_outputs.insert(output.clone())
-                || (output_existed_before
-                    && outputs.iter().any(|previous: &String| {
-                        same_file::is_same_file(previous, &output).unwrap_or(false)
-                    })));
-        let result = if duplicate {
-            Err(format!(
-                "本批次已有同名精排输出，请修改输入文件名：{}",
-                output.display()
-            ))
-        } else {
-            run_file(
-                task.as_ref(),
-                input,
-                &output,
-                &output_suffix,
-                &request.options,
-                config,
-                log_path,
-                request,
-                index,
-                total_files,
-                emit,
-            )
-        };
+        let result = run_file(
+            task.as_ref(),
+            input,
+            &output,
+            &output_suffix,
+            typeset_paths.as_mut(),
+            config,
+            log_path,
+            request,
+            index,
+            total_files,
+            emit,
+        );
         let elapsed = started.elapsed().as_millis();
         match result {
             Ok(TaskOutcome::Success) => {
@@ -291,13 +280,43 @@ pub(crate) fn run(
     Ok(result)
 }
 
+struct TypesetPaths<'a> {
+    inputs: HashSet<&'a Path>,
+    outputs: HashSet<PathBuf>,
+}
+
+impl TypesetPaths<'_> {
+    fn reserve(&mut self, output: &Path) -> Result<(), String> {
+        // Protect skipped inputs and missing draft sources too. Existing paths
+        // can also alias through case folding, Unicode normalization or links.
+        let exists = output.exists();
+        let alias = |path: &Path| same_file::is_same_file(path, output).unwrap_or(false);
+        if self.inputs.contains(output) || (exists && self.inputs.iter().copied().any(alias)) {
+            return Err(format!(
+                "精排输出与本批次输入文件冲突：{}",
+                output.display()
+            ));
+        }
+        if self.outputs.contains(output)
+            || (exists && self.outputs.iter().map(PathBuf::as_path).any(alias))
+        {
+            return Err(format!(
+                "本批次已有同名精排输出，请修改输入文件名：{}",
+                output.display()
+            ));
+        }
+        self.outputs.insert(output.to_owned());
+        Ok(())
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_file(
     task: &dyn EpubTask,
     input: &Path,
     output: &Path,
     output_suffix: &str,
-    options: &TaskOptions,
+    typeset_paths: Option<&mut TypesetPaths<'_>>,
     config: &EngineConfig,
     log_path: &Path,
     request: &TaskSpec,
@@ -305,6 +324,7 @@ fn run_file(
     total_files: usize,
     emit: &mut dyn FnMut(TaskEvent) -> Result<(), String>,
 ) -> Result<TaskOutcome, String> {
+    let options = &request.options;
     if input
         .extension()
         .and_then(|extension| extension.to_str())
@@ -327,6 +347,9 @@ fn run_file(
     }
     if input_has_output_suffix(input, output_suffix) {
         return Ok(TaskOutcome::Skip);
+    }
+    if let Some(paths) = typeset_paths {
+        paths.reserve(output)?;
     }
     let last_file_progress = std::cell::Cell::new(0.0);
     let update_error = std::cell::RefCell::new(None);
@@ -610,7 +633,7 @@ mod tests {
             &input,
             &output,
             "_progress.epub",
-            &TaskOptions::Empty,
+            None,
             &config,
             &log_path,
             &request,

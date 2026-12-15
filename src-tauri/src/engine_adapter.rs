@@ -46,6 +46,7 @@ impl From<wire::Book> for core::Book {
             tags: value.tags,
             front_matter: value.front_matter,
             back_matter: value.back_matter,
+            languages: value.languages,
             chapters: value.chapters.into_iter().map(Into::into).collect(),
         }
     }
@@ -62,6 +63,7 @@ impl From<core::Book> for wire::Book {
             tags: value.tags,
             front_matter: value.front_matter,
             back_matter: value.back_matter,
+            languages: value.languages,
             chapters: value.chapters.into_iter().map(Into::into).collect(),
         }
     }
@@ -71,6 +73,7 @@ impl From<wire::BookEdit> for core::BookEdit {
         Self {
             path: value.path,
             book: value.book.map(Into::into),
+            images: value.images.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -492,6 +495,25 @@ mod tests {
             task.options.replace_cover().unwrap().cover_path_by_file["/cache/book.epub"],
             "/cache/image.cover"
         );
+    }
+
+    #[test]
+    fn typeset_images_do_not_require_an_edited_book() {
+        let wire: RunTaskRequest = serde_json::from_value(serde_json::json!({
+            "taskId": "artwork", "taskType": "TASK_TYPE_TYPESET",
+            "inputFiles": ["a.txt", "b.txt"],
+            "options": {"typeset": {"edits": [{
+                "path": "b.txt", "images": [{"role": "cover", "path": "b.png"}]
+            }]}}
+        }))
+        .unwrap();
+        let TaskOptions::Typeset(options) = task_spec(&wire).unwrap().options else {
+            panic!("expected typeset");
+        };
+        assert!(options.images.is_empty());
+        assert_eq!(options.edits[0].path, "b.txt");
+        assert!(options.edits[0].book.is_none());
+        assert_eq!(options.edits[0].images[0].path, "b.png");
     }
 
     #[test]

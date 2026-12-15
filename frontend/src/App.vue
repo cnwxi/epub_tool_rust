@@ -6,8 +6,10 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import SettingSelect from "./components/SettingSelect.vue";
+import TypesetBookPanel from "./components/TypesetBookPanel.vue";
 import TypesetPanel from "./components/TypesetPanel.vue";
-import { useTypeset } from "./composables/useTypeset";
+import { chapterRules, useTypeset } from "./composables/useTypeset";
 import DropZone from "./components/DropZone.vue";
 import SettingSlider from "./components/SettingSlider.vue";
 import SideNav from "./components/SideNav.vue";
@@ -37,13 +39,7 @@ import type {
   UpdateCheckState,
 } from "./types";
 
-type MasonryCardKey = "task-config" | "font-panel" | "file-queue" | "task-log" | "task-result";
-
-type MasonryCard = {
-  key: MasonryCardKey;
-  weight: number;
-  preferredColumn?: number;
-};
+type MasonryCardKey = "task-config" | "font-panel" | "typeset-book" | "typeset-settings" | "file-queue" | "task-log" | "task-result";
 
 type WireTaskType = NonNullable<NonNullable<TaskRequest["runTask"]>["taskType"]>;
 
@@ -574,6 +570,10 @@ const taskRunning = ref(false);
 const batchExporting = ref(false);
 let cachePruneTimer = 0;
 const studio = useTypeset();
+const splitOptions = [
+  ...chapterRules.map((rule) => ({ label: rule.label, value: rule.pattern })),
+  { label: "自定义正则", value: "custom" },
+];
 watch(() => taskFilesByType.value.typeset.map(file => file.path), paths => studio.discardRemoved(paths));
 const retainedCachePaths = (): string[] => {
   const retained = new Set<string>();
@@ -598,7 +598,14 @@ const retainedCachePaths = (): string[] => {
       }
     }
   }
-  for (const asset of [...studio.settings.images, ...studio.settings.fonts]) retained.add(asset.path);
+  for (const font of studio.settings.fonts) retained.add(font.path);
+  for (const image of studio.legacyImages.value) retained.add(image.path);
+  for (const images of studio.imagesByPath.values()) {
+    for (const image of images) retained.add(image.path);
+  }
+  for (const paths of studio.drafts.assetPaths.values()) {
+    for (const path of paths) retained.add(path);
+  }
   for (const path of studio.drafts.state.paths) retained.add(path);
   return [...retained];
 };
@@ -1008,30 +1015,18 @@ const result = computed<TaskResult | null>({
 const masonryColumnsCount = computed(() => masonryBoardWidth.value >= 760 ? 2 : 1);
 
 const masonryColumns = computed<MasonryCardKey[][]>(() => {
-  const hasFontPanel = isFontTargetTask(activeTask.value);
+  const taskPanels: MasonryCardKey[] = [];
+  if (isFontTargetTask(activeTask.value)) taskPanels.push("font-panel");
+  if (activeTask.value === "typeset") {
+    taskPanels.push("typeset-book", "typeset-settings");
+  }
   if (masonryColumnsCount.value === 1) {
-    const column: MasonryCardKey[] = ["task-config", "file-queue"];
-    if (hasFontPanel) column.push("font-panel");
-    column.push("task-result", "task-log");
-    return [column];
+    return [["task-config", "file-queue", ...taskPanels, "task-result", "task-log"]];
   }
-
-  // 固定主要卡片的列偏好，其余卡片放入预估较短的一列。
-  const cards: MasonryCard[] = [
-    { key: "task-config", weight: 380, preferredColumn: 0 },
-    { key: "file-queue", weight: 300, preferredColumn: 1 },
+  return [
+    ["task-config", ...taskPanels, "task-log"],
+    ["file-queue", "task-result"],
   ];
-  if (hasFontPanel) cards.push({ key: "font-panel", weight: 340, preferredColumn: 0 });
-  cards.push({ key: "task-log", weight: 320, preferredColumn: 0 }, { key: "task-result", weight: 220 });
-
-  const columns: MasonryCardKey[][] = [[], []];
-  const weights = [0, 0];
-  for (const card of cards) {
-    const target = card.preferredColumn ?? (weights[0] <= weights[1] ? 0 : 1);
-    columns[target].push(card.key);
-    weights[target] += card.weight;
-  }
-  return columns;
 });
 
 const activeTaskDescription = computed(() => {
@@ -2054,7 +2049,7 @@ const buildRequest = (taskType: TaskType, requestId: string): TaskRequest => {
       chineseConvert: { direction: newTaskSettings.value.chineseDirection },
     };
   } else if (taskType === "typeset") {
-    runTask.options = { typeset: studio.options() };
+    runTask.options = { typeset: studio.options(taskFiles.map(file => file.path)) };
   } else if (taskType === "replace_cover") {
     runTask.options = {
       replaceCover: {
@@ -3037,6 +3032,9 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                           <span class="file-row-head">
                             <strong>{{ file.name }}</strong>
                             <span v-if="file.path === selectedFilePath" class="file-tag">当前</span>
+                            <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="file-tag">
+                              {{ studio.imagesByPath.get(file.path)?.length }} 张图片
+                            </span>
                           </span>
                           <span class="file-path">{{ file.path }}</span>
                         </button>
@@ -3054,6 +3052,13 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       </div>
                     </div>
                   </article>
+
+                  <TypesetBookPanel v-else-if="card === 'typeset-book'" :studio="studio" :path="selectedFile?.path"
+                    :mobile="isMobile" :running="taskRunning"
+                    @restore="path => { queuePaths([path]); ensureSelectedFile(path); }" />
+
+                  <TypesetPanel v-else-if="card === 'typeset-settings'" :studio="studio" :mobile="isMobile"
+                    :running="taskRunning" />
 
                   <section v-else-if="card === 'font-panel'"
                     class="panel font-panel content-animated-block"
@@ -3152,8 +3157,15 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         </button>
                       </div>
 
-                      <TypesetPanel v-if="activeTask === 'typeset'" :studio="studio" :path="selectedFile?.path" :mobile="isMobile" :running="taskRunning"
-                        @restore="path => { queuePaths([path]); ensureSelectedFile(path); }" />
+                      <fieldset v-if="activeTask === 'typeset'" class="typeset-fields font-advanced-options"
+                        :disabled="studio.busy.value || taskRunning" aria-label="切章设置">
+                        <SettingSelect label="TXT 切章规则" v-model="studio.chapter.selected" :options="splitOptions" />
+                        <label v-if="studio.chapter.selected === 'custom'">
+                          自定义章节正则
+                          <input v-model="studio.chapter.custom" spellcheck="false" placeholder="例如 ^第[0-9]+篇，留空自动识别" />
+                        </label>
+                        <p v-if="studio.books.size" class="muted">已读取的书籍需重新切章才能应用新规则，原分卷会被清除。</p>
+                      </fieldset>
 
                       <button v-if="activeTask === 'replace_cover'" class="secondary-btn wide" type="button"
                         :disabled="taskRunning || !files.length" @click="pickCoverForFiles([...files])">
@@ -3254,7 +3266,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         当前平台尚未接入 ONNX Runtime，字体 OCR 解密暂不可用。
                       </p>
                       <button class="primary-btn wide"
-                        :disabled="taskRunning || isViewingFontLoad || files.length === 0 || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
+                        :disabled="taskRunning || (activeTask === 'typeset' && studio.busy.value) || isViewingFontLoad || files.length === 0 || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
                         type="button" @click="runSelectedTask">
                         {{ taskRunning ? (isViewingRunningTask ? "处理中..." : "其他任务处理中...") : (isViewingFontLoad
                           ? "正在读取字体..." : (activeTask === "decrypt_font" &&
