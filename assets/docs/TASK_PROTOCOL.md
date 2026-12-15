@@ -114,4 +114,4 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 `read_book` 命令接收 `readBook`，返回 `book`。首次读取提供本地 `path` 和可选切章正则 `pattern`。后续操作传入当前 `book`，通过 `action` 选择 `split`、`merge`、`normalize`、`scan` 或 `replace`。扫描结果只含匹配行。
 
-执行使用 `runTask.options.typeset`。空对象按默认版式导出。`edits` 按输入路径关联编辑后的书籍，未编辑文件在核心按需读取。`fonts`、`rules`、`images` 和压缩参数按批共享。图片角色为 `cover`、`header`、`toc`、`inline` 或 `full`。详见[精排说明](TYPESET.md)。
+执行使用 `runTask.options.typeset`。空对象按默认版式导出。`edits` 按输入路径关联 `book` 和 `images`。只指定图片时省略 `book`，由核心按需读取正文。任一条编辑包含图片时，未配图的书保持无图，顶层 `images` 仅兼容没有逐本图片的旧请求。`fonts`、`rules`、版式和压缩参数按批共享。图片角色为 `cover`、`header`、`toc`、`inline` 或 `full`。详见[精排说明](TYPESET.md)。

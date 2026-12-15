@@ -1,18 +1,23 @@
 import { onScopeDispose, reactive, toRaw } from "vue";
-import type { Book } from "./useTypeset";
+import type { Artwork, Book } from "./useTypeset";
 
-type Draft = { book: Book; index: number };
+type Draft = { book?: Book; index: number; images?: Artwork[] };
 
 function openDrafts(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("typeset", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("drafts");
+    const request = indexedDB.open("typeset", 2);
+    request.onupgradeneeded = (event) => {
+      if (event.oldVersion < 1) request.result.createObjectStore("drafts");
+      // Keep cache references accessible without deserializing every book on startup.
+      request.result.createObjectStore("assets");
+    };
     request.onerror = () => reject(request.error);
     request.onsuccess = () => resolve(request.result);
   });
 }
 
-export function useTypesetDrafts(books: Map<string, Book>) {
+export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<string, Artwork[]>) {
+  const assetPaths = new Map<string, string[]>();
   const positions = reactive(new Map<string, number>());
   const state = reactive({
     paths: [] as string[],
@@ -23,20 +28,24 @@ export function useTypesetDrafts(books: Map<string, Book>) {
   const database = openDrafts();
   async function transaction<T>(
     mode: IDBTransactionMode,
-    run: (store: IDBObjectStore) => IDBRequest<T>,
+    run: (store: IDBObjectStore, assets: IDBObjectStore) => IDBRequest<T>,
   ): Promise<T> {
     const db = await database;
     return new Promise((resolve, reject) => {
-      const tx = db.transaction("drafts", mode);
-      const request = run(tx.objectStore("drafts"));
+      const tx = db.transaction(["drafts", "assets"], mode);
+      const request = run(tx.objectStore("drafts"), tx.objectStore("assets"));
       tx.oncomplete = () => resolve(request.result);
       tx.onabort = () => reject(tx.error);
     });
   }
-  transaction("readonly", store => store.getAllKeys())
-    .then(keys => {
-      state.paths = keys.map(String);
-    })
+  transaction("readonly", (store, assets) => {
+    const refs = assets.getAll();
+    refs.onsuccess = () => {
+      for (const { path, paths } of refs.result) assetPaths.set(path, paths);
+    };
+    return store.getAllKeys();
+  })
+    .then(keys => { state.paths = keys.map(String); })
     .catch(() => { state.error = "无法打开本机草稿库，编辑内容仅在当前会话保留。"; })
     .finally(() => { state.ready = true; });
 
@@ -50,8 +59,18 @@ export function useTypesetDrafts(books: Map<string, Book>) {
     pending = undefined;
     writing++;
     try {
-      await transaction("readwrite", store => store.put(draft, path));
-      if (!state.paths.includes(path)) state.paths.push(path);
+      const paths = draft.images?.map(image => image.path) ?? [];
+      if (!draft.book && !paths.length) {
+        await deleteDraft(path);
+      } else {
+        await transaction("readwrite", (store, assets) => {
+          if (paths.length) assets.put({ path, paths }, path);
+          else assets.delete(path);
+          return store.put(draft, path);
+        });
+        assetPaths.set(path, paths);
+        if (!state.paths.includes(path)) state.paths.push(path);
+      }
       state.error = "";
     } catch {
       state.error = "草稿保存失败，请检查本机存储空间后重试。";
@@ -60,11 +79,12 @@ export function useTypesetDrafts(books: Map<string, Book>) {
       state.pending = !!pending || writing > 0;
     }
   }
-  function save(path: string, book: Book, index: number) {
+  function save(path: string, book: Book | undefined, index: number) {
     if (pending && pending.path !== path) void flush();
     positions.set(path, index);
     // Store only the edited book. Vue proxies cannot be cloned by IndexedDB.
-    pending = { path, draft: { book: toRaw(book), index } };
+    const images = imagesByPath.get(path)?.map(image => ({ ...image }));
+    pending = { path, draft: { book: toRaw(book), index, images } };
     state.pending = true;
     window.clearTimeout(timer);
     timer = window.setTimeout(flush, 350);
@@ -83,14 +103,22 @@ export function useTypesetDrafts(books: Map<string, Book>) {
   async function restore(path: string) {
     await flush();
     const draft: Draft = await transaction("readonly", store => store.get(path));
-    if (!draft?.book?.chapters?.length) throw Error("草稿为空或已损坏。");
+    if (!draft?.book?.chapters?.length && !draft?.images?.length) throw Error("草稿为空或已损坏。");
     positions.set(path, draft.index);
-    books.set(path, draft.book);
+    if (draft.book) books.set(path, draft.book);
+    if (draft.images?.length) imagesByPath.set(path, draft.images);
+  }
+  async function deleteDraft(path: string) {
+    await transaction("readwrite", (store, assets) => {
+      assets.delete(path);
+      return store.delete(path);
+    });
+    assetPaths.delete(path);
+    state.paths = state.paths.filter(p => p !== path);
   }
   async function remove(path: string) {
     await flush();
-    await transaction("readwrite", store => store.delete(path));
-    state.paths = state.paths.filter(p => p !== path);
+    await deleteDraft(path);
   }
-  return { state, positions, save, flush, restore, remove };
+  return { state, positions, assetPaths, save, flush, restore, remove };
 }

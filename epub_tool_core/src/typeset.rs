@@ -26,6 +26,8 @@ pub struct Book {
 pub struct BookEdit {
     pub path: String,
     pub book: Option<Book>,
+    #[serde(default)]
+    pub images: Vec<Artwork>,
 }
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct StyleRule {
@@ -101,13 +103,13 @@ pub struct TypesetOptions {
     pub crop_header: bool,
 }
 impl TypesetOptions {
-    pub(crate) fn edited_book(&self, input: &std::path::Path) -> Option<&Book> {
+    pub(crate) fn edit_for(&self, input: &std::path::Path) -> Option<&BookEdit> {
         let path = input.to_string_lossy();
-        self.edits
-            .iter()
-            .find(|edit| edit.path == path)?
-            .book
-            .as_ref()
+        self.edits.iter().find(|edit| edit.path == path)
+    }
+
+    pub(crate) fn edited_book(&self, input: &std::path::Path) -> Option<&Book> {
+        self.edit_for(input)?.book.as_ref()
     }
 }
 

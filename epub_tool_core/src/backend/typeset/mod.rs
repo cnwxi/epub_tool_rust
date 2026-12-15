@@ -30,8 +30,15 @@ impl EpubTask for TypesetTask {
         let TaskOptions::Typeset(o) = options else {
             return Err("缺少精排参数".into());
         };
+        let edit = o.edit_for(input);
+        // Never fall back to shared images for an unillustrated book in a scoped batch.
+        let artwork = if o.images.is_empty() || o.edits.iter().any(|e| !e.images.is_empty()) {
+            edit.map_or(&[][..], |e| e.images.as_slice())
+        } else {
+            &o.images
+        };
         let loaded;
-        let book = if let Some(b) = o.edited_book(input) {
+        let book = if let Some(b) = edit.and_then(|e| e.book.as_ref()) {
             if !input.is_file() {
                 log(TaskUpdate::message("源文件已不在原位置，使用本机草稿导出"));
             }
@@ -54,7 +61,7 @@ impl EpubTask for TypesetTask {
         )));
         let mut fonts = fonts::Fonts::load(ws, o)?;
         let mut best: Option<(u64, u32, EpubWorkspace)> = None;
-        let mut image_trials = vec![(u64::MAX, 0); o.images.len()];
+        let mut image_trials = vec![(u64::MAX, 0); artwork.len()];
         for step in 0..=5 {
             if step > 0 {
                 let mut next = EpubWorkspace::empty(config.temp_dir());
@@ -68,6 +75,7 @@ impl EpubTask for TypesetTask {
                 ws,
                 book,
                 o,
+                artwork,
                 |_| Some(step),
                 &fonts,
                 best.as_ref().map(|(_, _, saved)| saved),
@@ -130,6 +138,7 @@ impl EpubTask for TypesetTask {
                         &mut mixed,
                         book,
                         o,
+                        artwork,
                         |i| (image_trials[i].1 != selected).then_some(image_trials[i].1),
                         &fonts,
                         Some(ws),
@@ -233,6 +242,7 @@ fn build(
     ws: &mut EpubWorkspace,
     book: &Book,
     o: &TypesetOptions,
+    artwork: &[Artwork],
     step: impl Fn(usize) -> Option<u32>,
     fonts: &fonts::Fonts,
     previous: Option<&EpubWorkspace>,
@@ -255,7 +265,7 @@ fn build(
         .map_or(0, |last_page| {
             last_page / o.toc_background_interval.max(1) as usize + 1
         });
-    for (i, a) in o.images.iter().enumerate() {
+    for (i, a) in artwork.iter().enumerate() {
         if a.role == "toc" && bgs.len() >= background_count {
             continue;
         }

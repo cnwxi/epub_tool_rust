@@ -192,11 +192,11 @@ mod tests {
             edits: vec![wire::BookEdit {
                 path: input.clone(),
                 book: Some(book),
-            }],
-            images: vec![wire::Artwork {
-                role: "toc".into(),
-                path: "missing-background.png".into(),
-                ..Default::default()
+                images: vec![wire::Artwork {
+                    role: "toc".into(),
+                    path: "missing-background.png".into(),
+                    ..Default::default()
+                }],
             }],
             target_kb: 1,
             ..Default::default()

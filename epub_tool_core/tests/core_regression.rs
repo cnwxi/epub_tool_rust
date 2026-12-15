@@ -999,6 +999,73 @@ fn typeset_ad_rules_only_remove_matching_body_lines() {
 }
 
 #[test]
+fn typeset_batch_keeps_artwork_with_its_source() {
+    use epub_tool_core::typeset::*;
+    let dir = TestDirectory::new("scoped-artwork");
+    let root = dir.path();
+    let inputs = ["first", "second", "plain"].map(|name| root.join(format!("{name}.txt")));
+    for input in &inputs {
+        fs::write(input, "第一章 开篇\n相同的正文").unwrap();
+    }
+    let edit = |i: usize, width| {
+        let path = root.join(format!("{i}.png"));
+        fs::write(&path, fixture_png(width, 60)).unwrap();
+        let image = |role: &str| Artwork {
+            role: role.into(),
+            path: path.display().to_string(),
+            ..Default::default()
+        };
+        BookEdit {
+            path: inputs[i].display().to_string(),
+            book: None,
+            images: if i == 0 {
+                vec![image("cover"), image("inline")]
+            } else {
+                vec![image("cover")]
+            },
+        }
+    };
+    let options = TypesetOptions {
+        edits: vec![edit(1, 40), edit(0, 80)],
+        images: vec![Artwork {
+            role: "cover".into(),
+            path: "unused-legacy-cover.png".into(),
+            ..Default::default()
+        }],
+        css: "p{line-height:1.8}".into(),
+        target_kb: 1,
+        ..Default::default()
+    };
+    let result = run(
+        TaskSpec {
+            task_id: "scoped".into(),
+            task_type: TaskType::Typeset,
+            input_files: inputs.into(),
+            output_dir: Some(root.into()),
+            options: TaskOptions::Typeset(Box::new(options)),
+        },
+        EngineConfig::new(root.join("scoped.log")),
+        &mut |_| Ok::<_, EngineError>(()),
+    )
+    .unwrap();
+    assert!(result.ok, "{:?}", result.errors);
+    for (name, width, count) in [("first", 80, 2), ("second", 40, 1), ("plain", 0, 0)] {
+        let file = root.join(format!("{name}_typeset.epub"));
+        assert!(archive_text(&file, "book.css").contains("p{line-height:1.8}"));
+        let members = archive_members(&file);
+        assert_eq!(
+            members.iter().filter(|n| n.starts_with("img")).count(),
+            count
+        );
+        assert_eq!(members.contains(&"cover.xhtml".into()), count > 0);
+        if count > 0 {
+            let cover = image::load_from_memory(&archive_bytes(&file, "img0.png")).unwrap();
+            assert_eq!(cover.width(), width);
+        }
+    }
+}
+
+#[test]
 fn typeset_txt_edit_export_and_reimport() {
     use epub_tool_core::{read_book, typeset::*};
     let dir = TestDirectory::new("typeset");
@@ -1033,15 +1100,15 @@ fn typeset_txt_edit_export_and_reimport() {
         edits: vec![BookEdit {
             path,
             book: Some(book),
+            images: ["cover", "header", "full", "inline", "toc"]
+                .map(|role| Artwork {
+                    path: image.to_string_lossy().into_owned(),
+                    role: role.into(),
+                    chapters: "1-1".into(),
+                    ..Default::default()
+                })
+                .into(),
         }],
-        images: ["cover", "header", "full", "inline", "toc"]
-            .map(|role| Artwork {
-                path: image.to_string_lossy().into_owned(),
-                role: role.into(),
-                chapters: "1-1".into(),
-                ..Default::default()
-            })
-            .into(),
         rules: vec![StyleRule {
             pattern: "“[^”]+”".into(),
             bold: true,
@@ -1231,6 +1298,7 @@ fn typeset_missing_source_requires_matching_draft() {
         edits: vec![
             BookEdit {
                 path: other.display().to_string(),
+                images: vec![],
                 book: Some(Book {
                     title: "其他书籍".into(),
                     chapters: vec![Chapter {
@@ -1244,6 +1312,7 @@ fn typeset_missing_source_requires_matching_draft() {
             BookEdit {
                 path: input.display().to_string(),
                 book: None,
+                images: vec![],
             },
         ],
         ..Default::default()
