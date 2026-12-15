@@ -582,7 +582,7 @@ jobs:
           cat >> release-body.md <<'MARKDOWN'
           ## 安装
 
-          桌面发布包内置 small OCR 模型；Android 包不包含字体/OCR 功能。
+          桌面版和 Android 版均支持字体扫描、字体加密和 OCR 字体解密。桌面版内置 PP-OCRv6 small 浮点模型，Android 版内置该模型的 int8 量化版本。
 
           ### Android
 

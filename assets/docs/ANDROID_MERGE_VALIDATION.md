@@ -1,6 +1,8 @@
 # Android 功能合并验证
 
-2026-09-14，本地分支 `merge-android-into-desktop`；修改尚未提交或推送。
+本文记录 2026-09-14 在本地分支 `merge-android-into-desktop` 上的验证结果，当时修改尚未提交或推送。
+
+> Android 版已在此次验证后启用字体扫描、字体加密和 OCR 字体解密。当前模型与打包配置见[构建与打包说明](BUILD_AND_BUNDLE.md)。
 
 ## 集成范围
 

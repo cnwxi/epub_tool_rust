@@ -18,8 +18,9 @@ let result = epub_tool_core::run(spec, config, reporter)?;
 
 ## 功能特性
 
-默认 `font` feature 为桌面端提供字体加密、解密和 OCR 支持。Android 构建使用
-`default-features = false`，省略字体和 ONNX Runtime 依赖树，同时保留 EPUB、图片和文本任务。
+`font` 是默认启用的 Cargo 特性。桌面和 Android 应用都显式启用该特性，支持字体扫描、字体加密和 OCR 字体解密。
+
+单独使用本 crate 时，如无需字体扫描和加解密，可设置 `default-features = false` 并省略 `font`，以免引入 ONNX Runtime 依赖。
 
 ## 开发
 
