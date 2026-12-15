@@ -13,36 +13,15 @@
 
 一个面向 EPUB 批量处理的桌面与 Android 工具，采用 `Tauri 2 + Vue 3 + TypeScript + Rust`。桌面与 Android 共用同一套应用代码和 Rust 任务核心。开发、测试、构建和发布使用 Rust/Node 工具链。文件解密/加密功能处理的是 EPUB 内文件名与资源引用混淆，不提供 [DRM 内容解密](https://github.com/Satsuoni/DeDRM_tools)。
 
-<table>
-  <tr>
-    <th align="center" width="76%">桌面端</th>
-    <th align="center" width="24%">Android</th>
-  </tr>
-  <tr>
-    <td align="center" valign="top">
-      <strong>浅色模式</strong><br>
-      <img src="./assets/img/desktop.png" alt="Epub Tool 桌面端浅色模式" width="100%">
-    </td>
-    <td align="center" valign="top">
-      <strong>浅色模式</strong><br>
-      <img src="./assets/img/mobile.png" alt="Epub Tool Android 浅色模式" width="100%">
-    </td>
-  </tr>
-  <tr>
-    <td align="center" valign="top">
-      <strong>深色模式</strong><br>
-      <img src="./assets/img/desktop-dark.png" alt="Epub Tool 桌面端深色模式" width="100%">
-    </td>
-    <td align="center" valign="top">
-      <strong>深色模式</strong><br>
-      <img src="./assets/img/mobile-dark.png" alt="Epub Tool Android 深色模式" width="100%">
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <a href="./assets/img/desktop.png"><img src="./assets/img/desktop.png" alt="桌面端浅色模式" width="36%"></a>
+    <a href="./assets/img/mobile.png"><img src="./assets/img/mobile.png" alt="Android 浅色模式" width="11.45%"></a>
+  <a href="./assets/img/desktop-dark.png"><img src="./assets/img/desktop-dark.png" alt="桌面端深色模式" width="36%"></a>
+  <a href="./assets/img/mobile-dark.png"><img src="./assets/img/mobile-dark.png" alt="Android 深色模式" width="11.45%"></a>
+</p>
 
 ## 支持的处理能力：
 
-- [`typeset` 书籍精排](assets/docs/TYPESET.md) 将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图。原 EPUB 的样式及图片不会保留。
 - `reformat_epub`：重构 EPUB 目录结构、OPF 清单与资源引用，标准化文件布局
 - `decrypt_epub`：还原 EPUB 内文件名与资源引用混淆，不提供 DRM 内容解密
 - `encrypt_epub`：生成文件名与资源引用混淆版 EPUB
@@ -53,6 +32,7 @@
 - `image_to_webp`：将 EPUB 内 JPG、PNG、BMP 转为 WebP，并同步更新清单和内容引用；旧版阅读器可能不支持 WebP
 - `replace_cover`：为每本 EPUB 指定 JPG、PNG 或 WebP 封面，并同步更新封面清单和内容页引用
 - `chinese_convert`：使用 OpenCC 双向转换可见简体/繁体中文文本，保留资源路径、ID、CSS 与脚本内容
+- [`typeset` 书籍精排](assets/docs/TYPESET.md) 将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图。原 EPUB 的样式及图片不会保留。
 
 ## 当前实现
 
