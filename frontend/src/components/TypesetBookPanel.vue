@@ -76,21 +76,30 @@ watch(
     error.value = scan.value = selection.value = "";
   },
 );
-watch(index, () => (selection.value = ""));
 const adPattern = computed(() => profile.ads
   .filter(rule => rule.enabled && rule.pattern.trim())
   .map(rule => "(?:" + rule.pattern + ")").join("|"));
 const scannedAds = ref(false);
-watch([book, index], ([current, position]) => {
+function resetScan() {
   scannedAds.value = false;
   scan.value = "";
-  if (current && props.path) drafts.save(props.path, current, position);
+}
+watch([() => props.path, index], ([path, position], [previousPath]) => {
+  selection.value = "";
+  resetScan();
+  if (path && path === previousPath && book.value) {
+    drafts.rememberPosition(path, book.value, position);
+  }
+});
+watch([() => props.path, book], ([path, current], [previousPath]) => {
+  resetScan();
+  if (path && path === previousPath && current) drafts.save(path, current, index.value);
 }, { deep: true });
 watch([() => props.path, images], ([path], [previousPath]) => {
   // Switching selection must not rewrite the next book's unopened draft.
   if (path && path === previousPath) drafts.save(path, book.value, index.value);
 }, { deep: true });
-watch(adPattern, () => { scannedAds.value = false; scan.value = ""; });
+watch(adPattern, resetScan);
 async function manageDraft(path: string, remove = false) {
   busy.value = true;
   error.value = "";

@@ -186,6 +186,7 @@ mod tests {
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
         book.front_matter = "书前测试".into();
         book.back_matter = "附录测试".into();
+        book.languages = vec!["zh-Hant".into(), "en".into()];
         book.chapters[0].volume = "上部 › 卷一".into();
         book.chapters[1].text = "修改后的尾段".into();
         let options = wire::TypesetOptions {
@@ -231,7 +232,8 @@ mod tests {
         );
         assert_eq!(events.first().unwrap(), "task.started");
         assert_eq!(events.last().unwrap(), "task.finished");
-        let imported = read(result.outputs[0].clone());
+        let imported: wire::Book = read(result.outputs[0].clone()).into();
+        assert_eq!(imported.languages, ["zh-Hant", "en"]);
         assert_eq!(imported.front_matter, "书前测试");
         assert_eq!(imported.back_matter, "附录测试");
         assert_eq!(imported.chapters.len(), 2);

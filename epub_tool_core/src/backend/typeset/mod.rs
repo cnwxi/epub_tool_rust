@@ -190,6 +190,7 @@ fn escape(text: &str) -> String {
 }
 struct Package<'a> {
     ws: &'a mut EpubWorkspace,
+    language: &'a str,
     manifest: String,
     spine: String,
 }
@@ -223,7 +224,8 @@ impl Package<'_> {
             self.spine += &format!(r#"<itemref idref="{file}"/>"#);
         }
         let page = format!(
-            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh"><head><title>{}</title><link rel="stylesheet" href="book.css" type="text/css"/></head><body>{html}</body></html>"#,
+            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>{}</title><link rel="stylesheet" href="book.css" type="text/css"/></head><body>{html}</body></html>"#,
+            self.language,
             escape(title)
         );
         self.add(
@@ -248,8 +250,16 @@ fn build(
     fonts: &fonts::Fonts,
     previous: Option<&EpubWorkspace>,
 ) -> Result<(), String> {
+    let mut languages = book
+        .languages
+        .iter()
+        .map(|lang| lang.trim())
+        .filter(|lang| !lang.is_empty())
+        .map(escape);
+    let primary = languages.next().unwrap_or_else(|| "zh".into());
     let mut pkg = Package {
         ws,
+        language: &primary,
         manifest: String::new(),
         spine: String::new(),
     };
@@ -477,9 +487,12 @@ fn build(
         format!("urn:isbn:{}", escape(&book.isbn))
     };
     let mut meta = format!(
-        r#"<dc:identifier id="uid">{id}</dc:identifier><dc:language>zh</dc:language><meta property="dcterms:modified">{}</meta>"#,
+        r#"<dc:identifier id="uid">{id}</dc:identifier><dc:language>{primary}</dc:language><meta property="dcterms:modified">{}</meta>"#,
         now.format("%Y-%m-%dT%H:%M:%SZ")
     );
+    for language in languages {
+        meta += &format!("<dc:language>{language}</dc:language>");
+    }
     for (name, value) in [
         ("title", &book.title),
         ("creator", &book.author),
@@ -502,7 +515,7 @@ fn build(
     pkg.add(
         "toc.ncx",
         "application/x-dtbncx+xml",
-        navigation::ncx(book, &id).into_bytes(),
+        navigation::ncx(book, &id, &primary).into_bytes(),
         "",
     )?;
     let opf = format!(

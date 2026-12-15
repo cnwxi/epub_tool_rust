@@ -1176,6 +1176,7 @@ fn typeset_txt_edit_export_and_reimport() {
     })
     .unwrap();
     assert_eq!(imported.author, "作者 & 朋友");
+    assert_eq!(imported.languages, ["zh"]);
     assert_eq!(imported.chapters[0].volume, "上部 › 卷一");
     assert_eq!(imported.chapters.len(), 2);
     assert!(imported.chapters[1].text.contains("再见"));
@@ -1187,6 +1188,43 @@ fn typeset_txt_edit_export_and_reimport() {
         TaskOptions::Typeset(Default::default()),
     );
     assert_eq!(skipped.summary.skipped, 1);
+}
+
+#[test]
+fn typeset_preserves_languages_and_uses_the_first_for_pages_and_ncx() {
+    use epub_tool_core::{read_book, typeset::ReadBookRequest};
+    let dir = TestDirectory::new("typeset-languages");
+    let source = dir.path().join("multilingual.epub");
+    let opf = r#"<package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <dc:title>Sample</dc:title><dc:language> en-GB </dc:language><dc:language>fr</dc:language>
+        </metadata><manifest><item id="chapter" href="Text/chapter.xhtml"/></manifest>
+        <spine><itemref idref="chapter"/></spine></package>"#;
+    write_test_epub_with(&source, &[], Some(("OPS/package.opf", opf)));
+    let (result, _) = run_task(
+        dir.path(),
+        "languages",
+        TaskType::Typeset,
+        source,
+        TaskOptions::Typeset(Box::default()),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let output = Path::new(&result.outputs[0]);
+    for name in ["c1.xhtml", "nav.xhtml", "toc.ncx"] {
+        let xml = archive_text(output, name);
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        assert_eq!(
+            doc.root_element()
+                .attribute(("http://www.w3.org/XML/1998/namespace", "lang")),
+            Some("en-GB"),
+            "{name}"
+        );
+    }
+    let imported = read_book(ReadBookRequest {
+        path: result.outputs[0].clone(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(imported.languages, ["en-GB", "fr"]);
 }
 
 #[test]
@@ -1215,6 +1253,50 @@ fn typeset_reads_chapters_in_the_navigation_document() {
     assert_eq!(book.chapters[0].text, "甲");
     assert_eq!(book.chapters[1].title, "第二章");
     assert_eq!(book.chapters[1].text, "乙");
+}
+
+#[test]
+fn typeset_protects_batch_inputs_and_skips_before_reserving_outputs() {
+    let dir = TestDirectory::new("typeset-protected-inputs");
+    let root = dir.path();
+    let input = root.join("book.txt");
+    let protected = root.join("book_typeset.epub");
+    let other = root.join("other/book_typeset.epub");
+    fs::create_dir(root.join("other")).unwrap();
+    fs::write(&input, "新书").unwrap();
+    write_test_epub(&protected);
+    let original = fs::read(&protected).unwrap();
+    fs::hard_link(&protected, &other).unwrap();
+    let batch = |input_files| {
+        run(
+            TaskSpec {
+                task_id: "protected-inputs".into(),
+                task_type: TaskType::Typeset,
+                input_files,
+                output_dir: Some(root.to_owned()),
+                options: TaskOptions::Typeset(Box::default()),
+            },
+            EngineConfig::new(root.join("protected.log")),
+            |_| Ok::<_, EngineError>(()),
+        )
+        .unwrap()
+    };
+    for files in [
+        vec![input.clone(), protected.clone()],
+        vec![protected.clone(), input.clone()],
+        vec![input, other.clone()],
+    ] {
+        let result = batch(files);
+        assert!(result.outputs.is_empty());
+        assert_eq!(result.summary.skipped, 1);
+        assert_eq!(result.summary.failed, 1);
+        assert!(result.errors[0].message.contains("输入文件冲突"));
+        assert_eq!(fs::read(&protected).unwrap(), original);
+    }
+    let result = batch(vec![protected, other]);
+    assert!(result.ok, "{:?}", result.errors);
+    assert_eq!(result.summary.skipped, 2);
+    assert!(result.outputs.is_empty());
 }
 
 #[test]

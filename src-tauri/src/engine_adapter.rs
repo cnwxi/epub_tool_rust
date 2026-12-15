@@ -46,6 +46,7 @@ impl From<wire::Book> for core::Book {
             tags: value.tags,
             front_matter: value.front_matter,
             back_matter: value.back_matter,
+            languages: value.languages,
             chapters: value.chapters.into_iter().map(Into::into).collect(),
         }
     }
@@ -62,6 +63,7 @@ impl From<core::Book> for wire::Book {
             tags: value.tags,
             front_matter: value.front_matter,
             back_matter: value.back_matter,
+            languages: value.languages,
             chapters: value.chapters.into_iter().map(Into::into).collect(),
         }
     }

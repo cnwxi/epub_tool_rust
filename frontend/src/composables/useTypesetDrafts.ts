@@ -89,6 +89,12 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
     window.clearTimeout(timer);
     timer = window.setTimeout(flush, 350);
   }
+  function rememberPosition(path: string, book: Book, index: number) {
+    // A deleted draft stays open in the editor. Navigation alone must not recreate it.
+    positions.set(path, index);
+    if (pending?.path === path) pending.draft.index = index;
+    else if (state.paths.includes(path)) save(path, book, index);
+  }
   function onVisibility() {
     if (document.hidden) void flush();
   }
@@ -120,5 +126,5 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
     await flush();
     await deleteDraft(path);
   }
-  return { state, positions, assetPaths, save, flush, restore, remove };
+  return { state, positions, assetPaths, save, rememberPosition, flush, restore, remove };
 }

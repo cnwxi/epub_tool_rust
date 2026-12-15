@@ -76,6 +76,7 @@ message Book {
   repeated Chapter chapters = 8;
   string front_matter = 9;
   string back_matter = 10;
+  repeated string languages = 11;
 }
 
 message BookEdit {

@@ -21,6 +21,8 @@ pub struct Book {
     pub front_matter: String,
     #[serde(default)]
     pub back_matter: String,
+    #[serde(default)]
+    pub languages: Vec<String>,
 }
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct BookEdit {
