@@ -1,4 +1,5 @@
 mod art;
+mod edges;
 #[cfg(test)]
 mod export_tests;
 mod fonts;
@@ -265,14 +266,20 @@ fn build(
         .map_or(0, |last_page| {
             last_page / o.toc_background_interval.max(1) as usize + 1
         });
+    let mut header_count = 0;
     for (i, a) in artwork.iter().enumerate() {
+        // Count even headers reused from an earlier compression trial.
+        let header_index = header_count;
+        if a.role == "header" {
+            header_count += 1;
+        }
         if a.role == "toc" && bgs.len() >= background_count {
             continue;
         }
         // During mixed trials the chosen workspace already owns every
         // unchanged image. Copy its spooled bytes without opening the source.
         let (ext, data) = if let Some(tier) = step(i) {
-            let (ext, data) = art::encode(a, o, tier)?;
+            let (ext, data) = art::encode(a, o, tier, header_index)?;
             (ext, Some(data))
         } else {
             let source = previous.ok_or("缺少试排工作区")?;

@@ -25,9 +25,6 @@ impl Typography {
             ".header{{margin-top:{}em;margin-bottom:{}em;{horizontal}}}",
             o.header_top, o.header_margin
         );
-        if o.header_height > 0 {
-            css += &format!(".header{{max-height:{}px}}", o.header_height)
-        }
         let slot = Regex::new("^[a-zA-Z0-9_-]+$").unwrap();
         css += faces;
         for (selector, family, size, color) in [

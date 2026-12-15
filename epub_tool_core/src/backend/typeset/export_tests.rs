@@ -198,6 +198,33 @@ fn xml(ws: &EpubWorkspace, name: &str) -> String {
 }
 
 #[test]
+fn only_header_positions_affect_the_mask_and_rotation_reuses_it() {
+    let make = |images| {
+        export(TypesetOptions {
+            images,
+            edge: "晕染".into(),
+            header_rotation: 1,
+            ..Default::default()
+        })
+    };
+    let first = make(vec![image("header"), image("header")]);
+    let second = make(vec![
+        image("cover"),
+        image("header"),
+        image("inline"),
+        image("header"),
+    ]);
+    let asset = |ws: &EpubWorkspace, i| ws.read_member(&format!("img{i}.png")).unwrap();
+    assert_ne!(asset(&first, 0), asset(&first, 1));
+    assert_eq!(asset(&first, 0), asset(&second, 1));
+    assert_eq!(asset(&first, 1), asset(&second, 3));
+    for (chapter, i) in [(1, 1), (2, 3), (3, 1)] {
+        assert!(xml(&second, &format!("c{chapter}.xhtml"))
+            .contains(&format!(r#"class="header" src="img{i}.png""#)));
+    }
+}
+
+#[test]
 fn default_omits_directory_pages_and_never_opens_unused_backgrounds() {
     let missing = Artwork {
         role: "toc".into(),

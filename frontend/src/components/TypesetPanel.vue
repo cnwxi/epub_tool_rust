@@ -239,7 +239,11 @@ async function addFont() {
               }}
             </button>
           </div>
-          <SettingToggle v-model="s.trim">裁去章头图透明边缘和底部留白</SettingToggle>
+          <p v-if="!['方正', '胶片'].includes(s.edge)" class="muted">
+            预览展示第一张章头图的效果。后续图片的边缘会随排列顺序变化。
+            <template v-if="s.edge === '云边'">云边自带底部渐隐，填 0 使用默认高度 18%。</template>
+          </p>
+          <SettingToggle v-model="s.trim">添加边缘效果前裁去原图透明边缘和底部留白</SettingToggle>
           <SettingToggle v-model="s.cropHeader">按设定宽高比居中裁切章头图</SettingToggle>
           <SettingToggle v-model="s.cropFull">全屏图超过最大高度时裁去底部</SettingToggle>
           <p class="muted">尺寸填 0 表示不限。默认等比缩小，不放大原图。章头图裁切需要同时设置宽度和高度。</p>
@@ -333,6 +337,7 @@ async function addFont() {
 .edges img {
   width: 100%;
   aspect-ratio: 2;
+  object-fit: contain;
 }
 
 .edges button[aria-pressed="true"] {

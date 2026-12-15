@@ -25,86 +25,109 @@ pub fn applies(a: &Artwork, n: usize) -> Result<bool, String> {
     Ok(found)
 }
 
-fn mask(img: DynamicImage, o: &TypesetOptions) -> DynamicImage {
-    let mut data = img.into_rgba8();
+// Fit the entire photograph inside the frame, including when the output
+// dimensions have already been reduced by a compression trial.
+fn film(data: image::RgbaImage) -> image::RgbaImage {
     let (w, h) = data.dimensions();
-    let fade = o.fade.min(100) as f32 / 100.;
-    for (x, y, p) in data.enumerate_pixels_mut() {
-        let u = (x as f32 + 0.5) / w as f32;
-        let v = (y as f32 + 0.5) / h as f32;
-        let side = u.min(1. - u);
-        let top = v.min(1. - v);
-        let rim = side.min(top);
-        let noise = (x.wrapping_mul(374761393) ^ y.wrapping_mul(668265263)).wrapping_mul(1274126177)
-            as f32
-            / u32::MAX as f32;
-        let wave = (u * 32.).sin() * 0.026 + (u * 63.).cos() * 0.018;
-        let oval = 1. - ((2. * u - 1.).powi(2) + (2. * v - 1.).powi(2)).sqrt();
-        let alpha = match o.edge.as_str() {
-            "云边" => (1. - v + wave - 0.06) * 45.,
-            "雾边" => (1. - v + wave) * 3.,
-            "拖墨" => (1. - v - 0.1 * u + wave - noise * 0.04) * 18.,
-            "糙圆" => (oval - noise * 0.09) * 30.,
-            "晕染" => (oval + wave + noise * 0.17) * 3.,
-            "胶片" if top < 0.09 => {
-                p.0 = [26, 26, 26, 255];
-                if top > 0.025 && top < 0.065 && (u * 24.).fract() < 0.5 {
-                    0.
-                } else {
-                    1.
+    let border = (h / 17).min(w / 5);
+    if border == 0 {
+        return data;
+    }
+    let photo = DynamicImage::ImageRgba8(data)
+        .resize(w - 2 * border, h - 3 * border, FilterType::Lanczos3)
+        .into_rgba8();
+    let width = photo.width() + 2 * border;
+    let height = photo.height() + 3 * border;
+    let mut frame = image::RgbaImage::from_pixel(width, height, image::Rgba([15, 15, 15, 255]));
+    image::imageops::replace(
+        &mut frame,
+        &photo,
+        border.into(),
+        (border + border / 2).into(),
+    );
+    let hole_w = (border / 2).max(1);
+    let hole_h = (border / 3).max(1);
+    let radius = border / 10;
+    let count = photo.width().div_ceil(2 * hole_w);
+    let start = (width - (2 * count - 1) * hole_w) / 2;
+    for i in 0..count {
+        for y in 0..hole_h {
+            for x in 0..hole_w {
+                let dx = radius.saturating_sub(x.min(hole_w - x - 1));
+                let dy = radius.saturating_sub(y.min(hole_h - y - 1));
+                if dx * dx + dy * dy <= radius * radius {
+                    let px = start + i * 2 * hole_w + x;
+                    let py = border / 4 + y;
+                    for row in [py, height - 1 - py] {
+                        frame.put_pixel(px, row, image::Rgba([245, 245, 245, 255]));
+                    }
                 }
             }
-            "撕边" => (side - 0.03 - 0.018 * (v * 41.).sin() - noise * 0.016) * 120.,
-            "撕框" => (rim - 0.04 - wave * 0.5 - noise * 0.018) * 100.,
-            "笔刷" => (rim - 0.05 * (v * 175.).sin().abs() - noise * 0.035) * 22.,
-            "毛边" => (rim - noise * 0.04) * 65.,
-            _ => 1.,
-        };
-        let bottom = if fade > 0. {
-            ((1. - v) / fade).min(1.)
-        } else {
-            1.
-        };
-        p[3] = (p[3] as f32 * alpha.clamp(0., 1.) * bottom).round() as u8;
+        }
     }
+    frame
+}
+
+fn mask(img: DynamicImage, o: &TypesetOptions, header_index: usize) -> DynamicImage {
+    // Trim the source before adding soft edges. A white-page brightness
+    // threshold applied afterwards would cut through the gradient.
+    let mut data = img.into_rgba8();
     if o.trim {
-        let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
-        for (x, y, _) in data.enumerate_pixels().filter(|(_, _, p)| p[3] > 40) {
-            left = left.min(x.saturating_sub(2));
-            top = top.min(y.saturating_sub(2));
-            right = right.max((x + 3).min(w));
-            bottom = bottom.max((y + 3).min(h));
-        }
-        if right.saturating_sub(left) < (w * 3).div_ceil(10)
-            || bottom.saturating_sub(top) < h.div_ceil(5)
-        {
-            return DynamicImage::ImageRgba8(data);
-        }
-        // Measure darkness against a white page, keeping at least 60% of the image.
-        let limit = top + ((bottom - top) * 3).div_ceil(5);
-        let mut end = bottom;
-        while end > limit {
-            let darkness: u64 = (left..right)
-                .map(|x| {
-                    let [r, g, b, a] = data.get_pixel(x, end - 1).0.map(u64::from);
-                    (25500 - 30 * r - 59 * g - 11 * b) * a
-                })
-                .sum();
-            if darkness > 15 * 255 * 100 * u64::from(right - left) {
-                break;
+        data = trim(data);
+    }
+    if o.edge == "胶片" {
+        data = film(data);
+    }
+    super::edges::apply(&mut data, &o.edge, o.fade, header_index);
+    // The cloud already includes a gradient, controlled by its strip height.
+    if o.fade > 0 && o.edge != "云边" {
+        let span = data.height() as f32 * o.fade.min(100) as f32 / 100.;
+        for (y, row) in data.rows_mut().rev().take(span.ceil() as usize).enumerate() {
+            let factor = ((y as f32 + 0.5) / span).min(1.);
+            for p in row {
+                p[3] = (p[3] as f32 * factor).round() as u8;
             }
-            end -= 1;
-        }
-        if end == limit {
-            end = bottom;
-        }
-        if (left, top, right, end) != (0, 0, w, h) {
-            return DynamicImage::ImageRgba8(
-                image::imageops::crop_imm(&data, left, top, right - left, end - top).to_image(),
-            );
         }
     }
     DynamicImage::ImageRgba8(data)
+}
+
+fn trim(data: image::RgbaImage) -> image::RgbaImage {
+    let (w, h) = data.dimensions();
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    for (x, y, _) in data.enumerate_pixels().filter(|(_, _, p)| p[3] > 40) {
+        left = left.min(x.saturating_sub(2));
+        top = top.min(y.saturating_sub(2));
+        right = right.max((x + 3).min(w));
+        bottom = bottom.max((y + 3).min(h));
+    }
+    if right.saturating_sub(left) < (w * 3).div_ceil(10)
+        || bottom.saturating_sub(top) < h.div_ceil(5)
+    {
+        return data;
+    }
+    // Measure darkness against a white page, keeping at least 60% of the image.
+    let limit = top + ((bottom - top) * 3).div_ceil(5);
+    let mut end = bottom;
+    while end > limit {
+        let darkness: u64 = (left..right)
+            .map(|x| {
+                let [r, g, b, a] = data.get_pixel(x, end - 1).0.map(u64::from);
+                (25500 - 30 * r - 59 * g - 11 * b) * a
+            })
+            .sum();
+        if darkness > 15 * 255 * 100 * u64::from(right - left) {
+            break;
+        }
+        end -= 1;
+    }
+    if end == limit {
+        end = bottom;
+    }
+    if (left, top, right, end) != (0, 0, w, h) {
+        return image::imageops::crop_imm(&data, left, top, right - left, end - top).to_image();
+    }
+    data
 }
 
 fn palette(img: DynamicImage, colors: u32) -> Result<Vec<u8>, String> {
@@ -243,6 +266,7 @@ pub(super) fn encode(
     a: &Artwork,
     o: &TypesetOptions,
     step: u32,
+    header_index: usize,
 ) -> Result<(&'static str, ImageData), String> {
     use std::io::{BufReader, Seek};
     let mut input =
@@ -275,7 +299,7 @@ pub(super) fn encode(
         .map_err(|e| e.to_string())?;
     let mut img = geometry.apply(decoded);
     if masking {
-        img = mask(img, o);
+        img = mask(img, o, header_index);
     }
     let mut alpha = [0u64; 256];
     if img.color().has_alpha() {
@@ -285,7 +309,13 @@ pub(super) fn encode(
         }
     }
     let transparent = alpha[..255].iter().any(|n| *n > 0);
-    let threshold = u64::from(img.width()) * u64::from(img.height()) / 2000;
+    // Thin strokes may span hundreds of alpha levels with only a handful
+    // of pixels at each level. Quantizing those edges erases the strokes.
+    let threshold = if masking {
+        0
+    } else {
+        u64::from(img.width()) * u64::from(img.height()) / 2000
+    };
     let gradient = alpha.iter().filter(|n| **n > threshold).count() > 3;
     let encoded = if transparent || (format == ImageFormat::Png && quality == 100) {
         if colors > 0 && !gradient {
@@ -390,8 +420,8 @@ mod tests {
             colors: 32,
             ..Default::default()
         };
-        let expected = mask(image::open(&a.path).unwrap(), &o).into_rgba8();
-        let (ext, ImageData::Encoded(bytes)) = encode(&a, &o, 5).unwrap() else {
+        let expected = mask(image::open(&a.path).unwrap(), &o, 0).into_rgba8();
+        let (ext, ImageData::Encoded(bytes)) = encode(&a, &o, 5, 0).unwrap() else {
             panic!("未应用渐隐")
         };
         assert_eq!(ext, "png");
@@ -417,11 +447,48 @@ mod tests {
                 [10, 20, 30, 255]
             })
         });
-        let out = mask(source.into(), &options);
+        let out = mask(source.into(), &options, 0);
         assert_eq!((out.width(), out.height()), (32, 28));
         let blank = image::RgbaImage::from_pixel(40, 40, image::Rgba([255; 4]));
-        assert_eq!(mask(blank.into(), &options).height(), 40);
+        assert_eq!(mask(blank.into(), &options, 0).height(), 40);
     }
+    #[test]
+    fn soft_edges_survive_trim_and_preserve_source_alpha() {
+        let source = image::RgbaImage::from_pixel(240, 120, image::Rgba([20, 30, 40, 128]));
+        let render = |edge: &str, fade| {
+            mask(
+                source.clone().into(),
+                &TypesetOptions {
+                    edge: edge.into(),
+                    fade,
+                    trim: true,
+                    ..Default::default()
+                },
+                0,
+            )
+            .into_rgba8()
+        };
+        let cloud = render("云边", 0);
+        assert_eq!(cloud.dimensions(), source.dimensions());
+        assert_eq!(cloud, render("云边", 18));
+        assert!(cloud.pixels().all(|p| p[3] <= 128));
+        assert!(cloud.rows().next_back().unwrap().all(|p| p[3] < 5));
+        assert_eq!(cloud.get_pixel(120, 90)[3], 128);
+        // A deeper fade reaches above the default band. The exact height
+        // of a lobe varies across the row.
+        assert!(render("云边", 40)
+            .rows()
+            .take(98)
+            .flatten()
+            .any(|p| p[3] < 128));
+        let mist = render("雾边", 0);
+        assert!(mist.rows().next().unwrap().any(|p| p[3] < 64));
+        assert_eq!(mist.get_pixel(120, 60)[3], 128);
+        let paper = render("毛边", 0);
+        assert!(paper.rows().take(110).flatten().all(|p| p[3] == 128));
+        assert!(paper.rows().next_back().unwrap().any(|p| p[3] < 64));
+    }
+
     #[test]
     fn header_masks_preserve_dimensions() {
         let source = DynamicImage::ImageRgba8(image::RgbaImage::from_fn(168, 84, |x, y| {
@@ -446,8 +513,21 @@ mod tests {
                     edge: edge.into(),
                     ..Default::default()
                 },
+                0,
             );
-            assert_eq!((preview.width(), preview.height()), (168, 84));
+            if edge == "胶片" {
+                assert!(preview.width() <= 168 && preview.height() <= 84);
+                let photo = preview.as_rgba8().unwrap();
+                assert_eq!(photo.get_pixel(0, 42).0, [15, 15, 15, 255]);
+                assert!(photo
+                    .rows()
+                    .next()
+                    .unwrap()
+                    .chain(photo.rows().nth(1).unwrap())
+                    .any(|p| p[0] == 245));
+            } else {
+                assert_eq!((preview.width(), preview.height()), (168, 84));
+            }
             if let Some(dir) = std::env::var_os("EPUB_TOOL_EDGE_PREVIEW_DIR") {
                 preview
                     .save(std::path::Path::new(&dir).join(format!("{edge}.png")))
