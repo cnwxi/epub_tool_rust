@@ -4,7 +4,7 @@
 // 纯常量与纯函数，不能依赖 xtask 或应用自身的 crate。
 //
 // 版本必须与 `epub_tool_core/Cargo.toml` 中 `ort` 的 API 级别保持一致：
-// `ort 2.0.0-rc.12` 请求 `GetApi(24)`，因此这里固定使用 ORT 1.24.3。
+// `ort 2.0.0-rc.15` 请求 `GetApi(24)`，因此这里固定使用 ORT 1.24.3。
 // `ort-sys` 自带的 Android 预编译包只覆盖 `aarch64-linux-android`，
 // 所以四个 ABI 统一改用微软官方 AAR 中的 `libonnxruntime.so`。
 

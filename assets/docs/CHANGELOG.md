@@ -2,6 +2,9 @@
 
 ### 未发布
 
+升级 `ort` 与 `ort-sys` 至 `2.0.0-rc.15`，修复 Rust 1.100 下 Windows ARM64 因 Cargo 不再创建 `deps` 输出目录导致的构建失败。Android 仍通过 `api-24` 接入官方 ONNX Runtime 1.24.3 AAR，保留四 ABI、NNAPI 与 XNNPACK 支持；macOS 仍使用 1.24.3 静态库。<br>
+适配新版 `ort` 的显式 Environment 与 Session 创建接口，Android 执行提供程序仅在 Android 目标编译。<br>
+
 ### 26.12.23
 项目和 CI 使用的 Rust 工具链从 `1.99.1` 升级到 `1.100.1`。<br>
 任务生成 EPUB 时仍可覆盖同名产物。新文件完整写入后才替换旧产物，写入失败时保留旧文件。<br>

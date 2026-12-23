@@ -883,8 +883,8 @@ impl OnnxGlyphOcrBackend {
         if max_image_width == 0 {
             return Err("OCR 最大图像宽度必须大于零".to_string());
         }
-        initialize_onnx_runtime()?;
-        let session = create_ocr_session(model_path)?;
+        let environment = initialize_onnx_runtime()?;
+        let session = create_ocr_session(&environment, model_path)?;
         Ok(Self {
             session,
             config,
@@ -1036,9 +1036,16 @@ fn parse_yaml_scalar(value: &str) -> String {
     value.to_string()
 }
 
-fn initialize_onnx_runtime() -> Result<(), String> {
-    ort::init().commit();
-    Ok(())
+fn initialize_onnx_runtime() -> Result<ort::environment::Environment, String> {
+    static ENVIRONMENT: std::sync::OnceLock<Result<ort::environment::Environment, String>> =
+        std::sync::OnceLock::new();
+    ENVIRONMENT
+        .get_or_init(|| {
+            ort::init()
+                .build()
+                .map_err(|error| format!("初始化 ONNX Runtime 环境失败: {error}"))
+        })
+        .clone()
 }
 
 fn ocr_thread_count() -> usize {
@@ -1050,9 +1057,11 @@ fn ocr_thread_count() -> usize {
 /// CPU session shared by desktop and as the Android fallback. Glyph inference
 /// is tiny and latency-sensitive, so more than four intra-op threads only adds
 /// synchronization and arena overhead.
-fn cpu_session_builder() -> Result<ort::session::builder::SessionBuilder, String> {
+fn cpu_session_builder(
+    environment: &ort::environment::Environment,
+) -> Result<ort::session::builder::SessionBuilder, String> {
     let threads = ocr_thread_count();
-    Session::builder()
+    Session::builder(environment)
         .map_err(|error| format!("创建 ONNX OCR Session 失败: {error}"))?
         .with_intra_threads(threads)
         .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
@@ -1070,9 +1079,12 @@ fn cpu_session_builder() -> Result<ort::session::builder::SessionBuilder, String
 /// without `error_on_failure` a failed NNAPI registration still returns an Ok
 /// builder that commits a CPU session, so XNNPACK would never be attempted and
 /// the log would misreport NNAPI.
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn build_android_session(model_path: &Path) -> Result<Session, String> {
-    match cpu_session_builder()?.with_execution_providers([ort::ep::NNAPI::default()
+#[cfg(target_os = "android")]
+fn build_android_session(
+    environment: &ort::environment::Environment,
+    model_path: &Path,
+) -> Result<Session, String> {
+    match cpu_session_builder(environment)?.with_execution_providers([ort::ep::NNAPI::default()
         .with_disable_cpu(true)
         .build()
         .error_on_failure()])
@@ -1087,7 +1099,7 @@ fn build_android_session(model_path: &Path) -> Result<Session, String> {
         Err(error) => eprintln!("NNAPI OCR 注册失败，尝试 XNNPACK: {error}"),
     }
     let threads = std::num::NonZeroUsize::new(ocr_thread_count());
-    let builder = Session::builder()
+    let builder = Session::builder(environment)
         .map_err(|error| format!("创建 ONNX OCR Session 失败: {error}"))?
         .with_intra_op_spinning(false)
         .map_err(|error| format!("配置 ONNX OCR 线程失败: {error}"))?
@@ -1122,17 +1134,20 @@ fn build_android_session(model_path: &Path) -> Result<Session, String> {
 /// Builds the OCR session. Android tries NNAPI, then XNNPACK, and always keeps
 /// CPU as the final fallback so a device or model/EP combination that cannot
 /// initialize still runs OCR.
-fn create_ocr_session(model_path: &Path) -> Result<Session, String> {
+fn create_ocr_session(
+    environment: &ort::environment::Environment,
+    model_path: &Path,
+) -> Result<Session, String> {
     #[cfg(target_os = "android")]
     if std::env::var_os("EPUB_TOOL_OCR_DISABLE_EP").is_none() {
-        match build_android_session(model_path) {
+        match build_android_session(environment, model_path) {
             Ok(session) => return Ok(session),
             Err(error) => {
                 eprintln!("Android OCR 执行提供程序不可用，回退 CPU: {error}");
             }
         }
     }
-    cpu_session_builder()?
+    cpu_session_builder(environment)?
         .commit_from_file(model_path)
         .map_err(|error| format!("加载 ONNX OCR 模型失败 {}: {error}", model_path.display()))
 }
@@ -1142,8 +1157,8 @@ pub fn infer_onnx_ctc(
     model_path: &Path,
     tensor: &OcrImageTensor,
 ) -> Result<OcrCtcPrediction, String> {
-    initialize_onnx_runtime()?;
-    let mut session = Session::builder()
+    let environment = initialize_onnx_runtime()?;
+    let mut session = Session::builder(&environment)
         .map_err(|error| format!("创建 ONNX OCR Session 失败: {error}"))?
         .commit_from_file(model_path)
         .map_err(|error| format!("加载 ONNX OCR 模型失败 {}: {error}", model_path.display()))?;
