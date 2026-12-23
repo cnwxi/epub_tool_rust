@@ -931,6 +931,10 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   gap: var(--layout-gap-2);
 }
 
+.typeset-fields .preset-create-row {
+  align-items: end;
+}
+
 .typeset-fields .actions > :is(.secondary-btn, .setting-select) {
   flex: 1 1 auto;
 }

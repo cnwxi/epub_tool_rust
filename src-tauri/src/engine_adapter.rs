@@ -77,6 +77,39 @@ impl From<wire::BookEdit> for core::BookEdit {
         }
     }
 }
+
+impl TryFrom<wire::ChapterPreviewRequest> for core::ChapterPreviewRequest {
+    type Error = String;
+
+    fn try_from(value: wire::ChapterPreviewRequest) -> Result<Self, Self::Error> {
+        Ok(Self {
+            index: value.index,
+            chapter: value.chapter.ok_or("缺少预览章节")?.into(),
+            language: value.language,
+            options: value.options.ok_or("缺少精排预览参数")?.into(),
+            artwork: value.artwork.into_iter().map(Into::into).collect(),
+        })
+    }
+}
+
+impl From<core::ChapterPreview> for wire::ChapterPreview {
+    fn from(value: core::ChapterPreview) -> Self {
+        Self {
+            language: value.language,
+            html: value.html,
+            css: value.css,
+            assets: value
+                .assets
+                .into_iter()
+                .map(|asset| wire::ChapterPreviewAsset {
+                    name: asset.name,
+                    data: asset.data,
+                })
+                .collect(),
+            omitted_assets: value.omitted_assets,
+        }
+    }
+}
 impl From<wire::StyleRule> for core::StyleRule {
     fn from(value: wire::StyleRule) -> Self {
         Self {

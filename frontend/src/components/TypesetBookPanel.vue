@@ -2,9 +2,10 @@
 import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { Book, useTypeset } from "../composables/useTypeset";
-import type { EngineRequestJson } from "../generated/epub_tool/v1/engine_pb";
+import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v1/engine_pb";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
+import TypesetChapterPreview from "./TypesetChapterPreview.vue";
 
 const props = defineProps<{
   studio: ReturnType<typeof useTypeset>;
@@ -59,6 +60,22 @@ const index = ref(drafts.positions.get(props.path || "") ?? 0),
   replacement = ref(""),
   regex = ref(false);
 const chapter = computed(() => book.value?.chapters[index.value]);
+const previewOpen = ref(true);
+const editingChapter = ref(false);
+const previewArtwork = computed(() => {
+  if (images.value.length || props.studio.imagesByPath.size > 0) return images.value;
+  return legacyImages.value;
+});
+const previewRequest = computed<ChapterPreviewRequestJson | undefined>(() => {
+  if (!chapter.value) return undefined;
+  return {
+    index: index.value,
+    chapter: chapter.value,
+    language: book.value?.languages.find(language => language.trim()),
+    options: props.studio.options([]),
+    artwork: previewArtwork.value,
+  };
+});
 const chapters = computed(
   () =>
     book.value?.chapters.map((c, value) => ({
@@ -355,8 +372,8 @@ async function addIllustration() {
               <label>书后说明<textarea v-model="book.backMatter" rows="4" /></label>
             </div>
           </details>
-          <details open>
-            <summary>章节编辑（共 {{ book.chapters.length }} 章）</summary>
+          <details open @toggle="previewOpen = ($event.currentTarget as HTMLDetailsElement).open">
+            <summary>章节编辑与预览（共 {{ book.chapters.length }} 章）</summary>
             <div class="settings-stack">
               <SettingSelect
                 label="当前章节"
@@ -371,6 +388,17 @@ async function addIllustration() {
                       placeholder="上部 › 第一卷" /></label
                   ><label>章名<input v-model="chapter.title" /></label>
                 </div>
+                <div class="actions" aria-label="章节显示方式">
+                  <button type="button" class="secondary-btn" :aria-pressed="!editingChapter" @click="editingChapter = false">精排预览</button>
+                  <button type="button" class="secondary-btn" :aria-pressed="editingChapter" @click="editingChapter = true">编辑正文</button>
+                </div>
+                <TypesetChapterPreview
+                  v-if="!editingChapter && previewOpen && previewRequest"
+                  :key="JSON.stringify([path, index])"
+                  :request="previewRequest"
+                  :paused="running || busy"
+                />
+                <template v-if="editingChapter">
                 <label
                   >正文<textarea
                     ref="editor"
@@ -404,6 +432,7 @@ async function addIllustration() {
                     {{ s.inlineBefore ? "选段前插图" : "选段后插图" }}
                   </button>
                 </div>
+                </template>
                 <div class="actions">
                   <button class="secondary-btn" @click="insert">插入章</button
                   ><button

@@ -167,7 +167,6 @@ pub(crate) fn run(
             None,
         ))?;
         let started = Instant::now();
-        let output_existed_before = output.exists();
         let result = run_file(
             task.as_ref(),
             input,
@@ -218,9 +217,6 @@ pub(crate) fn run(
                 ))?;
             }
             Err(message) => {
-                if !output_existed_before {
-                    let _ = fs::remove_file(&output);
-                }
                 errors.push(FileIssue {
                     input_file: normalized,
                     message: message.clone(),
@@ -400,10 +396,7 @@ fn run_file(
         return Ok(TaskOutcome::Skip);
     }
     workspace.mark_generated_by_tool()?;
-    workspace.write(output, |message| {
-        update(TaskUpdate::message(message));
-    })?;
-    take_update_error(&update_error)?;
+    workspace.write(output)?;
     Ok(TaskOutcome::Success)
 }
 

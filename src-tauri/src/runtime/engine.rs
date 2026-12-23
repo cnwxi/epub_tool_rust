@@ -35,6 +35,10 @@ pub trait EngineRuntime: Send + Sync {
         &self,
         request: epub_tool_core::typeset::ReadBookRequest,
     ) -> Result<epub_tool_core::typeset::Book, String>;
+    fn preview_chapter(
+        &self,
+        request: epub_tool_core::typeset::ChapterPreviewRequest,
+    ) -> Result<epub_tool_core::typeset::ChapterPreview, String>;
     fn execute(
         &self,
         request: ExecutionRequest,
@@ -96,6 +100,17 @@ impl EngineRuntime for InProcessRuntime {
             .lock()
             .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())?;
         epub_tool_core::read_book(request)
+    }
+
+    fn preview_chapter(
+        &self,
+        request: epub_tool_core::typeset::ChapterPreviewRequest,
+    ) -> Result<epub_tool_core::typeset::ChapterPreview, String> {
+        let _execution = self
+            .execution
+            .lock()
+            .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())?;
+        epub_tool_core::preview_chapter(request, self.resources.temp_dir.as_deref())
     }
 
     fn execute(
@@ -253,6 +268,38 @@ mod tests {
         assert_eq!(status.state, "ready");
         assert!(status.message.contains("进程内"));
         assert!(status.last_error.is_none());
+    }
+
+    #[test]
+    fn renders_chapter_preview_from_versioned_wire_options() {
+        use crate::engine_protocol::v1 as wire;
+        let runtime = create(RuntimeResources {
+            opencc_dir: None,
+            ocr_model_dir: None,
+            temp_dir: None,
+        });
+        let request = wire::ChapterPreviewRequest {
+            chapter: Some(wire::Chapter {
+                title: "预览".into(),
+                text: "正文{{注:测试}}".into(),
+                ..Default::default()
+            }),
+            language: "zh".into(),
+            options: Some(wire::TypesetOptions {
+                note_icon: "书".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let result: wire::ChapterPreview = runtime
+            .preview_chapter(request.try_into().unwrap())
+            .unwrap()
+            .into();
+        assert!(result.html.contains("<h1>预览</h1>"));
+        assert!(result.html.contains("href=\"#note1\""));
+        assert_eq!(result.assets.len(), 1);
+        assert_eq!(result.assets[0].name, "note.png");
+        assert!(result.assets[0].data.starts_with(b"\x89PNG"));
     }
 
     #[test]

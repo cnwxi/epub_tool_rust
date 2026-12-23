@@ -1,4 +1,4 @@
-import { reactive, ref, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useTaskBridge } from "./useTaskBridge";
 import { useTypesetDrafts } from "./useTypesetDrafts";
@@ -213,6 +213,68 @@ export function useTypeset() {
     },
     { deep: true },
   );
+  type PresetSettings = Omit<typeof settings, "pattern">;
+  type Preset = { name: string; settings: Partial<PresetSettings> };
+  const presetKey = "typeset.presets.v1";
+  const entries = ref<Preset[]>([]);
+  const presetError = ref("");
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(presetKey) ?? "[]");
+    if (!Array.isArray(saved)) throw Error("预设格式无效");
+    entries.value = saved.filter(item =>
+      typeof item?.name === "string" && item.name.trim() && item.settings && typeof item.settings === "object",
+    );
+  } catch {
+    presetError.value = "无法读取本机精排预设。";
+  }
+  const fontPaths = computed(() => entries.value.flatMap(preset =>
+    Array.isArray(preset.settings.fonts)
+      ? preset.settings.fonts.flatMap(font => typeof font?.path === "string" ? [font.path] : [])
+      : [],
+  ));
+  function storePresets(next: Preset[]): boolean {
+    try {
+      localStorage.setItem(presetKey, JSON.stringify(next));
+      entries.value = next;
+      presetError.value = "";
+      return true;
+    } catch {
+      presetError.value = "无法保存精排预设，请检查本机存储空间。";
+      return false;
+    }
+  }
+  function savePreset(name: string, update = false): boolean {
+    const title = name.trim();
+    if (!title) return false;
+    const exists = entries.value.some(item => item.name === title);
+    if (exists !== update) {
+      presetError.value = exists ? "已有同名预设，可选择更新该预设。" : "预设已不存在。";
+      return false;
+    }
+    const { pattern: _pattern, ...configuration } = settings;
+    const preset = { name: title, settings: JSON.parse(JSON.stringify(configuration)) as PresetSettings };
+    return storePresets(update
+      ? entries.value.map(item => item.name === title ? preset : item)
+      : [...entries.value, preset]);
+  }
+  function applyPreset(name: string): boolean {
+    const preset = entries.value.find(item => item.name === name);
+    if (!preset) return false;
+    for (const [key, current] of Object.entries(settings)) {
+      if (key === "pattern") continue;
+      const saved = preset.settings[key as keyof PresetSettings];
+      if (Array.isArray(current)
+        ? Array.isArray(saved) && saved.every(value => value && typeof value === "object")
+        : typeof saved === typeof current) {
+        Object.assign(settings, { [key]: JSON.parse(JSON.stringify(saved)) });
+      }
+    }
+    presetError.value = "";
+    return true;
+  }
+  function removePreset(name: string): boolean {
+    return storePresets(entries.value.filter(item => item.name !== name));
+  }
   function options(paths: string[]): TypesetOptionsJson {
     const { top, right, bottom, left, spacing, line, indent, drop, titleSize, titleBold, noteBold, noteItalic, ...wire } =
       settings;
@@ -237,5 +299,6 @@ export function useTypeset() {
         drafts.positions.delete(path);
       }
   }
-  return { books, imagesByPath, legacyImages, hasEdit, settings, chapter, busy, slot, addAsset, options, discardRemoved, drafts, profile };
+  const presets = { entries, fontPaths, error: presetError, save: savePreset, apply: applyPreset, remove: removePreset };
+  return { books, imagesByPath, legacyImages, hasEdit, settings, chapter, busy, slot, addAsset, options, discardRemoved, drafts, profile, presets };
 }

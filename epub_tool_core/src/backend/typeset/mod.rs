@@ -5,11 +5,13 @@ mod export_tests;
 mod fonts;
 mod import;
 mod navigation;
+mod preview;
 mod typography;
 
 use super::{epub::EpubWorkspace, EpubTask, TaskOutcome, TaskUpdate};
 use crate::{typeset::*, EngineConfig, TaskOptions, TaskType};
 pub use import::read_book;
+pub use preview::preview_chapter;
 use std::path::Path;
 
 pub struct TypesetTask;
@@ -320,12 +322,8 @@ fn build(
         } else {
             "image/png"
         };
-        match data {
-            Some(art::ImageData::Original(mut file_handle, size)) => {
-                pkg.ws.stage_asset(file.clone(), &mut file_handle, size)?;
-            }
-            Some(art::ImageData::Encoded(bytes)) => pkg.ws.insert_member(file.clone(), bytes)?,
-            None => {}
+        if let Some(data) = data {
+            stage_artwork(pkg.ws, &file, data)?;
         }
         pkg.manifest +=
             &format!(r#"<item id="{file}" href="{file}" media-type="{mime}" {props}/>"#);
@@ -339,15 +337,111 @@ fn build(
     }
     pkg.matter("frontmatter", "书前说明", &book.front_matter)?;
     navigation::pages(&mut pkg, book, &bgs, o)?;
+    let layout = ChapterLayout {
+        options: o,
+        images: &images,
+        styles: &styles,
+    };
     let mut rotations = std::collections::HashMap::new();
-    for (index, c) in book.chapters.iter().enumerate() {
+    for (index, chapter) in book.chapters.iter().enumerate() {
+        layout.write(&mut pkg, chapter, index, previous, &mut rotations)?;
+    }
+    pkg.matter("backmatter", "书后说明", &book.back_matter)?;
+    let now = chrono::Utc::now();
+    let id = if book.isbn.is_empty() {
+        format!(
+            "urn:epub-tool:{}",
+            now.timestamp_nanos_opt().unwrap_or_default()
+        )
+    } else {
+        format!("urn:isbn:{}", escape(&book.isbn))
+    };
+    let mut meta = format!(
+        r#"<dc:identifier id="uid">{id}</dc:identifier><dc:language>{primary}</dc:language><meta property="dcterms:modified">{}</meta>"#,
+        now.format("%Y-%m-%dT%H:%M:%SZ")
+    );
+    for language in languages {
+        meta += &format!("<dc:language>{language}</dc:language>");
+    }
+    for (name, value) in [
+        ("title", &book.title),
+        ("creator", &book.author),
+        ("publisher", &book.publisher),
+        ("description", &book.description),
+        ("date", &book.date),
+    ] {
+        if !value.is_empty() {
+            meta += &format!("<dc:{name}>{}</dc:{name}>", escape(value))
+        }
+    }
+    for tag in book
+        .tags
+        .split([',', '，'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        meta += &format!("<dc:subject>{}</dc:subject>", escape(tag))
+    }
+    pkg.add(
+        "toc.ncx",
+        "application/x-dtbncx+xml",
+        navigation::ncx(book, &id, &primary).into_bytes(),
+        "",
+    )?;
+    let opf = format!(
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{meta}</metadata><manifest>{}</manifest><spine toc="toc.ncx">{}</spine></package>"#,
+        pkg.manifest, pkg.spine
+    );
+    pkg.ws.insert_member("book.opf".into(), opf.into_bytes())?;
+    pkg.ws.insert_member("META-INF/container.xml".into(),br#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_vec())
+}
+
+type PlateRotations<'a> = std::collections::HashMap<(&'a str, u32, bool), usize>;
+
+fn stage_artwork(ws: &mut EpubWorkspace, name: &str, data: art::ImageData) -> Result<(), String> {
+    match data {
+        art::ImageData::Original(mut file, size) => ws.stage_asset(name.into(), &mut file, size),
+        art::ImageData::Encoded(bytes) => ws.insert_member(name.into(), bytes),
+    }
+}
+
+fn before_paragraph(artwork: &Artwork, options: &TypesetOptions) -> Result<bool, String> {
+    match artwork.placement.as_str() {
+        "before" => Ok(true),
+        "after" => Ok(false),
+        "" if artwork.role == "full" => Ok(!options.full_page_after),
+        "" => Ok(options.inline_before),
+        _ => Err("插图位置无效".into()),
+    }
+}
+
+struct ChapterLayout<'a> {
+    options: &'a TypesetOptions,
+    images: &'a [(&'a Artwork, String)],
+    styles: &'a typography::Typography,
+}
+
+impl<'a> ChapterLayout<'a> {
+    fn write(
+        &self,
+        pkg: &mut Package,
+        c: &Chapter,
+        index: usize,
+        previous: Option<&EpubWorkspace>,
+        rotations: &mut PlateRotations<'a>,
+    ) -> Result<Vec<String>, String> {
+        let Self {
+            options: o,
+            images,
+            styles,
+        } = *self;
         let n = index + 1;
         let mut html = String::new();
         let mut headers = vec![];
         let mut fixed = None;
         let mut inline = vec![];
         let mut full = Vec::<((&str, u32, bool), Vec<String>)>::new();
-        for (a, file) in &images {
+        for (a, file) in images {
             if !art::applies(a, n)? {
                 continue;
             }
@@ -364,13 +458,7 @@ fn build(
                     }
                 }
                 "inline" | "full" => {
-                    let before = match a.placement.as_str() {
-                        "before" => true,
-                        "after" => false,
-                        "" if a.role == "full" => !o.full_page_after,
-                        "" => o.inline_before,
-                        _ => return Err("插图位置无效".into()),
-                    };
+                    let before = before_paragraph(a, o)?;
                     let align = match a.align.as_str() {
                         "left" => "left",
                         "right" => "right",
@@ -425,7 +513,7 @@ fn build(
             fixed.is_none() && headers.is_empty() && inline.is_empty() && full.is_empty()
         }) {
             pkg.reuse_page(source, &format!("c{n}.xhtml"))?;
-            continue;
+            return Ok(Vec::new());
         }
         if let Some(tag) = fixed {
             html += &tag
@@ -456,72 +544,26 @@ fn build(
         }
         html += &notes.join("");
         let chapter = format!("c{n}.xhtml");
+        let mut pages = Vec::new();
         full.sort_by_key(|((_, _, before), _)| !before);
         let mut written = false;
         for (i, (key, group)) in full.into_iter().enumerate() {
             if !key.2 && !written {
                 pkg.page(&chapter, &c.title, &html)?;
+                pages.push(chapter.clone());
                 written = true;
             }
             let cursor = rotations.entry(key).or_insert(0usize);
             let tag = &group[*cursor % group.len()];
             *cursor += 1;
-            pkg.page(
-                &format!("plate{n}-{i}.xhtml"),
-                "插图",
-                &format!(r#"<div class="full">{tag}</div>"#),
-            )?
+            let plate = format!("plate{n}-{i}.xhtml");
+            pkg.page(&plate, "插图", &format!(r#"<div class="full">{tag}</div>"#))?;
+            pages.push(plate);
         }
         if !written {
             pkg.page(&chapter, &c.title, &html)?;
+            pages.push(chapter);
         }
+        Ok(pages)
     }
-    pkg.matter("backmatter", "书后说明", &book.back_matter)?;
-    let now = chrono::Utc::now();
-    let id = if book.isbn.is_empty() {
-        format!(
-            "urn:epub-tool:{}",
-            now.timestamp_nanos_opt().unwrap_or_default()
-        )
-    } else {
-        format!("urn:isbn:{}", escape(&book.isbn))
-    };
-    let mut meta = format!(
-        r#"<dc:identifier id="uid">{id}</dc:identifier><dc:language>{primary}</dc:language><meta property="dcterms:modified">{}</meta>"#,
-        now.format("%Y-%m-%dT%H:%M:%SZ")
-    );
-    for language in languages {
-        meta += &format!("<dc:language>{language}</dc:language>");
-    }
-    for (name, value) in [
-        ("title", &book.title),
-        ("creator", &book.author),
-        ("publisher", &book.publisher),
-        ("description", &book.description),
-        ("date", &book.date),
-    ] {
-        if !value.is_empty() {
-            meta += &format!("<dc:{name}>{}</dc:{name}>", escape(value))
-        }
-    }
-    for tag in book
-        .tags
-        .split([',', '，'])
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        meta += &format!("<dc:subject>{}</dc:subject>", escape(tag))
-    }
-    pkg.add(
-        "toc.ncx",
-        "application/x-dtbncx+xml",
-        navigation::ncx(book, &id, &primary).into_bytes(),
-        "",
-    )?;
-    let opf = format!(
-        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{meta}</metadata><manifest>{}</manifest><spine toc="toc.ncx">{}</spine></package>"#,
-        pkg.manifest, pkg.spine
-    );
-    pkg.ws.insert_member("book.opf".into(), opf.into_bytes())?;
-    pkg.ws.insert_member("META-INF/container.xml".into(),br#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_vec())
 }
