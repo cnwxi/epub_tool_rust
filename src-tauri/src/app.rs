@@ -73,6 +73,7 @@ pub fn run() {
             commands::files::read_image_preview,
             commands::files::resolve_input_sources,
             commands::tasks::read_book,
+            commands::tasks::preview_chapter,
             commands::tasks::run_epub_task,
             commands::state::save_persisted_state,
             commands::files::validate_output_directory,

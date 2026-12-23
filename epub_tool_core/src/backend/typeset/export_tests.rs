@@ -350,6 +350,98 @@ fn plates_rotate_on_eligible_chapters_and_inline_images_follow_position() {
 }
 
 #[test]
+fn chapter_preview_matches_export_styles_and_rotating_artwork() {
+    let plate = Artwork {
+        every: 2,
+        chapters: "1-8,2-4".into(),
+        ..image("full")
+    };
+    let chapter = Chapter {
+        title: "<第四章>".into(),
+        text: "正文{{注:说明}}\n第二段".into(),
+        ..Default::default()
+    };
+    let options = TypesetOptions {
+        note_icon: "书".into(),
+        drop_size: 3.,
+        css: "p{line-height:2}".into(),
+        header_rotation: 1,
+        images: vec![
+            image("header"),
+            image("header"),
+            plate.clone(),
+            plate,
+            Artwork {
+                paragraph: 2,
+                ..image("inline")
+            },
+            image("cover"),
+        ],
+        ..Default::default()
+    };
+    let book = Book {
+        title: "测试".into(),
+        languages: vec!["zh-Hant".into()],
+        chapters: vec![chapter.clone(); 4],
+        ..Default::default()
+    };
+    let mut ws = EpubWorkspace::empty(None);
+    build(
+        &mut ws,
+        &book,
+        &options,
+        &options.images,
+        |_| Some(0),
+        &fonts::Fonts::default(),
+        None,
+    )
+    .unwrap();
+
+    let mut artwork = options.images.clone();
+    // Preview must not read the cover or other chapters.
+    artwork.last_mut().unwrap().path.clear();
+    let preview = preview_chapter(
+        ChapterPreviewRequest {
+            index: 3,
+            chapter,
+            language: "zh-Hant".into(),
+            options,
+            artwork,
+        },
+        None,
+    )
+    .unwrap();
+    assert_eq!(preview.language, "zh-Hant");
+    assert_eq!(preview.css.as_bytes(), ws.read_member("book.css").unwrap());
+    let content = |file| {
+        let page = xml(&ws, file);
+        page.split_once("<body>")
+            .unwrap()
+            .1
+            .split_once("</body>")
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    assert_eq!(
+        preview.html,
+        content("plate4-0.xhtml") + &content("c4.xhtml")
+    );
+    assert!(preview.html.contains("&lt;第四章&gt;"));
+    assert!(preview.html.contains(r#"class="initial""#));
+    let names: Vec<_> = preview
+        .assets
+        .iter()
+        .map(|asset| asset.name.as_str())
+        .collect();
+    assert_eq!(names, ["img1.png", "img3.png", "img4.png", "note.png"]);
+    assert_eq!(preview.omitted_assets, 0);
+    for asset in preview.assets {
+        assert_eq!(asset.data, ws.read_member(&asset.name).unwrap());
+    }
+}
+
+#[test]
 fn selection_prefers_the_matching_paragraph_then_falls_back_to_first_hit() {
     let book = Book {
         title: "定位".into(),

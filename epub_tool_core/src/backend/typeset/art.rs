@@ -8,8 +8,14 @@ pub fn applies(a: &Artwork, n: usize) -> Result<bool, String> {
     if a.chapters.trim().is_empty() {
         return Ok(true);
     }
-    let mut found = false;
-    for r in a.chapters.split([',', '，']).map(str::trim) {
+    ranges(a).try_fold(false, |found, range| {
+        let (lo, hi) = range?;
+        Ok(found || (lo..=hi).contains(&n))
+    })
+}
+
+fn ranges(a: &Artwork) -> impl Iterator<Item = Result<(usize, usize), String>> + '_ {
+    a.chapters.split([',', '，']).map(str::trim).map(|r| {
         let (start, end) = r.split_once('-').unwrap_or((r, r));
         let parse = |s: &str| {
             s.trim()
@@ -20,9 +26,36 @@ pub fn applies(a: &Artwork, n: usize) -> Result<bool, String> {
         if lo == 0 || lo > hi {
             return Err(format!("无效章节范围：{r}"));
         }
-        found |= (lo..=hi).contains(&n);
+        Ok((lo, hi))
+    })
+}
+
+pub(super) fn prior_chapters(a: &Artwork, n: usize) -> Result<usize, String> {
+    let every = a.every.max(1) as usize;
+    let end = n.saturating_sub(1) / every;
+    if a.chapters.trim().is_empty() {
+        return Ok(end);
     }
-    Ok(found)
+    let mut multiples = Vec::new();
+    for range in ranges(a) {
+        let (lo, hi) = range?;
+        let first = lo.div_ceil(every);
+        let last = (hi / every).min(end);
+        if first <= last {
+            multiples.push((first, last));
+        }
+    }
+    multiples.sort_unstable();
+    let mut covered = 0;
+    let mut count = 0;
+    for (first, last) in multiples {
+        let start = first.max(covered + 1);
+        if start <= last {
+            count += last - start + 1;
+            covered = last;
+        }
+    }
+    Ok(count)
 }
 
 // Fit the entire photograph inside the frame, including when the output
@@ -356,6 +389,45 @@ pub fn icon(name: &str) -> Result<&'static [u8], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prior_chapters_counts_only_eligible_full_page_rotations() {
+        let artwork = Artwork {
+            role: "full".into(),
+            every: 3,
+            ..Default::default()
+        };
+        assert_eq!(prior_chapters(&artwork, 1).unwrap(), 0);
+        assert_eq!(prior_chapters(&artwork, 3).unwrap(), 0);
+        assert_eq!(prior_chapters(&artwork, 6).unwrap(), 1);
+        assert_eq!(prior_chapters(&artwork, 11).unwrap(), 3);
+    }
+
+    #[test]
+    fn prior_chapters_respects_ranges_and_merges_overlaps() {
+        let artwork = Artwork {
+            role: "full".into(),
+            chapters: "2-8,5-11，14".into(),
+            every: 2,
+            ..Default::default()
+        };
+        // Before chapter 12, chapters 2, 4, 6, 8, and 10 qualify.
+        assert_eq!(prior_chapters(&artwork, 12).unwrap(), 5);
+        // Chapter 14 qualifies, while chapter 12 does not.
+        assert_eq!(prior_chapters(&artwork, 14).unwrap(), 5);
+        assert_eq!(prior_chapters(&artwork, 15).unwrap(), 6);
+    }
+
+    #[test]
+    fn prior_chapters_rejects_invalid_ranges() {
+        let artwork = Artwork {
+            role: "full".into(),
+            chapters: "1-3,0".into(),
+            ..Default::default()
+        };
+        assert!(prior_chapters(&artwork, 4).is_err());
+    }
+
     #[test]
     fn artwork_limits_and_crops_respect_global_compression() {
         let mut o = TypesetOptions {

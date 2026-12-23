@@ -18,6 +18,7 @@ const MAX_COMPRESSION_RATIO: u64 = 1000;
 const MAX_RESIDENT_MEMBER: u64 = 2 * 1024 * 1024;
 const MEMBER_COPY_BUFFER: usize = 64 * 1024;
 static NEXT_WORKSPACE_ID: AtomicU64 = AtomicU64::new(0);
+static NEXT_OUTPUT_ID: AtomicU64 = AtomicU64::new(0);
 const URL_PATH_ENCODE_SET: &AsciiSet = &CONTROLS
     .add(b' ')
     .add(b'"')
@@ -43,7 +44,6 @@ pub(crate) enum MemberStorage {
 }
 
 impl MemberStorage {
-    #[cfg(test)]
     fn size(&self) -> u64 {
         match self {
             Self::Memory(data) => data.len() as u64,
@@ -205,12 +205,18 @@ impl EpubWorkspace {
         mut image_size: impl FnMut(usize, u64),
     ) -> Result<u64, String> {
         self.mark_generated_by_tool()?;
-        let file = self.workspace_dir.join("trial.epub");
-        self.write(&file, |_| {})?;
-        let size = fs::metadata(&file).map_err(|e| e.to_string())?.len();
+        fs::create_dir_all(&self.workspace_dir).map_err(|e| e.to_string())?;
+        let path = self.workspace_dir.join("trial.epub");
+        let file = OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .map_err(|e| e.to_string())?;
+        let file = self.write_archive(file)?;
+        let size = file.metadata().map_err(|e| e.to_string())?.len();
         {
-            let mut archive = ZipArchive::new(File::open(&file).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
+            let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
             for index in 0..archive.len() {
                 let entry = archive.by_index_raw(index).map_err(|e| e.to_string())?;
                 if let Some(i) = entry
@@ -223,7 +229,7 @@ impl EpubWorkspace {
                 }
             }
         }
-        fs::remove_file(file).map_err(|e| e.to_string())?;
+        fs::remove_file(path).map_err(|e| e.to_string())?;
         Ok(size)
     }
 
@@ -326,64 +332,25 @@ impl EpubWorkspace {
         self.members.get(name)
     }
 
-    pub fn write(&self, output_path: &Path, mut log: impl FnMut(String)) -> Result<(), String> {
+    pub fn write(&self, output_path: &Path) -> Result<(), String> {
         let parent = output_path
             .parent()
             .ok_or_else(|| format!("输出路径没有父目录: {}", output_path.display()))?;
         fs::create_dir_all(parent)
             .map_err(|error| format!("创建输出目录 {} 失败: {error}", parent.display()))?;
-        if output_path.exists() {
-            if !output_path.is_file() {
-                return Err(format!(
-                    "输出路径已存在且不是文件: {}",
-                    output_path.display()
-                ));
-            }
-            fs::remove_file(output_path).map_err(|error| {
-                format!("删除同名输出文件失败 {}: {error}", output_path.display())
-            })?;
-            log(format!("已删除同名输出文件: {}", output_path.display()));
+        if output_path.exists() && !output_path.is_file() {
+            return Err(format!(
+                "输出路径已存在且不是文件: {}",
+                output_path.display()
+            ));
         }
-        let temporary = temporary_output_path(output_path);
+        let (temporary, file) = create_temporary_output(parent)?;
         let result = (|| -> Result<(), String> {
-            let file = fs::File::create(&temporary)
-                .map_err(|error| format!("创建临时 EPUB 失败 {}: {error}", temporary.display()))?;
-            let mut archive = ZipWriter::new(file);
-            archive
-                .start_file::<_, ()>(
-                    "mimetype",
-                    SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
-                )
-                .map_err(|error| format!("写入 EPUB mimetype 失败: {error}"))?;
-            archive
-                .write_all(MIMETYPE)
-                .map_err(|error| format!("写入 EPUB mimetype 内容失败: {error}"))?;
-            for (name, storage) in &self.members {
-                if name == "mimetype" {
-                    continue;
-                }
-                archive
-                    .start_file::<_, ()>(
-                        name,
-                        SimpleFileOptions::default()
-                            .compression_method(CompressionMethod::Deflated),
-                    )
-                    .map_err(|error| format!("写入 EPUB 成员 {name} 失败: {error}"))?;
-                match storage {
-                    MemberStorage::Memory(data) => archive
-                        .write_all(data)
-                        .map_err(|error| format!("写入 EPUB 成员 {name} 内容失败: {error}"))?,
-                    MemberStorage::Spool { offset, size } => self
-                        .copy_spool_to(*offset, *size, &mut archive)
-                        .map_err(|error| format!("写入 EPUB 成员 {name} 内容失败: {error}"))?,
-                    MemberStorage::Zip { index, size } => self
-                        .copy_zip_to(*index, *size, &mut archive)
-                        .map_err(|error| format!("写入 EPUB 成员 {name} 内容失败: {error}"))?,
-                }
-            }
-            archive
-                .finish()
-                .map_err(|error| format!("完成 EPUB 写入失败: {error}"))?;
+            let file = self.write_archive(file)?;
+            file.sync_all()
+                .map_err(|error| format!("同步临时 EPUB 失败 {}: {error}", temporary.display()))?;
+            drop(file);
+            // Both paths share a directory, so renaming can replace the old file in one step.
             fs::rename(&temporary, output_path).map_err(|error| {
                 format!("替换 EPUB 输出文件失败 {}: {error}", output_path.display())
             })?;
@@ -393,6 +360,48 @@ impl EpubWorkspace {
             let _ = fs::remove_file(&temporary);
         }
         result
+    }
+
+    fn write_archive(&self, file: File) -> Result<File, String> {
+        let mut archive = ZipWriter::new(file);
+        archive
+            .start_file::<_, ()>(
+                "mimetype",
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+            )
+            .map_err(|error| format!("写入 EPUB mimetype 失败: {error}"))?;
+        archive
+            .write_all(MIMETYPE)
+            .map_err(|error| format!("写入 EPUB mimetype 内容失败: {error}"))?;
+        for (name, storage) in &self.members {
+            if name == "mimetype" {
+                continue;
+            }
+            archive
+                .start_file::<_, ()>(
+                    name,
+                    SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+                )
+                .map_err(|error| format!("写入 EPUB 成员 {name} 失败: {error}"))?;
+            match storage {
+                MemberStorage::Memory(data) => archive
+                    .write_all(data)
+                    .map_err(|error| format!("写入 EPUB 成员 {name} 内容失败: {error}"))?,
+                MemberStorage::Spool { offset, size } => self
+                    .copy_spool_to(*offset, *size, &mut archive)
+                    .map_err(|error| format!("写入 EPUB 成员 {name} 内容失败: {error}"))?,
+                MemberStorage::Zip { index, size } => self
+                    .copy_zip_to(*index, *size, &mut archive)
+                    .map_err(|error| format!("写入 EPUB 成员 {name} 内容失败: {error}"))?,
+            }
+        }
+        archive
+            .finish()
+            .map_err(|error| format!("完成 EPUB 写入失败: {error}"))
+    }
+
+    pub(crate) fn member_size(&self, name: &str) -> Option<u64> {
+        self.members.get(name).map(MemberStorage::size)
     }
 
     pub fn mark_generated_by_tool(&mut self) -> Result<(), String> {
@@ -773,12 +782,18 @@ pub(crate) fn relative_member_path(from_directory: &str, target_path: &str) -> S
     }
 }
 
-fn temporary_output_path(output_path: &Path) -> PathBuf {
-    let file_name = output_path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("output.epub");
-    output_path.with_file_name(format!(".{file_name}.tmp"))
+fn create_temporary_output(parent: &Path) -> Result<(PathBuf, File), String> {
+    loop {
+        let id = NEXT_OUTPUT_ID.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!(".epub-tool-output-{}-{id}.tmp", std::process::id()));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!("创建临时 EPUB 失败 {}: {error}", path.display()));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -945,7 +960,7 @@ mod tests {
         );
 
         let output = path.join("out.epub");
-        workspace.write(&output, |_| {}).unwrap();
+        workspace.write(&output).unwrap();
         let mut archive = ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
         let mut restored_image = Vec::new();
         archive
@@ -1115,7 +1130,7 @@ mod tests {
         ));
         let output = path.join("out.epub");
         let error = workspace
-            .write(&output, |_| {})
+            .write(&output)
             .expect_err("a corrupted lazy member must not be re-packed with a new checksum");
         assert!(
             error.contains("校验") || error.to_ascii_lowercase().contains("checksum"),
@@ -1125,7 +1140,54 @@ mod tests {
             !output.exists(),
             "failed write must not leave an output file"
         );
+        let previous = test_epub_bytes(&[("old.xhtml", b"previous output")], &[]);
+        fs::write(&output, &previous).unwrap();
+        let error = workspace
+            .write(&output)
+            .expect_err("the new archive must still fail when an output exists");
+        assert!(
+            error.contains("校验") || error.to_ascii_lowercase().contains("checksum"),
+            "unexpected error: {error}"
+        );
+        assert_eq!(fs::read(&output).unwrap(), previous);
         drop(workspace);
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 2);
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn write_replaces_an_existing_output_with_the_finished_archive() {
+        let path = std::env::temp_dir().join(format!(
+            "epub-tool-overwrite-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&path).unwrap();
+        let output = path.join("out.epub");
+        write_test_epub(&output, &[("old.xhtml", b"previous output")], &[]);
+
+        let mut workspace = EpubWorkspace::empty(Some(&path));
+        workspace
+            .insert_member("new.xhtml".into(), b"new output".to_vec())
+            .unwrap();
+        workspace.write(&output).unwrap();
+
+        let mut archive = ZipArchive::new(fs::File::open(&output).unwrap()).unwrap();
+        let mut contents = String::new();
+        archive
+            .by_name("new.xhtml")
+            .unwrap()
+            .read_to_string(&mut contents)
+            .unwrap();
+        assert_eq!(contents, "new output");
+        assert!(archive.by_name("old.xhtml").is_err());
+        assert_eq!(archive.by_index(0).unwrap().name(), "mimetype");
+        drop(archive);
+        drop(workspace);
+        assert_eq!(fs::read_dir(&path).unwrap().count(), 1);
         fs::remove_dir_all(path).unwrap();
     }
 

@@ -169,6 +169,27 @@ message ReadBookRequest {
   string action = 7;
 }
 
+message ChapterPreviewRequest {
+  uint32 index = 1;
+  Chapter chapter = 2;
+  string language = 3;
+  TypesetOptions options = 4;
+  repeated Artwork artwork = 5;
+}
+
+message ChapterPreviewAsset {
+  string name = 1;
+  bytes data = 2;
+}
+
+message ChapterPreview {
+  string language = 1;
+  string html = 2;
+  string css = 3;
+  repeated ChapterPreviewAsset assets = 4;
+  uint32 omitted_assets = 5;
+}
+
 message TaskOptions {
   oneof kind {
     EmptyOptions empty = 1;
@@ -200,6 +221,7 @@ message EngineRequest {
     RunTaskRequest run_task = 3;
     FontScanRequest scan_fonts = 4;
     ReadBookRequest read_book = 5;
+    ChapterPreviewRequest chapter_preview = 6;
   }
 }
 
@@ -275,6 +297,7 @@ message EngineResponse {
     FontScanResult font_scan_result = 4;
     EngineError error = 5;
     Book book = 6;
+    ChapterPreview chapter_preview = 7;
   }
 }
 

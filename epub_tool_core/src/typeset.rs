@@ -125,3 +125,27 @@ pub struct ReadBookRequest {
     pub regex: bool,
     pub action: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ChapterPreviewRequest {
+    pub index: u32,
+    pub chapter: Chapter,
+    pub language: String,
+    pub options: TypesetOptions,
+    pub artwork: Vec<Artwork>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct ChapterPreview {
+    pub language: String,
+    pub html: String,
+    pub css: String,
+    pub assets: Vec<PreviewAsset>,
+    pub omitted_assets: u32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PreviewAsset {
+    pub name: String,
+    pub data: Vec<u8>,
+}

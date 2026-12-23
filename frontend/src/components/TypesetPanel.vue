@@ -13,6 +13,30 @@ const props = defineProps<{
 const s = props.studio.settings;
 const { slot, busy, profile } = props.studio;
 const error = ref("");
+const presetName = ref("");
+const selectedPreset = ref("");
+const presetStatus = ref("");
+const { entries: savedPresets, error: presetError } = props.studio.presets;
+const savedPresetOptions = computed(() => savedPresets.value.map(({ name }) => ({ value: name, label: name })));
+const hasSelectedPreset = computed(() => savedPresets.value.some(preset => preset.name === selectedPreset.value));
+
+function managePreset(action: "save" | "apply" | "update" | "remove") {
+  presetStatus.value = "";
+  const presets = props.studio.presets;
+  const name = action === "save" ? presetName.value.trim() : selectedPreset.value;
+  if (action === "save" && presets.save(name)) {
+    presetName.value = "";
+    selectedPreset.value = name;
+    presetStatus.value = "已保存精排预设。";
+  } else if (action === "apply" && presets.apply(name)) {
+    presetStatus.value = "已应用精排预设。";
+  } else if (action === "update" && presets.save(name, true)) {
+    presetStatus.value = "已更新精排预设。";
+  } else if (action === "remove" && presets.remove(name)) {
+    selectedPreset.value = "";
+    presetStatus.value = "已删除精排预设。";
+  }
+}
 const filename = (path: string) => path.split(/[\\/]/).pop();
 const names = (values: string[]) =>
   values.map((value) => ({ value, label: value }));
@@ -87,6 +111,26 @@ async function addFont() {
       <p v-if="error" class="problem" role="alert">{{ error }}</p>
       <p v-if="profile.error" class="problem" role="alert">{{ profile.error }}</p>
       <details>
+        <summary>精排预设<span class="typeset-value">{{ savedPresets.length }} 个</span></summary>
+        <div class="settings-stack">
+          <p class="muted">在本机保存批量版式、字体、插图样式和压缩设置。每本书的正文与配图保持独立。</p>
+          <div class="actions preset-create-row">
+            <label>新预设名称<input v-model="presetName" maxlength="80" @keyup.enter="managePreset('save')" /></label>
+            <button type="button" class="secondary-btn" :disabled="!presetName.trim()" @click="managePreset('save')">保存为新预设</button>
+          </div>
+          <template v-if="savedPresets.length">
+            <SettingSelect label="已保存的预设" v-model="selectedPreset" :options="savedPresetOptions" />
+            <div class="actions">
+              <button type="button" class="secondary-btn" :disabled="!hasSelectedPreset" @click="managePreset('apply')">应用预设</button>
+              <button type="button" class="secondary-btn" :disabled="!hasSelectedPreset" @click="managePreset('update')">用当前设置更新</button>
+              <button type="button" class="ghost-btn" :disabled="!hasSelectedPreset" @click="managePreset('remove')">删除预设</button>
+            </div>
+          </template>
+          <p v-if="presetError" class="problem" role="alert">{{ presetError }}</p>
+          <p v-if="presetStatus" class="muted" role="status">{{ presetStatus }}</p>
+        </div>
+      </details>
+      <details>
         <summary>阅读版式与 CSS<span class="typeset-value">{{ s.line }} 倍行高</span></summary>
         <div class="settings-stack">
           <div class="grid layout-fields">
@@ -122,6 +166,9 @@ async function addFont() {
           <p class="muted">
             自动保存字体与规则。请确认字体允许嵌入。body 正文、title 章名、toc
             目录、dlg 对话，也可自定义槽名。
+          </p>
+          <p class="muted">
+            未为 body 选择字体时，正文预览和 EPUB 使用设备或阅读器的衬线字体回退，外观因平台而异。应用不内置宋体；阅读器也可能使用自己的字体设置。
           </p>
           <SettingSelect
             editable

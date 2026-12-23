@@ -110,6 +110,29 @@ pub async fn read_book(
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn preview_chapter(
+    services: State<'_, RuntimeServices>,
+    request: EngineRequest,
+) -> Result<EngineResponse, String> {
+    validate_engine_request(&request)?;
+    let Some(engine_request::Operation::ChapterPreview(input)) = request.operation else {
+        return Err("需要 chapterPreview 请求".into());
+    };
+    let engine = services.engine();
+    tauri::async_runtime::spawn_blocking(move || {
+        let preview = engine.preview_chapter(input.try_into()?)?;
+        Ok(EngineResponse {
+            protocol_version: ProtocolVersion::V1 as i32,
+            request_id: request.request_id,
+            payload: Some(engine_response::Payload::ChapterPreview(preview.into())),
+        })
+    })
+    .await
+    .map_err(|error| format!("精排预览失败：{error}"))?
+}
+
 #[tauri::command]
 pub async fn list_font_targets_batch(
     request: EngineRequest,

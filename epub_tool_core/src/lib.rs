@@ -8,7 +8,7 @@ mod backend;
 mod encoding;
 pub mod task;
 pub mod typeset;
-pub use backend::typeset::read_book;
+pub use backend::typeset::{preview_chapter, read_book};
 
 use std::{
     error::Error,

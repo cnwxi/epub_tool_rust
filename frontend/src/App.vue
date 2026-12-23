@@ -599,6 +599,7 @@ const retainedCachePaths = (): string[] => {
     }
   }
   for (const font of studio.settings.fonts) retained.add(font.path);
+  for (const path of studio.presets.fontPaths.value) retained.add(path);
   for (const image of studio.legacyImages.value) retained.add(image.path);
   for (const images of studio.imagesByPath.values()) {
     for (const image of images) retained.add(image.path);
@@ -636,6 +637,7 @@ const scheduleCachePrune = () => {
     void pruneCachedFiles();
   }, 400);
 };
+watch(studio.presets.fontPaths, scheduleCachePrune);
 const runningTaskContext = ref<TaskRunContext | null>(null);
 const runningTaskType = computed(() => runningTaskContext.value?.taskType ?? null);
 const taskStatus = ref("待命");
