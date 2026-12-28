@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn typeset_wire_roundtrip_through_runtime() {
-        use crate::{engine_adapter, engine_protocol::v1 as wire};
+        use crate::{engine_adapter, engine_protocol::v2 as wire};
         use std::{
             fs,
             time::{SystemTime, UNIX_EPOCH},
@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn renders_chapter_preview_from_versioned_wire_options() {
-        use crate::engine_protocol::v1 as wire;
+        use crate::engine_protocol::v2 as wire;
         let runtime = create(RuntimeResources {
             opencc_dir: None,
             ocr_model_dir: None,

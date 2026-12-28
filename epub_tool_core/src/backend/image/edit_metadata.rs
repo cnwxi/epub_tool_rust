@@ -9,15 +9,44 @@ use image::{ImageFormat, ImageReader};
 use regex::Regex;
 use std::{fs, io::Cursor, path::Path, sync::LazyLock};
 
-pub struct ReplaceCoverTask;
+pub struct EditMetadataTask;
 
-impl EpubTask for ReplaceCoverTask {
+pub(crate) fn read_epub_cover(input: &Path, max_bytes: u64) -> Result<crate::CoverPreview, String> {
+    let workspace = EpubWorkspace::open_for_typesetting(input)?;
+    let opf_path = workspace.opf_path.clone();
+    let bytes = workspace.read_member(&opf_path)?;
+    let opf = decode_epub_text(&bytes, TextKind::Xml, &opf_path)?;
+    let Some(item) = find_cover_item(&opf, &opf_path)? else {
+        return Ok(crate::CoverPreview::Missing);
+    };
+    let Some(href) = item.href else {
+        return Ok(crate::CoverPreview::Missing);
+    };
+    let Some(member) = resolve_reference(&opf_path, &href)? else {
+        return Ok(crate::CoverPreview::Missing);
+    };
+    let Some(size) = workspace.member_size(&member) else {
+        return Ok(crate::CoverPreview::Missing);
+    };
+    if size > max_bytes {
+        return Ok(crate::CoverPreview::TooLarge);
+    }
+    workspace
+        .read_member(&member)
+        .map(crate::CoverPreview::Image)
+}
+
+impl EpubTask for EditMetadataTask {
     fn task_type(&self) -> TaskType {
-        TaskType::ReplaceCover
+        TaskType::EditMetadata
+    }
+
+    fn output_suffix(&self, _options: &TaskOptions) -> Result<String, String> {
+        Ok("_edit_metadata.epub".into())
     }
 
     fn supports_options(&self, options: &TaskOptions) -> bool {
-        let Some(options) = options.replace_cover() else {
+        let Some(options) = options.edit_metadata() else {
             return false;
         };
         options
@@ -34,16 +63,31 @@ impl EpubTask for ReplaceCoverTask {
         _config: &crate::EngineConfig,
         update: &mut dyn FnMut(TaskUpdate),
     ) -> Result<TaskOutcome, String> {
-        let Some(cover_path) = cover_path_for(input, options) else {
+        let cover_path = cover_path_for(input, options);
+        let metadata = metadata_for(input, options);
+        if cover_path.is_none() && metadata.is_none() {
             return Ok(TaskOutcome::Skip);
-        };
-        let raw_cover = fs::read(&cover_path)
-            .map_err(|error| format!("读取封面文件失败 {}: {error}", cover_path.display()))?;
-        let extension = cover_extension(&raw_cover)?;
+        }
+        let raw_cover = cover_path
+            .as_ref()
+            .map(|cover_path| {
+                fs::read(cover_path)
+                    .map_err(|error| format!("读取封面文件失败 {}: {error}", cover_path.display()))
+            })
+            .transpose()?;
+        let extension = raw_cover.as_deref().map(cover_extension).transpose()?;
         let opf_path = workspace.opf_path.clone();
         let original_opf = workspace.read_member(&opf_path)?;
         let opf = decode_epub_text(&original_opf, TextKind::Xml, &opf_path)?;
-        let existing_cover = find_cover_item(&opf, &opf_path)?;
+        let opf = match metadata {
+            Some(book) => crate::backend::metadata::update(&opf, &book)?,
+            None => opf,
+        };
+        let existing_cover = if cover_path.is_some() {
+            find_cover_item(&opf, &opf_path)?
+        } else {
+            None
+        };
         let old_path = existing_cover
             .as_ref()
             .and_then(|item| item.href.as_deref())
@@ -61,33 +105,57 @@ impl EpubTask for ReplaceCoverTask {
                     format!("{opf_dir}/Images")
                 }
             });
-        let preferred_path = format!("{preferred_dir}/cover{extension}");
-        let new_path = unique_path(&preferred_path, workspace, old_path.as_deref());
-        let (updated_opf, cover_id) = if let Some(item) = existing_cover {
-            let cover_id = item.id.clone().unwrap_or_else(|| next_cover_id(&opf));
+        let (updated_opf, new_path) = if let Some(extension) = extension {
+            let preferred_path = format!("{preferred_dir}/cover{extension}");
+            let new_path = unique_path(&preferred_path, workspace, old_path.as_deref());
+            let (rewritten, cover_id) = if let Some(item) = existing_cover {
+                let cover_id = item.id.clone().unwrap_or_else(|| next_cover_id(&opf));
+                (
+                    replace_item(&opf, &opf_path, &item, &cover_id, &new_path),
+                    cover_id,
+                )
+            } else {
+                let cover_id = next_cover_id(&opf);
+                (
+                    insert_cover_item(&opf, &opf_path, &cover_id, &new_path)?,
+                    cover_id,
+                )
+            };
             (
-                replace_item(&opf, &opf_path, &item, &cover_id, &new_path),
-                cover_id,
+                ensure_cover_metadata(&rewritten, &cover_id)?,
+                Some(new_path),
             )
         } else {
-            let cover_id = next_cover_id(&opf);
-            (
-                insert_cover_item(&opf, &opf_path, &cover_id, &new_path)?,
-                cover_id,
-            )
+            (opf, None)
         };
-        let updated_opf = ensure_cover_metadata(&updated_opf, &cover_id)?;
         workspace.insert_member(
             opf_path.clone(),
             encode_epub_text(&updated_opf, TextKind::Xml),
         )?;
-        if let Some(old_path) = old_path.filter(|old_path| old_path != &new_path) {
-            rewrite_references(workspace, &[(old_path, new_path.clone())])?;
+        if let (Some(old_path), Some(new_path)) = (old_path, new_path.as_ref()) {
+            if old_path != *new_path {
+                rewrite_references(workspace, &[(old_path, new_path.clone())])?;
+            }
         }
-        workspace.insert_member(new_path.clone(), raw_cover)?;
-        update(TaskUpdate::message(format!("封面已更换为 {new_path}")));
+        if let (Some(new_path), Some(raw_cover)) = (new_path, raw_cover) {
+            workspace.insert_member(new_path.clone(), raw_cover)?;
+            update(TaskUpdate::message(format!("封面已更换为 {new_path}")));
+        } else {
+            update(TaskUpdate::message("书籍元数据已更新"));
+        }
         Ok(TaskOutcome::Success)
     }
+}
+
+fn metadata_for(input: &Path, options: &TaskOptions) -> Option<crate::typeset::Book> {
+    let mapping = &options.edit_metadata()?.metadata_by_file;
+    let input_text = input.to_string_lossy();
+    mapping.get(input_text.as_ref()).cloned().or_else(|| {
+        let canonical = fs::canonicalize(input).ok()?;
+        mapping.iter().find_map(|(path, book)| {
+            (fs::canonicalize(path).ok().as_ref() == Some(&canonical)).then(|| book.clone())
+        })
+    })
 }
 
 struct CoverItem {
@@ -99,7 +167,7 @@ struct CoverItem {
 }
 
 fn cover_path_for(input: &Path, options: &TaskOptions) -> Option<std::path::PathBuf> {
-    let mapping = &options.replace_cover()?.cover_path_by_file;
+    let mapping = &options.edit_metadata()?.cover_path_by_file;
     let input_text = input.to_string_lossy();
     mapping
         .get(input_text.as_ref())

@@ -1,6 +1,6 @@
 use epub_tool_core::{
-    run, supports, ChineseConversionDirection, EngineConfig, EngineError, ImageTaskOptions,
-    ReplaceCoverOptions, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskType,
+    run, supports, ChineseConversionDirection, EditMetadataOptions, EngineConfig, EngineError,
+    ImageTaskOptions, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskType,
 };
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 use std::{
@@ -412,18 +412,19 @@ fn remaining_epub_tasks_run_through_the_unified_core() {
     let (replaced, replace_events) = run_task(
         directory.path(),
         "replace-cover",
-        TaskType::ReplaceCover,
+        TaskType::EditMetadata,
         input.clone(),
-        TaskOptions::ReplaceCover(ReplaceCoverOptions {
+        TaskOptions::EditMetadata(EditMetadataOptions {
             cover_path_by_file: BTreeMap::from([(
                 input.to_string_lossy().into_owned(),
                 cover_path.to_string_lossy().into_owned(),
             )]),
+            metadata_by_file: BTreeMap::new(),
         }),
     );
     assert_eq!(replaced.summary.success, 1);
     assert_event_contract(&replace_events, "replace-cover");
-    let replaced_path = directory.path().join("book_replace_cover.epub");
+    let replaced_path = directory.path().join("book_edit_metadata.epub");
     assert_eq!(
         archive_bytes(&replaced_path, "OPS/Images/cover.png"),
         cover_data
@@ -431,6 +432,22 @@ fn remaining_epub_tasks_run_through_the_unified_core() {
     let replaced_opf = archive_text(&replaced_path, "OPS/package.opf");
     assert!(replaced_opf.contains("cover-image"));
     assert!(replaced_opf.contains("Images/cover.png"));
+
+    let (repeat, _) = run_task(
+        directory.path(),
+        "repeat-metadata",
+        TaskType::EditMetadata,
+        replaced_path.clone(),
+        TaskOptions::EditMetadata(EditMetadataOptions {
+            cover_path_by_file: BTreeMap::from([(
+                replaced_path.to_string_lossy().into_owned(),
+                cover_path.to_string_lossy().into_owned(),
+            )]),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(repeat.summary.skipped, 1);
+    assert!(repeat.outputs.is_empty());
 }
 
 #[test]
@@ -1780,4 +1797,98 @@ fn typeset_keeps_printed_contents_out_of_auto_chapters() {
         fs::write(&path, input).unwrap();
         assert!(read("").front_matter.is_empty());
     }
+}
+
+#[test]
+fn metadata_preserves_order_attributes_and_repeated_roles() {
+    use epub_tool_core::{
+        read_book,
+        typeset::{MetadataEntry, ReadBookRequest},
+    };
+    let dir = TestDirectory::new("metadata-roles");
+    let path = dir.path().join("roles.epub");
+    let opf = r##"<package version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="uid">urn:uuid:abc</dc:identifier>
+    <dc:creator id="cre">赤霓</dc:creator>
+    <meta scheme="marc:relators" refines="#cre" property="role">aut</meta>
+    <dc:contributor id="tr">乙</dc:contributor>
+    <meta scheme="marc:relators" refines="#tr" property="role">trl</meta>
+    <dc:rights>Copyrights © 2017 赤霓</dc:rights>
+    <meta name="calibre:series" content="系列"/>
+    <link rel="record" href="info.xml"/>
+    </metadata><manifest/><spine/></package>"##;
+    write_test_epub_with(&path, &[], Some(("OPS/package.opf", opf)));
+    let load = |path: &Path| {
+        read_book(ReadBookRequest {
+            path: path.to_string_lossy().into(),
+            action: "metadata".into(),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let mut book = load(&path);
+    let rows = &mut book.metadata_entries;
+    assert_eq!(rows.len(), 8);
+    assert_eq!(rows[2].key, "role");
+    assert_eq!(rows[2].value, "aut");
+    assert!(rows[2].attributes.contains("refines=\"#cre\""));
+    assert_eq!(rows[4].value, "trl");
+    assert_eq!(rows[5].key, "dc:rights");
+    assert_eq!(rows[5].value, "Copyrights © 2017 赤霓");
+    assert_eq!(rows[6].value, "系列");
+    assert!(rows[7].locked);
+    rows[4].value = "edt".into();
+    rows[5].value = "© A & B <$1>".into();
+    rows[6].value = "系列 \"A\"".into();
+    rows.push(MetadataEntry {
+        key: "dc:rights".into(),
+        value: "许可说明".into(),
+        ..Default::default()
+    });
+    let (result, _) = run_task(
+        dir.path(),
+        "edit",
+        TaskType::EditMetadata,
+        path.clone(),
+        TaskOptions::EditMetadata(EditMetadataOptions {
+            metadata_by_file: BTreeMap::from([(path.to_string_lossy().into_owned(), book)]),
+            ..Default::default()
+        }),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let output = load(Path::new(&result.outputs[0]));
+    assert!(output
+        .metadata_xml
+        .contains(r##"<meta scheme="marc:relators" refines="#cre" property="role">aut</meta>"##));
+    assert!(output
+        .metadata_xml
+        .contains(r##"<meta scheme="marc:relators" refines="#tr" property="role">edt</meta>"##));
+    assert_eq!(output.metadata_entries[0].value, "urn:uuid:abc");
+    assert_eq!(output.metadata_entries[5].value, "© A & B <$1>");
+    assert_eq!(output.metadata_entries[6].value, "系列 \"A\"");
+    assert_eq!(output.metadata_entries[8].value, "许可说明");
+}
+
+#[test]
+fn cover_preview_checks_member_size_before_reading_cover_bytes() {
+    use epub_tool_core::{read_epub_cover, CoverPreview};
+
+    let dir = TestDirectory::new("cover-preview-limit");
+    let path = dir.path().join("large-cover.epub");
+    let opf = r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest><item id="cover" href="Images/cover.png" media-type="image/png" properties="cover-image"/></manifest><spine/></package>"#;
+    let bytes = vec![7_u8; 128];
+    write_test_epub_with(
+        &path,
+        &[("OPS/Images/cover.png", bytes.as_slice())],
+        Some(("OPS/package.opf", opf)),
+    );
+
+    assert!(matches!(
+        read_epub_cover(&path, 127).unwrap(),
+        CoverPreview::TooLarge
+    ));
+    assert!(matches!(
+        read_epub_cover(&path, 128).unwrap(),
+        CoverPreview::Image(image) if image == bytes
+    ));
 }

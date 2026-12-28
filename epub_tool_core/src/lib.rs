@@ -10,6 +10,18 @@ pub mod task;
 pub mod typeset;
 pub use backend::typeset::{preview_chapter, read_book};
 
+/// Result of checking an EPUB cover for preview.
+pub enum CoverPreview {
+    Missing,
+    TooLarge,
+    Image(Vec<u8>),
+}
+
+/// Reads the cover image bytes referenced by an EPUB package document if it is within the limit.
+pub fn read_epub_cover(input: &Path, max_bytes: u64) -> Result<CoverPreview, String> {
+    backend::image::read_epub_cover(input, max_bytes)
+}
+
 use std::{
     error::Error,
     fmt,
@@ -17,8 +29,8 @@ use std::{
 };
 
 pub use task::{
-    ChineseConversionDirection, FileIssue, FontTaskOptions, ImageTaskOptions, OcrCharPolicy,
-    ReplaceCoverOptions, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskSummary, TaskType,
+    ChineseConversionDirection, EditMetadataOptions, FileIssue, FontTaskOptions, ImageTaskOptions,
+    OcrCharPolicy, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskSummary, TaskType,
 };
 
 #[cfg(feature = "font")]

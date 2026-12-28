@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Chapter {
     pub title: String,
@@ -7,6 +8,15 @@ pub struct Chapter {
     #[serde(default)]
     pub toc_parent: bool,
 }
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct MetadataEntry {
+    pub key: String,
+    pub value: String,
+    pub attributes: String,
+    pub locked: bool,
+    pub removed: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Book {
     pub title: String,
@@ -23,6 +33,10 @@ pub struct Book {
     pub back_matter: String,
     #[serde(default)]
     pub languages: Vec<String>,
+    #[serde(default)]
+    pub metadata_entries: Vec<MetadataEntry>,
+    #[serde(default)]
+    pub metadata_xml: String,
 }
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct BookEdit {

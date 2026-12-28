@@ -17,7 +17,7 @@ Epub Tool 是面向 EPUB 批量处理的桌面与 Android 应用，技术栈为 
 - `image_compress`
 - `image_to_webp`
 - `chinese_convert`
-- `replace_cover`
+- `edit_metadata`
 
 ## 常用命令
 
@@ -79,7 +79,7 @@ Vue / generated TypeScript protobuf types
 ### 目录职责
 
 - `frontend/`：Vue 单页应用、任务队列、设置、历史记录和生成的 TypeScript 协议类型。
-- `proto/epub_tool/v1/engine.proto`：Tauri IPC wire contract 的唯一来源。
+- `proto/epub_tool/v2/engine.proto`：Tauri IPC wire contract 的唯一来源。
 - `epub_tool_core/`：同仓库的共享 Rust crate，由应用通过 Cargo `path` 依赖，提供类型化任务 contract 与 EPUB 核心。
 - `src-tauri/src/runtime/`：全平台进程内运行时、平台能力、路径与核心资源配置。
 - `xtask/`：Android 构建与图标生成、OCR 模型校验、macOS ONNX Runtime 准备、桌面构建和发布维护工具。

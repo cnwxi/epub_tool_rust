@@ -32,7 +32,7 @@ Vue / TypeScript
 - `TaskEvent`
 - `TaskResult` / `TaskSummary` / `FileIssue`
 
-`proto/epub_tool/v1/engine.proto` 保留跨前端 IPC 的 wire contract。`engine_adapter` 在边界一次性转换 wire/core 类型。状态存储可以使用 JSON value，但任务请求、选项、事件与结果不能使用动态 value 中转。
+`proto/epub_tool/v2/engine.proto` 保留跨前端 IPC 的 wire contract。`engine_adapter` 在边界一次性转换 wire/core 类型。状态存储可以使用 JSON value，但任务请求、选项、事件与结果不能使用动态 value 中转。
 
 ## 统一任务引擎
 
@@ -120,7 +120,7 @@ Stylo 负责选择器、级联和计算样式。外链 CSS、递归 `@import`、
 - Android 导入暂存与结果缓存按“历史记录条数”保留：任务完成、清空历史、调整保留条数及启动恢复后，未被历史、当前结果或队列引用的缓存文件会被删除；已导出到系统存储的文件不在清理范围内。
 - `members_size()` 仅用于测试；生产代码通过 `member_names`、`read_member`、`with_member_bytes`、`insert_member`、`take_member_storage` 和 `replace_members` 访问成员。
 
-实测：64 MB 单图片 EPUB 执行 `reformat_epub`，峰值 RSS 由约 147 MB 降至约 13 MB，耗时基本不变（约 0.9 s）。基准入口为 `epub_tool_core/tests/workspace_streaming_benchmark.rs`，默认忽略，通过 `EPUB_TOOL_BENCH_EPUB` 指定输入。图片压缩、封面替换和字体任务均按单资源处理，不再把全部图片或字体同时读入内存。
+实测：64 MB 单图片 EPUB 执行 `reformat_epub`，峰值 RSS 由约 147 MB 降至约 13 MB，耗时基本不变（约 0.9 s）。基准入口为 `epub_tool_core/tests/workspace_streaming_benchmark.rs`，默认忽略，通过 `EPUB_TOOL_BENCH_EPUB` 指定输入。图片压缩、元数据编辑中的封面替换和字体任务均按单资源处理，不再把全部图片或字体同时读入内存。
 
 仍旧保留单成员 128 MB、总解压 768 MB 的安全上限；超过上限时返回明确错误，而不是让进程被系统杀死。
 

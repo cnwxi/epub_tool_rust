@@ -9,7 +9,7 @@ import type {
   TypefaceJson,
   ArtworkJson,
   TypesetOptionsJson,
-} from "../generated/epub_tool/v1/engine_pb";
+} from "../generated/epub_tool/v2/engine_pb";
 
 export type Book = Required<Omit<BookJson, "chapters">> & {
   chapters: Required<ChapterJson>[];

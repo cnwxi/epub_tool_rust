@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { invoke } from "@tauri-apps/api/core";
 import { onScopeDispose, ref, watch } from "vue";
-import type { ChapterPreviewJson, ChapterPreviewRequestJson, EngineRequestJson, EngineResponseJson } from "../generated/epub_tool/v1/engine_pb";
+import type { ChapterPreviewJson, ChapterPreviewRequestJson, EngineRequestJson, EngineResponseJson } from "../generated/epub_tool/v2/engine_pb";
 
 const props = defineProps<{ request: ChapterPreviewRequestJson; paused: boolean }>();
 const documentHtml = ref("");
@@ -45,7 +45,7 @@ async function render() {
   rendering = true;
   try {
     const request: EngineRequestJson = {
-      protocolVersion: "PROTOCOL_VERSION_V1",
+      protocolVersion: "PROTOCOL_VERSION_V2",
       requestId: crypto.randomUUID(),
       chapterPreview: props.request,
     };

@@ -1,3 +1,4 @@
+import type { MetadataEntryJson } from "./generated/epub_tool/v2/engine_pb";
 export const TASK_TYPES = [
   "reformat_epub",
   "decrypt_epub",
@@ -7,7 +8,7 @@ export const TASK_TYPES = [
   "image_compress",
   "webp_to_img",
   "image_to_webp",
-  "replace_cover",
+  "edit_metadata",
   "chinese_convert",
   "typeset",
 ] as const;
@@ -37,6 +38,11 @@ export interface QueuedFile {
   fontLoadError: string;
   coverPath: string;
   coverPreviewUrl: string;
+  metadata: { metadataXml: string; metadataEntries: Required<MetadataEntryJson>[] };
+  originalEntryCount: number;
+  metadataStatus: "idle" | "loading" | "loaded" | "error";
+  originalCoverPreviewUrl: string;
+  originalCoverPreviewStatus: "idle" | "available" | "missing" | "too_large" | "error";
 }
 
 export interface ImagePreviewResponse {
@@ -216,4 +222,4 @@ import type {
   TaskEventJson,
   TaskResultJson,
   TaskSummaryJson,
-} from "./generated/epub_tool/v1/engine_pb";
+} from "./generated/epub_tool/v2/engine_pb";

@@ -1,6 +1,6 @@
 # Engine Task Protocol
 
-`proto/epub_tool/v1/engine.proto` 是 Tauri IPC wire contract 的唯一来源。规范 JSON 映射使用 lower camel case；不兼容变更通过新的 proto package version 演进。
+`proto/epub_tool/v2/engine.proto` 是 Tauri IPC wire contract 的唯一来源。规范 JSON 映射使用 lower camel case；不兼容变更通过新的 proto package version 演进。
 
 ```bash
 npm run protocol:generate
@@ -25,7 +25,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 ```json
 {
-  "protocolVersion": "PROTOCOL_VERSION_V1",
+  "protocolVersion": "PROTOCOL_VERSION_V2",
   "requestId": "request-uuid",
   "runTask": {
     "taskId": "task-uuid",
@@ -37,7 +37,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 }
 ```
 
-`EngineRequest.operation` 支持 `runTask`、`readBook`、`chapterPreview` 和 `scanFonts`。`protocolVersion` 必须是 `PROTOCOL_VERSION_V1`；`requestId` 必须在每个事件与终止响应中回显。
+`EngineRequest.operation` 支持 `runTask`、`readBook`、`chapterPreview` 和 `scanFonts`。`protocolVersion` 必须是 `PROTOCOL_VERSION_V2`；`requestId` 必须在每个事件与终止响应中回显。
 
 任务枚举：
 
@@ -50,8 +50,8 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 - `TASK_TYPE_IMAGE_COMPRESS`
 - `TASK_TYPE_IMAGE_TO_WEBP`
 - `TASK_TYPE_CHINESE_CONVERT`
-- `TASK_TYPE_REPLACE_COVER`
 - `TASK_TYPE_TYPESET`（11）
+- `TASK_TYPE_EDIT_METADATA`（10）
 
 ## Options oneof
 
@@ -60,7 +60,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 - 图片压缩：`imageCompress.jpegQuality`、`webpQuality`、`pngToJpg`、`pngQuantize`
 - 图片格式转换：`imageConversion.quality`、`pngQuantize`
 - 简繁转换：`chineseConvert.direction`，值为 `s2t` 或 `t2s`
-- 更换封面：`replaceCover.coverPathByFile`
+- 元数据编辑：`editMetadata.metadataByFile`，按输入 EPUB 路径提供独立字段，`readBook.action = "metadata"` 返回原始 `metadataXml` 和按文档顺序排列的 `metadataEntries`。编辑时保留原顺序，以 `removed` 标记删除，新增条目追加到末尾；封面可选使用 `editMetadata.coverPathByFile`。
 
 `targetFontFamiliesByFile` 的 map value 是 `FontFamilies`，JSON 形式为 `{ "values": ["Family"] }`。任务类型和 option kind 不匹配时 adapter 直接拒绝请求，不让无效组合进入核心。
 
@@ -68,7 +68,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 ```json
 {
-  "protocolVersion": "PROTOCOL_VERSION_V1",
+  "protocolVersion": "PROTOCOL_VERSION_V2",
   "requestId": "request-uuid",
   "taskEvent": {
     "event": "task.file.started",

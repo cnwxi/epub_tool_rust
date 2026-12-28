@@ -30,7 +30,7 @@
 - `image_compress`：压缩 EPUB 内 JPEG、PNG 与 WebP 图片，仅保留体积更小的结果；可选将无透明通道 PNG 转为 JPEG，或将仍保留为 PNG 的图片降色至 256 色
 - `webp_to_img`：将 EPUB 内透明 WebP 转为 PNG、非透明 WebP 转为 JPEG，并同步更新清单和内容引用
 - `image_to_webp`：将 EPUB 内 JPG、PNG、BMP 转为 WebP，并同步更新清单和内容引用；旧版阅读器可能不支持 WebP
-- `replace_cover`：为每本 EPUB 指定 JPG、PNG 或 WebP 封面，并同步更新封面清单和内容页引用
+- 元数据编辑：逐本查看并编辑 EPUB `<metadata>` 中的全部条目，保留原顺序和属性；可选更换封面并同步更新封面资源引用
 - `chinese_convert`：使用 OpenCC 双向转换可见简体/繁体中文文本，保留资源路径、ID、CSS 与脚本内容
 - [`typeset` 书籍精排](assets/docs/TYPESET.md) 将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图。原 EPUB 的样式及图片不会保留。
 
@@ -74,7 +74,7 @@ brew upgrade --cask epub-tool-newui
 1. 在左侧切换功能类型。
 2. 拖入 EPUB、选择文件，或扫描目录收集 `.epub`。
 3. 根据当前任务选择输出目录。
-4. 根据任务配置专属参数：字体任务需选择每本书的目标字体 family；图片任务可调整质量；`replace_cover` 需为每本书选择封面；`chinese_convert` 可选择转换方向。
+4. 根据任务配置专属参数：字体任务需选择每本书的目标字体 family；图片任务可调整质量；元数据编辑可逐本修改 OPF metadata 并可选更换封面；`chinese_convert` 可选择转换方向。
 5. 点击“开始执行”，在结果区查看摘要、失败原因、跳过原因，并按需打开输出目录或日志文件。
 
 Android 使用系统文件选择器导入 EPUB，在结果区点击“导出”保存到用户选择的位置；不支持目录扫描和直接打开路径，但支持字体扫描、字体加密与 OCR 字体解密。封面选择、图像转换、简繁转换与文件处理共用桌面任务管线。
@@ -133,7 +133,7 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 - `decrypt_font` 只使用内置 ONNX OCR 模型，不依赖系统 OCR 工具或运行时联网下载
 - `decrypt_epub` 只还原文件名与资源引用混淆；如果 EPUB 内容本身被 DRM 或加密资源保护，工具无法还原明文
 - `image_to_webp` 的输出在 EPUB 2 或较旧的阅读器中可能无法显示
-- `replace_cover` 会更新 EPUB 中常见的封面资源引用；未选择封面的队列项会跳过
+- 元数据编辑（`edit_metadata`）输出为 `{stem}_edit_metadata.epub`，输入文件名已有该后缀时跳过。单独更换封面也使用此后缀。
 - 如果 `content.opf` 等关键文件缺失或异常，相关任务可能直接失败
 - 反馈问题时，可使用 [问题反馈模板](https://github.com/cnwxi/epub_tool/issues/new?template=bug_report.yml)，建议同时提供：
   - 当前任务类型

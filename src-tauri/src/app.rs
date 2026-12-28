@@ -71,6 +71,7 @@ pub fn run() {
             commands::files::open_path,
             commands::files::prune_cache,
             commands::files::read_image_preview,
+            commands::files::read_epub_cover_preview,
             commands::files::resolve_input_sources,
             commands::tasks::read_book,
             commands::tasks::preview_chapter,

@@ -88,7 +88,7 @@ export function useTaskBridge() {
     });
     const response = await invoke<EngineResponse>("list_font_targets_batch", {
       request: {
-        protocolVersion: "PROTOCOL_VERSION_V1",
+        protocolVersion: "PROTOCOL_VERSION_V2",
         requestId: crypto.randomUUID(),
         scanFonts: { inputFiles: filePaths },
       },
