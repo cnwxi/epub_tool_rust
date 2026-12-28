@@ -1,6 +1,6 @@
 # Engine Task Protocol
 
-`proto/epub_tool/v1/engine.proto` 是 Tauri IPC wire contract 的唯一来源。规范 JSON 映射使用 lower camel case；不兼容变更通过新的 proto package version 演进。
+`proto/epub_tool/v2/engine.proto` 是 Tauri IPC wire contract 的唯一来源。规范 JSON 映射使用 lower camel case；不兼容变更通过新的 proto package version 演进。
 
 ```bash
 npm run protocol:generate
@@ -25,7 +25,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 ```json
 {
-  "protocolVersion": "PROTOCOL_VERSION_V1",
+  "protocolVersion": "PROTOCOL_VERSION_V2",
   "requestId": "request-uuid",
   "runTask": {
     "taskId": "task-uuid",
@@ -37,7 +37,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 }
 ```
 
-`EngineRequest.operation` 支持 `runTask`、`readBook`、`chapterPreview` 和 `scanFonts`。`protocolVersion` 必须是 `PROTOCOL_VERSION_V1`；`requestId` 必须在每个事件与终止响应中回显。
+`EngineRequest.operation` 支持 `runTask`、`readBook`、`chapterPreview` 和 `scanFonts`。`protocolVersion` 必须是 `PROTOCOL_VERSION_V2`；`requestId` 必须在每个事件与终止响应中回显。
 
 任务枚举：
 
@@ -51,9 +51,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 - `TASK_TYPE_IMAGE_TO_WEBP`
 - `TASK_TYPE_CHINESE_CONVERT`
 - `TASK_TYPE_TYPESET`（11）
-- `TASK_TYPE_EDIT_METADATA`（12）
-
-`TASK_TYPE_REPLACE_COVER`（10）和 `replaceCover` options oneof（6）为旧版兼容标识，新客户端应使用 `TASK_TYPE_EDIT_METADATA` 与 `editMetadata`。
+- `TASK_TYPE_EDIT_METADATA`（10）
 
 ## Options oneof
 
@@ -70,7 +68,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 ```json
 {
-  "protocolVersion": "PROTOCOL_VERSION_V1",
+  "protocolVersion": "PROTOCOL_VERSION_V2",
   "requestId": "request-uuid",
   "taskEvent": {
     "event": "task.file.started",

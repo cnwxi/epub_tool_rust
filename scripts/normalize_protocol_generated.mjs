@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 
 const generatedFile = new URL(
-  "../frontend/src/generated/epub_tool/v1/engine_pb.ts",
+  "../frontend/src/generated/epub_tool/v2/engine_pb.ts",
   import.meta.url,
 );
 const source = await readFile(generatedFile, "utf8");

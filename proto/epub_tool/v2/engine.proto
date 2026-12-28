@@ -1,13 +1,13 @@
 syntax = "proto3";
 
-package epub_tool.v1;
+package epub_tool.v2;
 
 // The version of the JSON/protobuf contract carried by Tauri IPC. A new
 // incompatible protocol uses a new package version rather than changing this
 // value in place.
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_V1 = 1;
+  PROTOCOL_VERSION_V2 = 2;
 }
 
 enum TaskType {
@@ -21,10 +21,8 @@ enum TaskType {
   TASK_TYPE_IMAGE_COMPRESS = 7;
   TASK_TYPE_IMAGE_TO_WEBP = 8;
   TASK_TYPE_CHINESE_CONVERT = 9;
-  // Legacy V1 identifier retained for already-built Android and desktop clients.
-  TASK_TYPE_REPLACE_COVER = 10 [deprecated = true];
+  TASK_TYPE_EDIT_METADATA = 10;
   TASK_TYPE_TYPESET = 11;
-  TASK_TYPE_EDIT_METADATA = 12;
 }
 
 message EmptyOptions {}
@@ -54,12 +52,6 @@ message ImageConversionOptions {
 
 message ChineseConvertOptions {
   optional string direction = 1;
-}
-
-// Legacy V1 options retained for compatibility with older clients.
-message ReplaceCoverOptions {
-  map<string, string> cover_path_by_file = 1;
-  map<string, Book> metadata_by_file = 2;
 }
 
 message EditMetadataOptions {
@@ -216,9 +208,8 @@ message TaskOptions {
     ImageCompressOptions image_compress = 3;
     ImageConversionOptions image_conversion = 4;
     ChineseConvertOptions chinese_convert = 5;
-    ReplaceCoverOptions replace_cover = 6 [deprecated = true];
+    EditMetadataOptions edit_metadata = 6;
     TypesetOptions typeset = 7;
-    EditMetadataOptions edit_metadata = 12;
   }
 }
 

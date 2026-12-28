@@ -99,7 +99,6 @@ const sectionItems: Array<{
   ];
 const taskSections: readonly TaskType[] = TASK_TYPES;
 const legacySectionMap: Record<string, SectionKey> = {
-  replace_cover: "edit_metadata",
   batch: "reformat_epub",
   font: "encrypt_font",
   image: "webp_to_img",
@@ -382,7 +381,7 @@ const normalizeOutputDirectoryMap = (value: unknown): TaskOutputDirectoryMap => 
     ...createOutputDirectoryMap(),
     ...Object.fromEntries(
       taskSections.map((taskType) => {
-        const candidate = raw[taskType] ?? (taskType === "edit_metadata" ? (raw as Record<string, unknown>).replace_cover : undefined);
+        const candidate = raw[taskType];
         return [taskType, typeof candidate === "string" ? candidate : ""];
       }),
     ),
@@ -395,8 +394,6 @@ const normalizeTaskHistory = (value: unknown): TaskHistoryEntry[] => {
   }
 
   return value
-    .map((entry) => entry && typeof entry === "object" && (entry as { taskType?: string }).taskType === "replace_cover"
-      ? { ...(entry as object), taskType: "edit_metadata" } : entry)
     .filter(
       (entry): entry is TaskHistoryEntry =>
         Boolean(entry) &&
@@ -2008,7 +2005,7 @@ const buildRequest = (taskType: TaskType, requestId: string): TaskRequest => {
     options: { empty: {} },
   };
   const request: TaskRequest = {
-    protocolVersion: "PROTOCOL_VERSION_V1",
+    protocolVersion: "PROTOCOL_VERSION_V2",
     requestId,
     runTask,
   };
@@ -2117,7 +2114,7 @@ const loadBookMetadata = async (file: QueuedFile) => {
   file.metadataStatus = "loading";
   try {
     const response = await invoke<{ book: QueuedFile["metadata"] }>("read_book", {
-      request: { protocolVersion: "PROTOCOL_VERSION_V1", requestId: crypto.randomUUID(), readBook: { path: file.path, action: "metadata" } },
+      request: { protocolVersion: "PROTOCOL_VERSION_V2", requestId: crypto.randomUUID(), readBook: { path: file.path, action: "metadata" } },
     });
     file.metadata = response.book;
     file.originalEntryCount = file.metadata.metadataEntries.length;

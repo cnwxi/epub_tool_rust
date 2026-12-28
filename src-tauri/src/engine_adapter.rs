@@ -1,7 +1,7 @@
 //! Explicit conversions between the versioned Protobuf wire contract and the
 //! platform-independent Rust task contract.
 
-use crate::engine_protocol::v1::{
+use crate::engine_protocol::v2::{
     engine_response, task_options, FileIssue, FontTargetResult, RunTaskRequest,
     TaskEvent as WireTaskEvent, TaskOptions as WireTaskOptions, TaskResult as WireTaskResult,
     TaskSummary as WireTaskSummary, TaskType as WireTaskType,
@@ -12,7 +12,7 @@ use epub_tool_core::{
 };
 use std::{collections::BTreeMap, path::PathBuf};
 
-use crate::engine_protocol::v1 as wire;
+use crate::engine_protocol::v2 as wire;
 use epub_tool_core::typeset as core;
 impl From<wire::Chapter> for core::Chapter {
     fn from(value: wire::Chapter) -> Self {
@@ -371,12 +371,6 @@ fn task_options(
                 options.metadata_by_file.clone().into_iter().collect(),
             )))
         }
-        (TaskType::EditMetadata, task_options::Kind::ReplaceCover(options)) => {
-            Ok(TaskOptions::EditMetadata(edit_metadata_options(
-                options.cover_path_by_file.clone().into_iter().collect(),
-                options.metadata_by_file.clone().into_iter().collect(),
-            )))
-        }
         _ => Err(format!("任务 {} 与 options 类型不匹配", task_type.as_str())),
     }
 }
@@ -420,7 +414,7 @@ fn task_type(value: i32) -> Result<TaskType, String> {
         Some(WireTaskType::ImageToWebp) => Ok(TaskType::ImageToWebp),
         Some(WireTaskType::ChineseConvert) => Ok(TaskType::ChineseConvert),
         Some(WireTaskType::Typeset) => Ok(TaskType::Typeset),
-        Some(WireTaskType::EditMetadata | WireTaskType::ReplaceCover) => Ok(TaskType::EditMetadata),
+        Some(WireTaskType::EditMetadata) => Ok(TaskType::EditMetadata),
         _ => Err("任务请求使用了不支持的 taskType".to_string()),
     }
 }
@@ -452,7 +446,7 @@ fn to_u32(value: usize, field: &str) -> Result<u32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine_protocol::v1::{
+    use crate::engine_protocol::v2::{
         task_options, EmptyOptions, FontFamilies, FontOptions, TaskOptions as WireTaskOptions,
     };
 
@@ -541,39 +535,6 @@ mod tests {
         assert_eq!(value["summary"]["failed"], serde_json::json!(0));
         assert_eq!(value["summary"]["skipped"], serde_json::json!(0));
     }
-    // Encoded using the former Android v1 schema. This frozen payload guards
-    // field numbers and task IDs without depending on that repository at build time.
-    #[test]
-    fn decodes_legacy_android_cover_request_without_changing_paths_or_options() {
-        use crate::engine_protocol::v1::{engine_request, EngineRequest};
-        use prost::Message;
-        const ANDROID_REQUEST: &[u8] = &[
-            0x08, 0x01, 0x12, 0x09, 0x61, 0x6e, 0x64, 0x72, 0x6f, 0x69, 0x64, 0x2d, 0x31, 0x1a,
-            0x49, 0x0a, 0x07, 0x63, 0x6f, 0x76, 0x65, 0x72, 0x2d, 0x31, 0x10, 0x0a, 0x1a, 0x10,
-            0x2f, 0x63, 0x61, 0x63, 0x68, 0x65, 0x2f, 0x62, 0x6f, 0x6f, 0x6b, 0x2e, 0x65, 0x70,
-            0x75, 0x62, 0x2a, 0x2a, 0x32, 0x28, 0x0a, 0x26, 0x0a, 0x10, 0x2f, 0x63, 0x61, 0x63,
-            0x68, 0x65, 0x2f, 0x62, 0x6f, 0x6f, 0x6b, 0x2e, 0x65, 0x70, 0x75, 0x62, 0x12, 0x12,
-            0x2f, 0x63, 0x61, 0x63, 0x68, 0x65, 0x2f, 0x69, 0x6d, 0x61, 0x67, 0x65, 0x2e, 0x63,
-            0x6f, 0x76, 0x65, 0x72,
-        ];
-        let request = EngineRequest::decode(ANDROID_REQUEST).unwrap();
-        assert_eq!(request.protocol_version, 1);
-        assert_eq!(request.request_id, "android-1");
-        assert_eq!(request.encode_to_vec(), ANDROID_REQUEST);
-        let Some(engine_request::Operation::RunTask(wire)) = request.operation else {
-            panic!("legacy Android request must remain a run task");
-        };
-        let task = task_spec(&wire).unwrap();
-        assert_eq!(task.task_id, "cover-1");
-        assert_eq!(task.task_type, TaskType::EditMetadata);
-        assert_eq!(task.input_files, [PathBuf::from("/cache/book.epub")]);
-        assert_eq!(task.output_dir, None);
-        assert_eq!(
-            task.options.edit_metadata().unwrap().cover_path_by_file["/cache/book.epub"],
-            "/cache/image.cover"
-        );
-    }
-
     #[test]
     fn typeset_images_do_not_require_an_edited_book() {
         let wire: RunTaskRequest = serde_json::from_value(serde_json::json!({
@@ -594,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_all_legacy_android_json_task_options() {
+    fn accepts_task_options_for_all_tasks() {
         use serde_json::json;
         for (name, number, options) in [
             (
@@ -626,13 +587,8 @@ mod tests {
                 json!({"chineseConvert": {"direction": "s2t"}}),
             ),
             (
-                "REPLACE_COVER",
-                10,
-                json!({"replaceCover": {"coverPathByFile": {"/cache/book.epub": "/cache/image.cover"}}}),
-            ),
-            (
                 "EDIT_METADATA",
-                12,
+                10,
                 json!({"editMetadata": {"coverPathByFile": {"/cache/book.epub": "/cache/image.cover"}}}),
             ),
         ] {
@@ -643,12 +599,7 @@ mod tests {
             .unwrap();
             assert_eq!(wire.task_type, number);
             let task = task_spec(&wire).unwrap();
-            let expected_name = if name == "REPLACE_COVER" {
-                "edit_metadata"
-            } else {
-                &name.to_ascii_lowercase()
-            };
-            assert_eq!(task.task_type.as_str(), expected_name);
+            assert_eq!(task.task_type.as_str(), name.to_ascii_lowercase());
             if let TaskOptions::Image(options) = task.options {
                 assert_eq!(options.png_quantize, Some(false));
                 if number == 7 {

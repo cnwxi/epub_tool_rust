@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import type { Book, useTypeset } from "../composables/useTypeset";
-import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v1/engine_pb";
+import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v2/engine_pb";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
 import TypesetChapterPreview from "./TypesetChapterPreview.vue";
@@ -143,7 +143,7 @@ async function edit(action = "", ads = false) {
   scannedAds.value = false;
   try {
     const request: EngineRequestJson = {
-      protocolVersion: "PROTOCOL_VERSION_V1",
+      protocolVersion: "PROTOCOL_VERSION_V2",
       requestId: crypto.randomUUID(),
       readBook: {
         path,

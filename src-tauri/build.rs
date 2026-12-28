@@ -12,15 +12,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // changing PROTOC cannot race with application code.
     unsafe { std::env::set_var("PROTOC", protoc) };
 
-    println!("cargo:rerun-if-changed=../proto/epub_tool/v1/engine.proto");
+    println!("cargo:rerun-if-changed=../proto/epub_tool/v2/engine.proto");
     let descriptor_path = PathBuf::from(std::env::var("OUT_DIR")?).join("engine_descriptor.bin");
     let mut config = prost_build::Config::new();
     config.file_descriptor_set_path(&descriptor_path);
-    config.compile_protos(&["../proto/epub_tool/v1/engine.proto"], &["../proto"])?;
+    config.compile_protos(&["../proto/epub_tool/v2/engine.proto"], &["../proto"])?;
     pbjson_build::Builder::new()
         .register_descriptors(&std::fs::read(descriptor_path)?)?
         .emit_fields()
-        .build(&[".epub_tool.v1"])?;
+        .build(&[".epub_tool.v2"])?;
     configure_android_onnxruntime()?;
     tauri_build::build();
     Ok(())

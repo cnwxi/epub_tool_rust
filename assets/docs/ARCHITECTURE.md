@@ -32,7 +32,7 @@ Vue / TypeScript
 - `TaskEvent`
 - `TaskResult` / `TaskSummary` / `FileIssue`
 
-`proto/epub_tool/v1/engine.proto` 保留跨前端 IPC 的 wire contract。`engine_adapter` 在边界一次性转换 wire/core 类型。状态存储可以使用 JSON value，但任务请求、选项、事件与结果不能使用动态 value 中转。
+`proto/epub_tool/v2/engine.proto` 保留跨前端 IPC 的 wire contract。`engine_adapter` 在边界一次性转换 wire/core 类型。状态存储可以使用 JSON value，但任务请求、选项、事件与结果不能使用动态 value 中转。
 
 ## 统一任务引擎
 

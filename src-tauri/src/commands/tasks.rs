@@ -1,4 +1,4 @@
-use crate::engine_protocol::v1::{engine_response, FontScanProgress, FontScanResult};
+use crate::engine_protocol::v2::{engine_response, FontScanProgress, FontScanResult};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -6,7 +6,7 @@ use tauri::{ipc::Channel, AppHandle, State};
 
 use crate::{
     engine_adapter,
-    engine_protocol::v1::{
+    engine_protocol::v2::{
         engine_event, engine_request, EngineEvent, EngineRequest, EngineResponse, ProtocolVersion,
         TaskEvent as WireTaskEvent,
     },
@@ -68,7 +68,7 @@ impl TaskEventForwarder {
         }
 
         if let Err(error) = self.on_event.send(EngineEvent {
-            protocol_version: ProtocolVersion::V1 as i32,
+            protocol_version: ProtocolVersion::V2 as i32,
             request_id: self.request_id.clone(),
             payload: Some(engine_event::Payload::TaskEvent(task_event)),
         }) {
@@ -102,7 +102,7 @@ pub async fn read_book(
     tauri::async_runtime::spawn_blocking(move || {
         let book = engine.read_book(input.into())?;
         Ok(EngineResponse {
-            protocol_version: ProtocolVersion::V1 as i32,
+            protocol_version: ProtocolVersion::V2 as i32,
             request_id: request.request_id,
             payload: Some(engine_response::Payload::Book(book.into())),
         })
@@ -124,7 +124,7 @@ pub async fn preview_chapter(
     tauri::async_runtime::spawn_blocking(move || {
         let preview = engine.preview_chapter(input.try_into()?)?;
         Ok(EngineResponse {
-            protocol_version: ProtocolVersion::V1 as i32,
+            protocol_version: ProtocolVersion::V2 as i32,
             request_id: request.request_id,
             payload: Some(engine_response::Payload::ChapterPreview(preview.into())),
         })
@@ -157,7 +157,7 @@ pub async fn list_font_targets_batch(
             );
             if !receiver_unavailable {
                 if let Err(error) = on_event.send(EngineEvent {
-                    protocol_version: ProtocolVersion::V1 as i32,
+                    protocol_version: ProtocolVersion::V2 as i32,
                     request_id: request_id.clone(),
                     payload: Some(engine_event::Payload::FontScanProgress(FontScanProgress {
                         current_index: u32::try_from(position + 1)
@@ -173,7 +173,7 @@ pub async fn list_font_targets_batch(
             results.push(result);
         }
         Ok(EngineResponse {
-            protocol_version: ProtocolVersion::V1 as i32,
+            protocol_version: ProtocolVersion::V2 as i32,
             request_id,
             payload: Some(engine_response::Payload::FontScanResult(FontScanResult {
                 results,
@@ -214,7 +214,7 @@ pub async fn run_epub_task(
         };
         event_forwarder.flush_pending_log()?;
         Ok(EngineResponse {
-            protocol_version: ProtocolVersion::V1 as i32,
+            protocol_version: ProtocolVersion::V2 as i32,
             request_id,
             payload: Some(engine_adapter::task_result_response(result)?),
         })
@@ -224,7 +224,7 @@ pub async fn run_epub_task(
 }
 
 fn validate_engine_request(request: &EngineRequest) -> Result<(), String> {
-    if request.protocol_version != ProtocolVersion::V1 as i32 {
+    if request.protocol_version != ProtocolVersion::V2 as i32 {
         return Err("请求使用了不支持的 protocolVersion".to_string());
     }
     if request.request_id.trim().is_empty() {

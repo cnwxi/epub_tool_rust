@@ -1,4 +1,4 @@
-import type { MetadataEntryJson } from "./generated/epub_tool/v1/engine_pb";
+import type { MetadataEntryJson } from "./generated/epub_tool/v2/engine_pb";
 export const TASK_TYPES = [
   "reformat_epub",
   "decrypt_epub",
@@ -221,4 +221,4 @@ import type {
   TaskEventJson,
   TaskResultJson,
   TaskSummaryJson,
-} from "./generated/epub_tool/v1/engine_pb";
+} from "./generated/epub_tool/v2/engine_pb";
