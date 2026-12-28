@@ -134,6 +134,16 @@ npm run tauri:build
 
 ## Cargo 排查
 
+清理本仓库 Rust 本地编译产物时，在仓库根目录运行：
+
+```bash
+cargo clean --manifest-path src-tauri/Cargo.toml
+cargo clean --manifest-path epub_tool_core/Cargo.toml
+cargo clean --manifest-path xtask/Cargo.toml
+```
+
+每条命令会清理对应项目的 `target/` 构建产物。下次构建需要重新编译，但 Cargo 已下载的 crate 缓存会保留。只需清理应用构建缓存时，运行第一条即可。
+
 若 Tauri 提示找不到 Cargo，在同一终端确认：
 
 ```bash
