@@ -11,21 +11,29 @@ use std::{fs, io::Cursor, path::Path, sync::LazyLock};
 
 pub struct EditMetadataTask;
 
-pub(crate) fn read_epub_cover(input: &Path) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn read_epub_cover(input: &Path, max_bytes: u64) -> Result<crate::CoverPreview, String> {
     let workspace = EpubWorkspace::open_for_typesetting(input)?;
     let opf_path = workspace.opf_path.clone();
     let bytes = workspace.read_member(&opf_path)?;
     let opf = decode_epub_text(&bytes, TextKind::Xml, &opf_path)?;
     let Some(item) = find_cover_item(&opf, &opf_path)? else {
-        return Ok(None);
+        return Ok(crate::CoverPreview::Missing);
     };
     let Some(href) = item.href else {
-        return Ok(None);
+        return Ok(crate::CoverPreview::Missing);
     };
     let Some(member) = resolve_reference(&opf_path, &href)? else {
-        return Ok(None);
+        return Ok(crate::CoverPreview::Missing);
     };
-    workspace.read_member(&member).map(Some)
+    let Some(size) = workspace.member_size(&member) else {
+        return Ok(crate::CoverPreview::Missing);
+    };
+    if size > max_bytes {
+        return Ok(crate::CoverPreview::TooLarge);
+    }
+    workspace
+        .read_member(&member)
+        .map(crate::CoverPreview::Image)
 }
 
 impl EpubTask for EditMetadataTask {

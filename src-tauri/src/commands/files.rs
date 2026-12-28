@@ -16,6 +16,13 @@ pub struct ImagePreviewResponse {
     mime_type: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EpubCoverPreviewResponse {
+    preview: Option<ImagePreviewResponse>,
+    too_large: bool,
+}
+
 #[tauri::command]
 pub async fn open_path(services: State<'_, RuntimeServices>, path: String) -> Result<(), String> {
     let files = services.files();
@@ -50,20 +57,37 @@ pub async fn read_image_preview(path: String) -> Result<ImagePreviewResponse, St
 }
 
 #[tauri::command]
-pub async fn read_epub_cover_preview(path: String) -> Result<Option<ImagePreviewResponse>, String> {
+pub async fn read_epub_cover_preview(path: String) -> Result<EpubCoverPreviewResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(bytes) = epub_tool_core::read_epub_cover(PathBuf::from(path).as_path())? else {
-            return Ok(None);
+        let cover = epub_tool_core::read_epub_cover(
+            PathBuf::from(path).as_path(),
+            COVER_PREVIEW_MAX_BYTES,
+        )?;
+        let (bytes, too_large) = match cover {
+            epub_tool_core::CoverPreview::Missing => {
+                return Ok(EpubCoverPreviewResponse {
+                    preview: None,
+                    too_large: false,
+                })
+            }
+            epub_tool_core::CoverPreview::TooLarge => (None, true),
+            epub_tool_core::CoverPreview::Image(bytes) => (Some(bytes), false),
         };
-        if bytes.len() as u64 > COVER_PREVIEW_MAX_BYTES {
-            return Err("EPUB 封面超过 20 MB，无法生成预览。".to_string());
-        }
+        let Some(bytes) = bytes else {
+            return Ok(EpubCoverPreviewResponse {
+                preview: None,
+                too_large,
+            });
+        };
         let mime_type = detect_preview_image_mime(&bytes)
             .ok_or_else(|| "EPUB 封面预览仅支持有效的 JPG、PNG 或 WebP 图片。".to_string())?;
-        Ok(Some(ImagePreviewResponse {
-            bytes,
-            mime_type: mime_type.to_string(),
-        }))
+        Ok(EpubCoverPreviewResponse {
+            preview: Some(ImagePreviewResponse {
+                bytes,
+                mime_type: mime_type.to_string(),
+            }),
+            too_large: false,
+        })
     })
     .await
     .map_err(|error| format!("读取 EPUB 封面失败: {error}"))?

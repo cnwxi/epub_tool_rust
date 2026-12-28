@@ -10,9 +10,16 @@ pub mod task;
 pub mod typeset;
 pub use backend::typeset::{preview_chapter, read_book};
 
-/// Reads the cover image bytes referenced by an EPUB package document.
-pub fn read_epub_cover(input: &Path) -> Result<Option<Vec<u8>>, String> {
-    backend::image::read_epub_cover(input)
+/// Result of checking an EPUB cover for preview.
+pub enum CoverPreview {
+    Missing,
+    TooLarge,
+    Image(Vec<u8>),
+}
+
+/// Reads the cover image bytes referenced by an EPUB package document if it is within the limit.
+pub fn read_epub_cover(input: &Path, max_bytes: u64) -> Result<CoverPreview, String> {
+    backend::image::read_epub_cover(input, max_bytes)
 }
 
 use std::{

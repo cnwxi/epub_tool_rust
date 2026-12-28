@@ -1651,6 +1651,7 @@ const queuePaths = (paths: string[]) => {
       originalEntryCount: 0,
       metadataStatus: "idle",
       originalCoverPreviewUrl: "",
+      originalCoverPreviewStatus: "idle",
     });
     addedPaths.push(path);
     if (!firstQueuedPath) {
@@ -1751,6 +1752,7 @@ const releaseCoverPreview = (file: QueuedFile) => {
     URL.revokeObjectURL(file.originalCoverPreviewUrl);
     file.originalCoverPreviewUrl = "";
   }
+  file.originalCoverPreviewStatus = "idle";
 };
 
 const removeFile = (path: string) => {
@@ -2120,13 +2122,24 @@ const loadBookMetadata = async (file: QueuedFile) => {
     file.originalEntryCount = file.metadata.metadataEntries.length;
     file.metadataStatus = "loaded";
     try {
-      const cover = await invoke<{ bytes: number[]; mimeType: string } | null>("read_epub_cover_preview", { path: file.path });
-      if (cover?.bytes?.length) {
+      const response = await invoke<{
+        preview: { bytes: number[]; mimeType: string } | null;
+        tooLarge: boolean;
+      }>("read_epub_cover_preview", { path: file.path });
+      if (response.preview?.bytes?.length) {
         if (file.originalCoverPreviewUrl) URL.revokeObjectURL(file.originalCoverPreviewUrl);
-        file.originalCoverPreviewUrl = URL.createObjectURL(new Blob([new Uint8Array(cover.bytes)], { type: cover.mimeType }));
+        file.originalCoverPreviewUrl = URL.createObjectURL(new Blob([
+          new Uint8Array(response.preview.bytes),
+        ], { type: response.preview.mimeType }));
+        file.originalCoverPreviewStatus = "available";
+      } else if (response.tooLarge) {
+        file.originalCoverPreviewStatus = "too_large";
+      } else {
+        file.originalCoverPreviewStatus = "missing";
       }
     } catch {
       file.originalCoverPreviewUrl = "";
+      file.originalCoverPreviewStatus = "error";
     }
   } catch (error) {
     file.metadataStatus = "error";
@@ -3111,7 +3124,10 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                           <figure class="metadata-cover-figure">
                             <div class="metadata-cover-preview">
                               <img v-if="selectedFile.originalCoverPreviewUrl" :src="selectedFile.originalCoverPreviewUrl" alt="原 EPUB 封面预览" />
-                              <span v-else class="metadata-cover-empty">暂无封面</span>
+                              <span v-else-if="selectedFile.originalCoverPreviewStatus === 'too_large'" class="metadata-cover-empty">封面超过 20 MB，无法预览</span>
+                              <span v-else-if="selectedFile.originalCoverPreviewStatus === 'error'" class="metadata-cover-empty">封面无法预览</span>
+                              <span v-else-if="selectedFile.originalCoverPreviewStatus === 'missing'" class="metadata-cover-empty">暂无封面</span>
+                              <span v-else class="metadata-cover-empty">正在读取封面…</span>
                             </div>
                             <figcaption>原封面</figcaption>
                           </figure>

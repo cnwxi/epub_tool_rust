@@ -42,6 +42,7 @@ export interface QueuedFile {
   originalEntryCount: number;
   metadataStatus: "idle" | "loading" | "loaded" | "error";
   originalCoverPreviewUrl: string;
+  originalCoverPreviewStatus: "idle" | "available" | "missing" | "too_large" | "error";
 }
 
 export interface ImagePreviewResponse {

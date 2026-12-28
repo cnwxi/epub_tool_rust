@@ -1868,3 +1868,27 @@ fn metadata_preserves_order_attributes_and_repeated_roles() {
     assert_eq!(output.metadata_entries[6].value, "系列 \"A\"");
     assert_eq!(output.metadata_entries[8].value, "许可说明");
 }
+
+#[test]
+fn cover_preview_checks_member_size_before_reading_cover_bytes() {
+    use epub_tool_core::{read_epub_cover, CoverPreview};
+
+    let dir = TestDirectory::new("cover-preview-limit");
+    let path = dir.path().join("large-cover.epub");
+    let opf = r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata/><manifest><item id="cover" href="Images/cover.png" media-type="image/png" properties="cover-image"/></manifest><spine/></package>"#;
+    let bytes = vec![7_u8; 128];
+    write_test_epub_with(
+        &path,
+        &[("OPS/Images/cover.png", bytes.as_slice())],
+        Some(("OPS/package.opf", opf)),
+    );
+
+    assert!(matches!(
+        read_epub_cover(&path, 127).unwrap(),
+        CoverPreview::TooLarge
+    ));
+    assert!(matches!(
+        read_epub_cover(&path, 128).unwrap(),
+        CoverPreview::Image(image) if image == bytes
+    ));
+}
