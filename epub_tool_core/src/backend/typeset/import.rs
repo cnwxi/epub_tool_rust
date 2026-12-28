@@ -720,10 +720,13 @@ impl ChapterReader {
     }
 }
 
-fn epub(path: &Path) -> Result<Book, String> {
+fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
     let ws = EpubWorkspace::open_for_typesetting(path)?;
     let xml = decode_epub_text(&ws.read_member(&ws.opf_path)?, TextKind::Xml, &ws.opf_path)?;
     let opf = roxmltree::Document::parse(&xml).map_err(|e| e.to_string())?;
+    if metadata_only {
+        return Ok(crate::backend::metadata::read(&opf));
+    }
     let meta = |name: &str| {
         opf.descendants()
             .filter(|n| n.tag_name().name() == name)
@@ -850,6 +853,9 @@ fn epub(path: &Path) -> Result<Book, String> {
 
 pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
     let path = Path::new(&req.path);
+    if req.action == "metadata" {
+        return epub(path, true);
+    }
     let mut book = if let Some(book) = req.book {
         book
     } else if path
@@ -858,7 +864,7 @@ pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
     {
         text_book(path, &req.pattern)?
     } else {
-        epub(path)?
+        epub(path, false)?
     };
     if book.title.is_empty() {
         book.title = path

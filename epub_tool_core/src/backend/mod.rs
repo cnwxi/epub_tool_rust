@@ -2,6 +2,7 @@ pub(crate) mod epub;
 #[cfg(feature = "font")]
 pub(crate) mod font;
 pub(crate) mod image;
+mod metadata;
 pub(crate) mod text;
 pub(crate) mod typeset;
 pub(crate) mod util;
@@ -469,7 +470,7 @@ fn task_label(task_type: TaskType) -> String {
         TaskType::ImageToWebp => "图片转 WebP".to_string(),
         TaskType::WebpToImg => "WebP 转图片".to_string(),
         TaskType::Typeset => "书籍精排".into(),
-        TaskType::ReplaceCover => "更换封面".to_string(),
+        TaskType::ReplaceCover => "元数据编辑".to_string(),
         TaskType::ChineseConvert => "简繁转换".to_string(),
         _ => task_type.as_str().to_string(),
     }

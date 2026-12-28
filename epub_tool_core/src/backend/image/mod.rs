@@ -5,4 +5,5 @@ mod replace_cover;
 pub(crate) mod webp_to_img;
 
 pub(crate) use image_processing::{ImageProcessOutcome, ImageTask};
+pub(crate) use replace_cover::read_epub_cover;
 pub(crate) use replace_cover::ReplaceCoverTask;

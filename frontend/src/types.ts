@@ -1,3 +1,4 @@
+import type { MetadataEntryJson } from "./generated/epub_tool/v1/engine_pb";
 export const TASK_TYPES = [
   "reformat_epub",
   "decrypt_epub",
@@ -37,6 +38,10 @@ export interface QueuedFile {
   fontLoadError: string;
   coverPath: string;
   coverPreviewUrl: string;
+  metadata: { metadataXml: string; metadataEntries: Required<MetadataEntryJson>[] };
+  originalEntryCount: number;
+  metadataStatus: "idle" | "loading" | "loaded" | "error";
+  originalCoverPreviewUrl: string;
 }
 
 export interface ImagePreviewResponse {

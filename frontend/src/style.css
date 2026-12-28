@@ -1090,11 +1090,72 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   background: var(--surface-hover);
 }
 
-.file-row .file-cover-actions {
-  grid-row: 2;
-  grid-column: 1 / -1;
-  justify-content: flex-start;
-  margin-left: 0;
+.metadata-panel {
+  min-width: 0;
+}
+
+
+.metadata-cover-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle, var(--surface));
+}
+
+.metadata-cover-preview {
+  display: grid;
+  flex: 0 0 92px;
+  width: 92px;
+  height: 128px;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--surface-track);
+}
+
+.metadata-cover-previews {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+}
+
+.metadata-cover-figure {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  margin: 0;
+}
+
+.metadata-cover-figure figcaption {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.metadata-cover-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.metadata-cover-empty {
+  padding: 8px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.metadata-cover-actions {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.metadata-cover-actions p {
+  margin: 0 0 4px;
 }
 
 .file-row > .ghost-btn {

@@ -56,6 +56,7 @@ message ChineseConvertOptions {
 
 message ReplaceCoverOptions {
   map<string, string> cover_path_by_file = 1;
+  map<string, Book> metadata_by_file = 2;
 }
 
 message Chapter {
@@ -63,6 +64,14 @@ message Chapter {
   string text = 2;
   string volume = 3;
   bool toc_parent = 4;
+}
+
+message MetadataEntry {
+  string key = 1;
+  string value = 2;
+  string attributes = 3;
+  bool locked = 4;
+  bool removed = 5;
 }
 
 message Book {
@@ -77,6 +86,8 @@ message Book {
   string front_matter = 9;
   string back_matter = 10;
   repeated string languages = 11;
+  repeated MetadataEntry metadata_entries = 12;
+  string metadata_xml = 13;
 }
 
 message BookEdit {

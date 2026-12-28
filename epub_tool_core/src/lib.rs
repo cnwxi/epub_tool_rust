@@ -10,6 +10,11 @@ pub mod task;
 pub mod typeset;
 pub use backend::typeset::{preview_chapter, read_book};
 
+/// Reads the cover image bytes referenced by an EPUB package document.
+pub fn read_epub_cover(input: &Path) -> Result<Option<Vec<u8>>, String> {
+    backend::image::read_epub_cover(input)
+}
+
 use std::{
     error::Error,
     fmt,

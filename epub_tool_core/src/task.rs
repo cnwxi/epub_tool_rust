@@ -85,10 +85,12 @@ pub struct ImageTaskOptions {
     pub png_quantize: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ReplaceCoverOptions {
     #[serde(default)]
     pub cover_path_by_file: BTreeMap<String, String>,
+    #[serde(default)]
+    pub metadata_by_file: BTreeMap<String, crate::typeset::Book>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

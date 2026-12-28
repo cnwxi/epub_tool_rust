@@ -47,6 +47,18 @@ impl From<wire::Book> for core::Book {
             front_matter: value.front_matter,
             back_matter: value.back_matter,
             languages: value.languages,
+            metadata_xml: value.metadata_xml,
+            metadata_entries: value
+                .metadata_entries
+                .into_iter()
+                .map(|entry| core::MetadataEntry {
+                    key: entry.key,
+                    value: entry.value,
+                    attributes: entry.attributes,
+                    locked: entry.locked,
+                    removed: entry.removed,
+                })
+                .collect(),
             chapters: value.chapters.into_iter().map(Into::into).collect(),
         }
     }
@@ -64,6 +76,18 @@ impl From<core::Book> for wire::Book {
             front_matter: value.front_matter,
             back_matter: value.back_matter,
             languages: value.languages,
+            metadata_xml: value.metadata_xml,
+            metadata_entries: value
+                .metadata_entries
+                .into_iter()
+                .map(|entry| wire::MetadataEntry {
+                    key: entry.key,
+                    value: entry.value,
+                    attributes: entry.attributes,
+                    locked: entry.locked,
+                    removed: entry.removed,
+                })
+                .collect(),
             chapters: value.chapters.into_iter().map(Into::into).collect(),
         }
     }
@@ -344,6 +368,11 @@ fn task_options(
         (TaskType::ReplaceCover, task_options::Kind::ReplaceCover(options)) => {
             Ok(TaskOptions::ReplaceCover(ReplaceCoverOptions {
                 cover_path_by_file: options.cover_path_by_file.clone().into_iter().collect(),
+                metadata_by_file: options
+                    .metadata_by_file
+                    .iter()
+                    .map(|(path, book)| (path.clone(), book.clone().into()))
+                    .collect(),
             }))
         }
         _ => Err(format!("任务 {} 与 options 类型不匹配", task_type.as_str())),

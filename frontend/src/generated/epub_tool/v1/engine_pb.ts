@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file epub_tool/v1/engine.proto.
  */
 export const file_epub_tool_v1_engine: GenFile = /*@__PURE__*/
-  fileDesc("ChllcHViX3Rvb2wvdjEvZW5naW5lLnByb3RvEgxlcHViX3Rvb2wudjEiDgoMRW1wdHlPcHRpb25zIh4KDEZvbnRGYW1pbGllcxIOCgZ2YWx1ZXMYASADKAki0QIKC0ZvbnRPcHRpb25zEl0KHHRhcmdldF9mb250X2ZhbWlsaWVzX2J5X2ZpbGUYASADKAsyNy5lcHViX3Rvb2wudjEuRm9udE9wdGlvbnMuVGFyZ2V0Rm9udEZhbWlsaWVzQnlGaWxlRW50cnkSHAoUdGFyZ2V0X2ZvbnRfZmFtaWxpZXMYAiADKAkSHAoPb2NyX2NoYXJfcG9saWN5GAMgASgJSACIAQESHwoSbWluX29jcl9jb25maWRlbmNlGAQgASgBSAGIAQEaWwodVGFyZ2V0Rm9udEZhbWlsaWVzQnlGaWxlRW50cnkSCwoDa2V5GAEgASgJEikKBXZhbHVlGAIgASgLMhouZXB1Yl90b29sLnYxLkZvbnRGYW1pbGllczoCOAFCEgoQX29jcl9jaGFyX3BvbGljeUIVChNfbWluX29jcl9jb25maWRlbmNlIsIBChRJbWFnZUNvbXByZXNzT3B0aW9ucxIZCgxqcGVnX3F1YWxpdHkYASABKA1IAIgBARIZCgx3ZWJwX3F1YWxpdHkYAiABKA1IAYgBARIXCgpwbmdfdG9fanBnGAMgASgISAKIAQESGQoMcG5nX3F1YW50aXplGAQgASgISAOIAQFCDwoNX2pwZWdfcXVhbGl0eUIPCg1fd2VicF9xdWFsaXR5Qg0KC19wbmdfdG9fanBnQg8KDV9wbmdfcXVhbnRpemUiZgoWSW1hZ2VDb252ZXJzaW9uT3B0aW9ucxIUCgdxdWFsaXR5GAEgASgNSACIAQESGQoMcG5nX3F1YW50aXplGAIgASgISAGIAQFCCgoIX3F1YWxpdHlCDwoNX3BuZ19xdWFudGl6ZSI9ChVDaGluZXNlQ29udmVydE9wdGlvbnMSFgoJZGlyZWN0aW9uGAEgASgJSACIAQFCDAoKX2RpcmVjdGlvbiKhAQoTUmVwbGFjZUNvdmVyT3B0aW9ucxJSChJjb3Zlcl9wYXRoX2J5X2ZpbGUYASADKAsyNi5lcHViX3Rvb2wudjEuUmVwbGFjZUNvdmVyT3B0aW9ucy5Db3ZlclBhdGhCeUZpbGVFbnRyeRo2ChRDb3ZlclBhdGhCeUZpbGVFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkoKB0NoYXB0ZXISDQoFdGl0bGUYASABKAkSDAoEdGV4dBgCIAEoCRIOCgZ2b2x1bWUYAyABKAkSEgoKdG9jX3BhcmVudBgEIAEoCCLeAQoEQm9vaxINCgV0aXRsZRgBIAEoCRIOCgZhdXRob3IYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSEQoJcHVibGlzaGVyGAQgASgJEgwKBGlzYm4YBSABKAkSDAoEZGF0ZRgGIAEoCRIMCgR0YWdzGAcgASgJEicKCGNoYXB0ZXJzGAggAygLMhUuZXB1Yl90b29sLnYxLkNoYXB0ZXISFAoMZnJvbnRfbWF0dGVyGAkgASgJEhMKC2JhY2tfbWF0dGVyGAogASgJEhEKCWxhbmd1YWdlcxgLIAMoCSJhCghCb29rRWRpdBIMCgRwYXRoGAEgASgJEiAKBGJvb2sYAiABKAsyEi5lcHViX3Rvb2wudjEuQm9vaxIlCgZpbWFnZXMYAyADKAsyFS5lcHViX3Rvb2wudjEuQXJ0d29yayJ0CglTdHlsZVJ1bGUSDwoHcGF0dGVybhgBIAEoCRIMCgRzbG90GAIgASgJEg0KBWNvbG9yGAMgASgJEgwKBHNpemUYBCABKAESDAoEYm9sZBgFIAEoCBIOCgZpdGFsaWMYBiABKAgSDQoFYmxvY2sYByABKAgiJgoIVHlwZWZhY2USDAoEc2xvdBgBIAEoCRIMCgRwYXRoGAIgASgJIpoBCgdBcnR3b3JrEgwKBHBhdGgYASABKAkSDAoEcm9sZRgCIAEoCRIQCghjaGFwdGVycxgDIAEoCRIOCgZhbmNob3IYBCABKAkSEQoJcGFyYWdyYXBoGAUgASgNEg0KBXdpZHRoGAYgASgNEg0KBWFsaWduGAcgASgJEg0KBWV2ZXJ5GAggASgNEhEKCXBsYWNlbWVudBgJIAEoCSKjBwoOVHlwZXNldE9wdGlvbnMSDwoHcGF0dGVybhgBIAEoCRIlCgVlZGl0cxgCIAMoCzIWLmVwdWJfdG9vbC52MS5Cb29rRWRpdBImCgVydWxlcxgDIAMoCzIXLmVwdWJfdG9vbC52MS5TdHlsZVJ1bGUSJQoFZm9udHMYBCADKAsyFi5lcHViX3Rvb2wudjEuVHlwZWZhY2USJQoGaW1hZ2VzGAUgAygLMhUuZXB1Yl90b29sLnYxLkFydHdvcmsSCwoDY3NzGAYgASgJEhEKCW5vdGVfaWNvbhgHIAEoCRIQCghub3RlX2NzcxgIIAEoCRIMCgRlZGdlGAkgASgJEgwKBGZhZGUYCiABKA0SDAoEdHJpbRgLIAEoCBIVCg1oZWFkZXJfaGVpZ2h0GAwgASgNEhUKDWhlYWRlcl9tYXJnaW4YDSABKAESEwoLY292ZXJfd2lkdGgYDiABKA0SEAoIdG9jX3NpemUYDyABKA0SDwoHb3BhY2l0eRgQIAEoDRIPCgdxdWFsaXR5GBEgASgNEg8KB2xvbmdlc3QYEiABKA0SDgoGY29sb3JzGBMgASgNEg0KBXdvZmYyGBQgASgIEhEKCXRhcmdldF9rYhgVIAEoDRIVCg10b2NfcGFnZV9zaXplGBYgASgNEh8KF3RvY19iYWNrZ3JvdW5kX2ludGVydmFsGBcgASgNEhcKD2Z1bGxfcGFnZV9hZnRlchgYIAEoCBIVCg1pbmxpbmVfYmVmb3JlGBkgASgIEhcKD2hlYWRlcl9yb3RhdGlvbhgaIAEoDRISCgpoZWFkZXJfdG9wGBsgASgBEhMKC2hlYWRlcl9sZWZ0GBwgASgBEhQKDGhlYWRlcl9yaWdodBgdIAEoARIRCglkcm9wX3NpemUYHiABKAESEQoJZHJvcF9zbG90GB8gASgJEhIKCmRyb3BfY29sb3IYICABKAkSEQoJbm90ZV9zaXplGCEgASgBEhEKCW5vdGVfc2xvdBgiIAEoCRISCgpub3RlX2NvbG9yGCMgASgJEhQKDGhlYWRlcl93aWR0aBgkIAEoDRIcChR0b2NfYmFja2dyb3VuZF93aWR0aBglIAEoDRISCgpmdWxsX3dpZHRoGCYgASgNEhMKC2Z1bGxfaGVpZ2h0GCcgASgNEhQKDGlubGluZV93aWR0aBgoIAEoDRIRCgljcm9wX2Z1bGwYKSABKAgSEwoLY3JvcF9oZWFkZXIYKiABKAgilAEKD1JlYWRCb29rUmVxdWVzdBIMCgRwYXRoGAEgASgJEg8KB3BhdHRlcm4YAiABKAkSIAoEYm9vaxgDIAEoCzISLmVwdWJfdG9vbC52MS5Cb29rEgwKBGZpbmQYBCABKAkSEwoLcmVwbGFjZW1lbnQYBSABKAkSDQoFcmVnZXgYBiABKAgSDgoGYWN0aW9uGAcgASgJIrcBChVDaGFwdGVyUHJldmlld1JlcXVlc3QSDQoFaW5kZXgYASABKA0SJgoHY2hhcHRlchgCIAEoCzIVLmVwdWJfdG9vbC52MS5DaGFwdGVyEhAKCGxhbmd1YWdlGAMgASgJEi0KB29wdGlvbnMYBCABKAsyHC5lcHViX3Rvb2wudjEuVHlwZXNldE9wdGlvbnMSJgoHYXJ0d29yaxgFIAMoCzIVLmVwdWJfdG9vbC52MS5BcnR3b3JrIjEKE0NoYXB0ZXJQcmV2aWV3QXNzZXQSDAoEbmFtZRgBIAEoCRIMCgRkYXRhGAIgASgMIogBCg5DaGFwdGVyUHJldmlldxIQCghsYW5ndWFnZRgBIAEoCRIMCgRodG1sGAIgASgJEgsKA2NzcxgDIAEoCRIxCgZhc3NldHMYBCADKAsyIS5lcHViX3Rvb2wudjEuQ2hhcHRlclByZXZpZXdBc3NldBIWCg5vbWl0dGVkX2Fzc2V0cxgFIAEoDSKaAwoLVGFza09wdGlvbnMSKwoFZW1wdHkYASABKAsyGi5lcHViX3Rvb2wudjEuRW1wdHlPcHRpb25zSAASKQoEZm9udBgCIAEoCzIZLmVwdWJfdG9vbC52MS5Gb250T3B0aW9uc0gAEjwKDmltYWdlX2NvbXByZXNzGAMgASgLMiIuZXB1Yl90b29sLnYxLkltYWdlQ29tcHJlc3NPcHRpb25zSAASQAoQaW1hZ2VfY29udmVyc2lvbhgEIAEoCzIkLmVwdWJfdG9vbC52MS5JbWFnZUNvbnZlcnNpb25PcHRpb25zSAASPgoPY2hpbmVzZV9jb252ZXJ0GAUgASgLMiMuZXB1Yl90b29sLnYxLkNoaW5lc2VDb252ZXJ0T3B0aW9uc0gAEjoKDXJlcGxhY2VfY292ZXIYBiABKAsyIS5lcHViX3Rvb2wudjEuUmVwbGFjZUNvdmVyT3B0aW9uc0gAEi8KB3R5cGVzZXQYByABKAsyHC5lcHViX3Rvb2wudjEuVHlwZXNldE9wdGlvbnNIAEIGCgRraW5kIrUBCg5SdW5UYXNrUmVxdWVzdBIPCgd0YXNrX2lkGAEgASgJEikKCXRhc2tfdHlwZRgCIAEoDjIWLmVwdWJfdG9vbC52MS5UYXNrVHlwZRITCgtpbnB1dF9maWxlcxgDIAMoCRIXCgpvdXRwdXRfZGlyGAQgASgJSACIAQESKgoHb3B0aW9ucxgFIAEoCzIZLmVwdWJfdG9vbC52MS5UYXNrT3B0aW9uc0INCgtfb3V0cHV0X2RpciImCg9Gb250U2NhblJlcXVlc3QSEwoLaW5wdXRfZmlsZXMYASADKAkixAIKDUVuZ2luZVJlcXVlc3QSNwoQcHJvdG9jb2xfdmVyc2lvbhgBIAEoDjIdLmVwdWJfdG9vbC52MS5Qcm90b2NvbFZlcnNpb24SEgoKcmVxdWVzdF9pZBgCIAEoCRIwCghydW5fdGFzaxgDIAEoCzIcLmVwdWJfdG9vbC52MS5SdW5UYXNrUmVxdWVzdEgAEjMKCnNjYW5fZm9udHMYBCABKAsyHS5lcHViX3Rvb2wudjEuRm9udFNjYW5SZXF1ZXN0SAASMgoJcmVhZF9ib29rGAUgASgLMh0uZXB1Yl90b29sLnYxLlJlYWRCb29rUmVxdWVzdEgAEj4KD2NoYXB0ZXJfcHJldmlldxgGIAEoCzIjLmVwdWJfdG9vbC52MS5DaGFwdGVyUHJldmlld1JlcXVlc3RIAEILCglvcGVyYXRpb24iMAoJRmlsZUlzc3VlEhIKCmlucHV0X2ZpbGUYASABKAkSDwoHbWVzc2FnZRgCIAEoCSJOCgtUYXNrU3VtbWFyeRINCgV0b3RhbBgBIAEoDRIPCgdzdWNjZXNzGAIgASgNEg4KBmZhaWxlZBgDIAEoDRIPCgdza2lwcGVkGAQgASgNItwBCgpUYXNrUmVzdWx0EgoKAm9rGAEgASgIEg4KBnN0YXR1cxgCIAEoCRIPCgdvdXRwdXRzGAMgAygJEicKBmVycm9ycxgEIAMoCzIXLmVwdWJfdG9vbC52MS5GaWxlSXNzdWUSKAoHc2tpcHBlZBgFIAMoCzIXLmVwdWJfdG9vbC52MS5GaWxlSXNzdWUSKgoHc3VtbWFyeRgGIAEoCzIZLmVwdWJfdG9vbC52MS5UYXNrU3VtbWFyeRIVCghsb2dfcGF0aBgHIAEoCUgAiAEBQgsKCV9sb2dfcGF0aCLFAgoJVGFza0V2ZW50Eg0KBWV2ZW50GAEgASgJEg8KB3Rhc2tfaWQYAiABKAkSDgoGc3RhdHVzGAMgASgJEhAKCHByb2dyZXNzGAQgASgBEg8KB21lc3NhZ2UYBSABKAkSGQoMY3VycmVudF9maWxlGAYgASgJSACIAQESGgoNY3VycmVudF9pbmRleBgHIAEoDUgBiAEBEhgKC3RvdGFsX2ZpbGVzGAggASgNSAKIAQESGAoLb3V0cHV0X3BhdGgYCSABKAlIA4gBARINCgVsZXZlbBgKIAEoCRIoCgZyZXN1bHQYCyABKAsyGC5lcHViX3Rvb2wudjEuVGFza1Jlc3VsdEIPCg1fY3VycmVudF9maWxlQhAKDl9jdXJyZW50X2luZGV4Qg4KDF90b3RhbF9maWxlc0IOCgxfb3V0cHV0X3BhdGgiZwoQRm9udFRhcmdldFJlc3VsdBIKCgJvaxgBIAEoCBISCgppbnB1dF9maWxlGAIgASgJEhUKDWZvbnRfZmFtaWxpZXMYAyADKAkSEgoFZXJyb3IYBCABKAlIAIgBAUIICgZfZXJyb3IibgoQRm9udFNjYW5Qcm9ncmVzcxIVCg1jdXJyZW50X2luZGV4GAEgASgNEhMKC3RvdGFsX2ZpbGVzGAIgASgNEi4KBnJlc3VsdBgDIAEoCzIeLmVwdWJfdG9vbC52MS5Gb250VGFyZ2V0UmVzdWx0ItIBCgtFbmdpbmVFdmVudBI3ChBwcm90b2NvbF92ZXJzaW9uGAEgASgOMh0uZXB1Yl90b29sLnYxLlByb3RvY29sVmVyc2lvbhISCgpyZXF1ZXN0X2lkGAIgASgJEi0KCnRhc2tfZXZlbnQYAyABKAsyFy5lcHViX3Rvb2wudjEuVGFza0V2ZW50SAASPAoSZm9udF9zY2FuX3Byb2dyZXNzGAQgASgLMh4uZXB1Yl90b29sLnYxLkZvbnRTY2FuUHJvZ3Jlc3NIAEIJCgdwYXlsb2FkIk4KC0VuZ2luZUVycm9yEgwKBGNvZGUYASABKAkSDwoHbWVzc2FnZRgCIAEoCRIUCgdkZXRhaWxzGAMgASgJSACIAQFCCgoIX2RldGFpbHMi3AIKDkVuZ2luZVJlc3BvbnNlEjcKEHByb3RvY29sX3ZlcnNpb24YASABKA4yHS5lcHViX3Rvb2wudjEuUHJvdG9jb2xWZXJzaW9uEhIKCnJlcXVlc3RfaWQYAiABKAkSLwoLdGFza19yZXN1bHQYAyABKAsyGC5lcHViX3Rvb2wudjEuVGFza1Jlc3VsdEgAEjgKEGZvbnRfc2Nhbl9yZXN1bHQYBCABKAsyHC5lcHViX3Rvb2wudjEuRm9udFNjYW5SZXN1bHRIABIqCgVlcnJvchgFIAEoCzIZLmVwdWJfdG9vbC52MS5FbmdpbmVFcnJvckgAEiIKBGJvb2sYBiABKAsyEi5lcHViX3Rvb2wudjEuQm9va0gAEjcKD2NoYXB0ZXJfcHJldmlldxgHIAEoCzIcLmVwdWJfdG9vbC52MS5DaGFwdGVyUHJldmlld0gAQgkKB3BheWxvYWQiQQoORm9udFNjYW5SZXN1bHQSLwoHcmVzdWx0cxgBIAMoCzIeLmVwdWJfdG9vbC52MS5Gb250VGFyZ2V0UmVzdWx0KkwKD1Byb3RvY29sVmVyc2lvbhIgChxQUk9UT0NPTF9WRVJTSU9OX1VOU1BFQ0lGSUVEEAASFwoTUFJPVE9DT0xfVkVSU0lPTl9WMRABKtsCCghUYXNrVHlwZRIZChVUQVNLX1RZUEVfVU5TUEVDSUZJRUQQABIbChdUQVNLX1RZUEVfUkVGT1JNQVRfRVBVQhABEhoKFlRBU0tfVFlQRV9ERUNSWVBUX0VQVUIQAhIaChZUQVNLX1RZUEVfRU5DUllQVF9FUFVCEAMSGgoWVEFTS19UWVBFX0VOQ1JZUFRfRk9OVBAEEhoKFlRBU0tfVFlQRV9ERUNSWVBUX0ZPTlQQBRIZChVUQVNLX1RZUEVfV0VCUF9UT19JTUcQBhIcChhUQVNLX1RZUEVfSU1BR0VfQ09NUFJFU1MQBxIbChdUQVNLX1RZUEVfSU1BR0VfVE9fV0VCUBAIEh0KGVRBU0tfVFlQRV9DSElORVNFX0NPTlZFUlQQCRIbChdUQVNLX1RZUEVfUkVQTEFDRV9DT1ZFUhAKEhUKEVRBU0tfVFlQRV9UWVBFU0VUEAtiBnByb3RvMw");
+  fileDesc("ChllcHViX3Rvb2wvdjEvZW5naW5lLnByb3RvEgxlcHViX3Rvb2wudjEiDgoMRW1wdHlPcHRpb25zIh4KDEZvbnRGYW1pbGllcxIOCgZ2YWx1ZXMYASADKAki0QIKC0ZvbnRPcHRpb25zEl0KHHRhcmdldF9mb250X2ZhbWlsaWVzX2J5X2ZpbGUYASADKAsyNy5lcHViX3Rvb2wudjEuRm9udE9wdGlvbnMuVGFyZ2V0Rm9udEZhbWlsaWVzQnlGaWxlRW50cnkSHAoUdGFyZ2V0X2ZvbnRfZmFtaWxpZXMYAiADKAkSHAoPb2NyX2NoYXJfcG9saWN5GAMgASgJSACIAQESHwoSbWluX29jcl9jb25maWRlbmNlGAQgASgBSAGIAQEaWwodVGFyZ2V0Rm9udEZhbWlsaWVzQnlGaWxlRW50cnkSCwoDa2V5GAEgASgJEikKBXZhbHVlGAIgASgLMhouZXB1Yl90b29sLnYxLkZvbnRGYW1pbGllczoCOAFCEgoQX29jcl9jaGFyX3BvbGljeUIVChNfbWluX29jcl9jb25maWRlbmNlIsIBChRJbWFnZUNvbXByZXNzT3B0aW9ucxIZCgxqcGVnX3F1YWxpdHkYASABKA1IAIgBARIZCgx3ZWJwX3F1YWxpdHkYAiABKA1IAYgBARIXCgpwbmdfdG9fanBnGAMgASgISAKIAQESGQoMcG5nX3F1YW50aXplGAQgASgISAOIAQFCDwoNX2pwZWdfcXVhbGl0eUIPCg1fd2VicF9xdWFsaXR5Qg0KC19wbmdfdG9fanBnQg8KDV9wbmdfcXVhbnRpemUiZgoWSW1hZ2VDb252ZXJzaW9uT3B0aW9ucxIUCgdxdWFsaXR5GAEgASgNSACIAQESGQoMcG5nX3F1YW50aXplGAIgASgISAGIAQFCCgoIX3F1YWxpdHlCDwoNX3BuZ19xdWFudGl6ZSI9ChVDaGluZXNlQ29udmVydE9wdGlvbnMSFgoJZGlyZWN0aW9uGAEgASgJSACIAQFCDAoKX2RpcmVjdGlvbiK9AgoTUmVwbGFjZUNvdmVyT3B0aW9ucxJSChJjb3Zlcl9wYXRoX2J5X2ZpbGUYASADKAsyNi5lcHViX3Rvb2wudjEuUmVwbGFjZUNvdmVyT3B0aW9ucy5Db3ZlclBhdGhCeUZpbGVFbnRyeRJPChBtZXRhZGF0YV9ieV9maWxlGAIgAygLMjUuZXB1Yl90b29sLnYxLlJlcGxhY2VDb3Zlck9wdGlvbnMuTWV0YWRhdGFCeUZpbGVFbnRyeRo2ChRDb3ZlclBhdGhCeUZpbGVFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGkkKE01ldGFkYXRhQnlGaWxlRW50cnkSCwoDa2V5GAEgASgJEiEKBXZhbHVlGAIgASgLMhIuZXB1Yl90b29sLnYxLkJvb2s6AjgBIkoKB0NoYXB0ZXISDQoFdGl0bGUYASABKAkSDAoEdGV4dBgCIAEoCRIOCgZ2b2x1bWUYAyABKAkSEgoKdG9jX3BhcmVudBgEIAEoCCJgCg1NZXRhZGF0YUVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCRISCgphdHRyaWJ1dGVzGAMgASgJEg4KBmxvY2tlZBgEIAEoCBIPCgdyZW1vdmVkGAUgASgIIqsCCgRCb29rEg0KBXRpdGxlGAEgASgJEg4KBmF1dGhvchgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIRCglwdWJsaXNoZXIYBCABKAkSDAoEaXNibhgFIAEoCRIMCgRkYXRlGAYgASgJEgwKBHRhZ3MYByABKAkSJwoIY2hhcHRlcnMYCCADKAsyFS5lcHViX3Rvb2wudjEuQ2hhcHRlchIUCgxmcm9udF9tYXR0ZXIYCSABKAkSEwoLYmFja19tYXR0ZXIYCiABKAkSEQoJbGFuZ3VhZ2VzGAsgAygJEjUKEG1ldGFkYXRhX2VudHJpZXMYDCADKAsyGy5lcHViX3Rvb2wudjEuTWV0YWRhdGFFbnRyeRIUCgxtZXRhZGF0YV94bWwYDSABKAkiYQoIQm9va0VkaXQSDAoEcGF0aBgBIAEoCRIgCgRib29rGAIgASgLMhIuZXB1Yl90b29sLnYxLkJvb2sSJQoGaW1hZ2VzGAMgAygLMhUuZXB1Yl90b29sLnYxLkFydHdvcmsidAoJU3R5bGVSdWxlEg8KB3BhdHRlcm4YASABKAkSDAoEc2xvdBgCIAEoCRINCgVjb2xvchgDIAEoCRIMCgRzaXplGAQgASgBEgwKBGJvbGQYBSABKAgSDgoGaXRhbGljGAYgASgIEg0KBWJsb2NrGAcgASgIIiYKCFR5cGVmYWNlEgwKBHNsb3QYASABKAkSDAoEcGF0aBgCIAEoCSKaAQoHQXJ0d29yaxIMCgRwYXRoGAEgASgJEgwKBHJvbGUYAiABKAkSEAoIY2hhcHRlcnMYAyABKAkSDgoGYW5jaG9yGAQgASgJEhEKCXBhcmFncmFwaBgFIAEoDRINCgV3aWR0aBgGIAEoDRINCgVhbGlnbhgHIAEoCRINCgVldmVyeRgIIAEoDRIRCglwbGFjZW1lbnQYCSABKAkiowcKDlR5cGVzZXRPcHRpb25zEg8KB3BhdHRlcm4YASABKAkSJQoFZWRpdHMYAiADKAsyFi5lcHViX3Rvb2wudjEuQm9va0VkaXQSJgoFcnVsZXMYAyADKAsyFy5lcHViX3Rvb2wudjEuU3R5bGVSdWxlEiUKBWZvbnRzGAQgAygLMhYuZXB1Yl90b29sLnYxLlR5cGVmYWNlEiUKBmltYWdlcxgFIAMoCzIVLmVwdWJfdG9vbC52MS5BcnR3b3JrEgsKA2NzcxgGIAEoCRIRCglub3RlX2ljb24YByABKAkSEAoIbm90ZV9jc3MYCCABKAkSDAoEZWRnZRgJIAEoCRIMCgRmYWRlGAogASgNEgwKBHRyaW0YCyABKAgSFQoNaGVhZGVyX2hlaWdodBgMIAEoDRIVCg1oZWFkZXJfbWFyZ2luGA0gASgBEhMKC2NvdmVyX3dpZHRoGA4gASgNEhAKCHRvY19zaXplGA8gASgNEg8KB29wYWNpdHkYECABKA0SDwoHcXVhbGl0eRgRIAEoDRIPCgdsb25nZXN0GBIgASgNEg4KBmNvbG9ycxgTIAEoDRINCgV3b2ZmMhgUIAEoCBIRCgl0YXJnZXRfa2IYFSABKA0SFQoNdG9jX3BhZ2Vfc2l6ZRgWIAEoDRIfChd0b2NfYmFja2dyb3VuZF9pbnRlcnZhbBgXIAEoDRIXCg9mdWxsX3BhZ2VfYWZ0ZXIYGCABKAgSFQoNaW5saW5lX2JlZm9yZRgZIAEoCBIXCg9oZWFkZXJfcm90YXRpb24YGiABKA0SEgoKaGVhZGVyX3RvcBgbIAEoARITCgtoZWFkZXJfbGVmdBgcIAEoARIUCgxoZWFkZXJfcmlnaHQYHSABKAESEQoJZHJvcF9zaXplGB4gASgBEhEKCWRyb3Bfc2xvdBgfIAEoCRISCgpkcm9wX2NvbG9yGCAgASgJEhEKCW5vdGVfc2l6ZRghIAEoARIRCglub3RlX3Nsb3QYIiABKAkSEgoKbm90ZV9jb2xvchgjIAEoCRIUCgxoZWFkZXJfd2lkdGgYJCABKA0SHAoUdG9jX2JhY2tncm91bmRfd2lkdGgYJSABKA0SEgoKZnVsbF93aWR0aBgmIAEoDRITCgtmdWxsX2hlaWdodBgnIAEoDRIUCgxpbmxpbmVfd2lkdGgYKCABKA0SEQoJY3JvcF9mdWxsGCkgASgIEhMKC2Nyb3BfaGVhZGVyGCogASgIIpQBCg9SZWFkQm9va1JlcXVlc3QSDAoEcGF0aBgBIAEoCRIPCgdwYXR0ZXJuGAIgASgJEiAKBGJvb2sYAyABKAsyEi5lcHViX3Rvb2wudjEuQm9vaxIMCgRmaW5kGAQgASgJEhMKC3JlcGxhY2VtZW50GAUgASgJEg0KBXJlZ2V4GAYgASgIEg4KBmFjdGlvbhgHIAEoCSK3AQoVQ2hhcHRlclByZXZpZXdSZXF1ZXN0Eg0KBWluZGV4GAEgASgNEiYKB2NoYXB0ZXIYAiABKAsyFS5lcHViX3Rvb2wudjEuQ2hhcHRlchIQCghsYW5ndWFnZRgDIAEoCRItCgdvcHRpb25zGAQgASgLMhwuZXB1Yl90b29sLnYxLlR5cGVzZXRPcHRpb25zEiYKB2FydHdvcmsYBSADKAsyFS5lcHViX3Rvb2wudjEuQXJ0d29yayIxChNDaGFwdGVyUHJldmlld0Fzc2V0EgwKBG5hbWUYASABKAkSDAoEZGF0YRgCIAEoDCKIAQoOQ2hhcHRlclByZXZpZXcSEAoIbGFuZ3VhZ2UYASABKAkSDAoEaHRtbBgCIAEoCRILCgNjc3MYAyABKAkSMQoGYXNzZXRzGAQgAygLMiEuZXB1Yl90b29sLnYxLkNoYXB0ZXJQcmV2aWV3QXNzZXQSFgoOb21pdHRlZF9hc3NldHMYBSABKA0imgMKC1Rhc2tPcHRpb25zEisKBWVtcHR5GAEgASgLMhouZXB1Yl90b29sLnYxLkVtcHR5T3B0aW9uc0gAEikKBGZvbnQYAiABKAsyGS5lcHViX3Rvb2wudjEuRm9udE9wdGlvbnNIABI8Cg5pbWFnZV9jb21wcmVzcxgDIAEoCzIiLmVwdWJfdG9vbC52MS5JbWFnZUNvbXByZXNzT3B0aW9uc0gAEkAKEGltYWdlX2NvbnZlcnNpb24YBCABKAsyJC5lcHViX3Rvb2wudjEuSW1hZ2VDb252ZXJzaW9uT3B0aW9uc0gAEj4KD2NoaW5lc2VfY29udmVydBgFIAEoCzIjLmVwdWJfdG9vbC52MS5DaGluZXNlQ29udmVydE9wdGlvbnNIABI6Cg1yZXBsYWNlX2NvdmVyGAYgASgLMiEuZXB1Yl90b29sLnYxLlJlcGxhY2VDb3Zlck9wdGlvbnNIABIvCgd0eXBlc2V0GAcgASgLMhwuZXB1Yl90b29sLnYxLlR5cGVzZXRPcHRpb25zSABCBgoEa2luZCK1AQoOUnVuVGFza1JlcXVlc3QSDwoHdGFza19pZBgBIAEoCRIpCgl0YXNrX3R5cGUYAiABKA4yFi5lcHViX3Rvb2wudjEuVGFza1R5cGUSEwoLaW5wdXRfZmlsZXMYAyADKAkSFwoKb3V0cHV0X2RpchgEIAEoCUgAiAEBEioKB29wdGlvbnMYBSABKAsyGS5lcHViX3Rvb2wudjEuVGFza09wdGlvbnNCDQoLX291dHB1dF9kaXIiJgoPRm9udFNjYW5SZXF1ZXN0EhMKC2lucHV0X2ZpbGVzGAEgAygJIsQCCg1FbmdpbmVSZXF1ZXN0EjcKEHByb3RvY29sX3ZlcnNpb24YASABKA4yHS5lcHViX3Rvb2wudjEuUHJvdG9jb2xWZXJzaW9uEhIKCnJlcXVlc3RfaWQYAiABKAkSMAoIcnVuX3Rhc2sYAyABKAsyHC5lcHViX3Rvb2wudjEuUnVuVGFza1JlcXVlc3RIABIzCgpzY2FuX2ZvbnRzGAQgASgLMh0uZXB1Yl90b29sLnYxLkZvbnRTY2FuUmVxdWVzdEgAEjIKCXJlYWRfYm9vaxgFIAEoCzIdLmVwdWJfdG9vbC52MS5SZWFkQm9va1JlcXVlc3RIABI+Cg9jaGFwdGVyX3ByZXZpZXcYBiABKAsyIy5lcHViX3Rvb2wudjEuQ2hhcHRlclByZXZpZXdSZXF1ZXN0SABCCwoJb3BlcmF0aW9uIjAKCUZpbGVJc3N1ZRISCgppbnB1dF9maWxlGAEgASgJEg8KB21lc3NhZ2UYAiABKAkiTgoLVGFza1N1bW1hcnkSDQoFdG90YWwYASABKA0SDwoHc3VjY2VzcxgCIAEoDRIOCgZmYWlsZWQYAyABKA0SDwoHc2tpcHBlZBgEIAEoDSLcAQoKVGFza1Jlc3VsdBIKCgJvaxgBIAEoCBIOCgZzdGF0dXMYAiABKAkSDwoHb3V0cHV0cxgDIAMoCRInCgZlcnJvcnMYBCADKAsyFy5lcHViX3Rvb2wudjEuRmlsZUlzc3VlEigKB3NraXBwZWQYBSADKAsyFy5lcHViX3Rvb2wudjEuRmlsZUlzc3VlEioKB3N1bW1hcnkYBiABKAsyGS5lcHViX3Rvb2wudjEuVGFza1N1bW1hcnkSFQoIbG9nX3BhdGgYByABKAlIAIgBAUILCglfbG9nX3BhdGgixQIKCVRhc2tFdmVudBINCgVldmVudBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEg4KBnN0YXR1cxgDIAEoCRIQCghwcm9ncmVzcxgEIAEoARIPCgdtZXNzYWdlGAUgASgJEhkKDGN1cnJlbnRfZmlsZRgGIAEoCUgAiAEBEhoKDWN1cnJlbnRfaW5kZXgYByABKA1IAYgBARIYCgt0b3RhbF9maWxlcxgIIAEoDUgCiAEBEhgKC291dHB1dF9wYXRoGAkgASgJSAOIAQESDQoFbGV2ZWwYCiABKAkSKAoGcmVzdWx0GAsgASgLMhguZXB1Yl90b29sLnYxLlRhc2tSZXN1bHRCDwoNX2N1cnJlbnRfZmlsZUIQCg5fY3VycmVudF9pbmRleEIOCgxfdG90YWxfZmlsZXNCDgoMX291dHB1dF9wYXRoImcKEEZvbnRUYXJnZXRSZXN1bHQSCgoCb2sYASABKAgSEgoKaW5wdXRfZmlsZRgCIAEoCRIVCg1mb250X2ZhbWlsaWVzGAMgAygJEhIKBWVycm9yGAQgASgJSACIAQFCCAoGX2Vycm9yIm4KEEZvbnRTY2FuUHJvZ3Jlc3MSFQoNY3VycmVudF9pbmRleBgBIAEoDRITCgt0b3RhbF9maWxlcxgCIAEoDRIuCgZyZXN1bHQYAyABKAsyHi5lcHViX3Rvb2wudjEuRm9udFRhcmdldFJlc3VsdCLSAQoLRW5naW5lRXZlbnQSNwoQcHJvdG9jb2xfdmVyc2lvbhgBIAEoDjIdLmVwdWJfdG9vbC52MS5Qcm90b2NvbFZlcnNpb24SEgoKcmVxdWVzdF9pZBgCIAEoCRItCgp0YXNrX2V2ZW50GAMgASgLMhcuZXB1Yl90b29sLnYxLlRhc2tFdmVudEgAEjwKEmZvbnRfc2Nhbl9wcm9ncmVzcxgEIAEoCzIeLmVwdWJfdG9vbC52MS5Gb250U2NhblByb2dyZXNzSABCCQoHcGF5bG9hZCJOCgtFbmdpbmVFcnJvchIMCgRjb2RlGAEgASgJEg8KB21lc3NhZ2UYAiABKAkSFAoHZGV0YWlscxgDIAEoCUgAiAEBQgoKCF9kZXRhaWxzItwCCg5FbmdpbmVSZXNwb25zZRI3ChBwcm90b2NvbF92ZXJzaW9uGAEgASgOMh0uZXB1Yl90b29sLnYxLlByb3RvY29sVmVyc2lvbhISCgpyZXF1ZXN0X2lkGAIgASgJEi8KC3Rhc2tfcmVzdWx0GAMgASgLMhguZXB1Yl90b29sLnYxLlRhc2tSZXN1bHRIABI4ChBmb250X3NjYW5fcmVzdWx0GAQgASgLMhwuZXB1Yl90b29sLnYxLkZvbnRTY2FuUmVzdWx0SAASKgoFZXJyb3IYBSABKAsyGS5lcHViX3Rvb2wudjEuRW5naW5lRXJyb3JIABIiCgRib29rGAYgASgLMhIuZXB1Yl90b29sLnYxLkJvb2tIABI3Cg9jaGFwdGVyX3ByZXZpZXcYByABKAsyHC5lcHViX3Rvb2wudjEuQ2hhcHRlclByZXZpZXdIAEIJCgdwYXlsb2FkIkEKDkZvbnRTY2FuUmVzdWx0Ei8KB3Jlc3VsdHMYASADKAsyHi5lcHViX3Rvb2wudjEuRm9udFRhcmdldFJlc3VsdCpMCg9Qcm90b2NvbFZlcnNpb24SIAocUFJPVE9DT0xfVkVSU0lPTl9VTlNQRUNJRklFRBAAEhcKE1BST1RPQ09MX1ZFUlNJT05fVjEQASrbAgoIVGFza1R5cGUSGQoVVEFTS19UWVBFX1VOU1BFQ0lGSUVEEAASGwoXVEFTS19UWVBFX1JFRk9STUFUX0VQVUIQARIaChZUQVNLX1RZUEVfREVDUllQVF9FUFVCEAISGgoWVEFTS19UWVBFX0VOQ1JZUFRfRVBVQhADEhoKFlRBU0tfVFlQRV9FTkNSWVBUX0ZPTlQQBBIaChZUQVNLX1RZUEVfREVDUllQVF9GT05UEAUSGQoVVEFTS19UWVBFX1dFQlBfVE9fSU1HEAYSHAoYVEFTS19UWVBFX0lNQUdFX0NPTVBSRVNTEAcSGwoXVEFTS19UWVBFX0lNQUdFX1RPX1dFQlAQCBIdChlUQVNLX1RZUEVfQ0hJTkVTRV9DT05WRVJUEAkSGwoXVEFTS19UWVBFX1JFUExBQ0VfQ09WRVIQChIVChFUQVNLX1RZUEVfVFlQRVNFVBALYgZwcm90bzM");
 
 /**
  * @generated from message epub_tool.v1.EmptyOptions
@@ -244,6 +244,11 @@ export type ReplaceCoverOptions = Message<"epub_tool.v1.ReplaceCoverOptions"> & 
    * @generated from field: map<string, string> cover_path_by_file = 1;
    */
   coverPathByFile: { [key: string]: string };
+
+  /**
+   * @generated from field: map<string, epub_tool.v1.Book> metadata_by_file = 2;
+   */
+  metadataByFile: { [key: string]: Book };
 };
 
 /**
@@ -254,6 +259,11 @@ export type ReplaceCoverOptionsJson = {
    * @generated from field: map<string, string> cover_path_by_file = 1;
    */
   coverPathByFile?: { [key: string]: string };
+
+  /**
+   * @generated from field: map<string, epub_tool.v1.Book> metadata_by_file = 2;
+   */
+  metadataByFile?: { [key: string]: BookJson };
 };
 
 /**
@@ -321,6 +331,73 @@ export const ChapterSchema: GenMessage<Chapter, {jsonType: ChapterJson}> = /*@__
   messageDesc(file_epub_tool_v1_engine, 7);
 
 /**
+ * @generated from message epub_tool.v1.MetadataEntry
+ */
+export type MetadataEntry = Message<"epub_tool.v1.MetadataEntry"> & {
+  /**
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * @generated from field: string value = 2;
+   */
+  value: string;
+
+  /**
+   * @generated from field: string attributes = 3;
+   */
+  attributes: string;
+
+  /**
+   * @generated from field: bool locked = 4;
+   */
+  locked: boolean;
+
+  /**
+   * @generated from field: bool removed = 5;
+   */
+  removed: boolean;
+};
+
+/**
+ * @generated from message epub_tool.v1.MetadataEntry
+ */
+export type MetadataEntryJson = {
+  /**
+   * @generated from field: string key = 1;
+   */
+  key?: string;
+
+  /**
+   * @generated from field: string value = 2;
+   */
+  value?: string;
+
+  /**
+   * @generated from field: string attributes = 3;
+   */
+  attributes?: string;
+
+  /**
+   * @generated from field: bool locked = 4;
+   */
+  locked?: boolean;
+
+  /**
+   * @generated from field: bool removed = 5;
+   */
+  removed?: boolean;
+};
+
+/**
+ * Describes the message epub_tool.v1.MetadataEntry.
+ * Use `create(MetadataEntrySchema)` to create a new message.
+ */
+export const MetadataEntrySchema: GenMessage<MetadataEntry, {jsonType: MetadataEntryJson}> = /*@__PURE__*/
+  messageDesc(file_epub_tool_v1_engine, 8);
+
+/**
  * @generated from message epub_tool.v1.Book
  */
 export type Book = Message<"epub_tool.v1.Book"> & {
@@ -378,6 +455,16 @@ export type Book = Message<"epub_tool.v1.Book"> & {
    * @generated from field: repeated string languages = 11;
    */
   languages: string[];
+
+  /**
+   * @generated from field: repeated epub_tool.v1.MetadataEntry metadata_entries = 12;
+   */
+  metadataEntries: MetadataEntry[];
+
+  /**
+   * @generated from field: string metadata_xml = 13;
+   */
+  metadataXml: string;
 };
 
 /**
@@ -438,6 +525,16 @@ export type BookJson = {
    * @generated from field: repeated string languages = 11;
    */
   languages?: string[];
+
+  /**
+   * @generated from field: repeated epub_tool.v1.MetadataEntry metadata_entries = 12;
+   */
+  metadataEntries?: MetadataEntryJson[];
+
+  /**
+   * @generated from field: string metadata_xml = 13;
+   */
+  metadataXml?: string;
 };
 
 /**
@@ -445,7 +542,7 @@ export type BookJson = {
  * Use `create(BookSchema)` to create a new message.
  */
 export const BookSchema: GenMessage<Book, {jsonType: BookJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 8);
+  messageDesc(file_epub_tool_v1_engine, 9);
 
 /**
  * @generated from message epub_tool.v1.BookEdit
@@ -496,7 +593,7 @@ export type BookEditJson = {
  * Use `create(BookEditSchema)` to create a new message.
  */
 export const BookEditSchema: GenMessage<BookEdit, {jsonType: BookEditJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 9);
+  messageDesc(file_epub_tool_v1_engine, 10);
 
 /**
  * @generated from message epub_tool.v1.StyleRule
@@ -583,7 +680,7 @@ export type StyleRuleJson = {
  * Use `create(StyleRuleSchema)` to create a new message.
  */
 export const StyleRuleSchema: GenMessage<StyleRule, {jsonType: StyleRuleJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 10);
+  messageDesc(file_epub_tool_v1_engine, 11);
 
 /**
  * @generated from message epub_tool.v1.Typeface
@@ -620,7 +717,7 @@ export type TypefaceJson = {
  * Use `create(TypefaceSchema)` to create a new message.
  */
 export const TypefaceSchema: GenMessage<Typeface, {jsonType: TypefaceJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 11);
+  messageDesc(file_epub_tool_v1_engine, 12);
 
 /**
  * @generated from message epub_tool.v1.Artwork
@@ -727,7 +824,7 @@ export type ArtworkJson = {
  * Use `create(ArtworkSchema)` to create a new message.
  */
 export const ArtworkSchema: GenMessage<Artwork, {jsonType: ArtworkJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 12);
+  messageDesc(file_epub_tool_v1_engine, 13);
 
 /**
  * @generated from message epub_tool.v1.TypesetOptions
@@ -1168,7 +1265,7 @@ export type TypesetOptionsJson = {
  * Use `create(TypesetOptionsSchema)` to create a new message.
  */
 export const TypesetOptionsSchema: GenMessage<TypesetOptions, {jsonType: TypesetOptionsJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 13);
+  messageDesc(file_epub_tool_v1_engine, 14);
 
 /**
  * @generated from message epub_tool.v1.ReadBookRequest
@@ -1255,7 +1352,7 @@ export type ReadBookRequestJson = {
  * Use `create(ReadBookRequestSchema)` to create a new message.
  */
 export const ReadBookRequestSchema: GenMessage<ReadBookRequest, {jsonType: ReadBookRequestJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 14);
+  messageDesc(file_epub_tool_v1_engine, 15);
 
 /**
  * @generated from message epub_tool.v1.ChapterPreviewRequest
@@ -1322,7 +1419,7 @@ export type ChapterPreviewRequestJson = {
  * Use `create(ChapterPreviewRequestSchema)` to create a new message.
  */
 export const ChapterPreviewRequestSchema: GenMessage<ChapterPreviewRequest, {jsonType: ChapterPreviewRequestJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 15);
+  messageDesc(file_epub_tool_v1_engine, 16);
 
 /**
  * @generated from message epub_tool.v1.ChapterPreviewAsset
@@ -1359,7 +1456,7 @@ export type ChapterPreviewAssetJson = {
  * Use `create(ChapterPreviewAssetSchema)` to create a new message.
  */
 export const ChapterPreviewAssetSchema: GenMessage<ChapterPreviewAsset, {jsonType: ChapterPreviewAssetJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 16);
+  messageDesc(file_epub_tool_v1_engine, 17);
 
 /**
  * @generated from message epub_tool.v1.ChapterPreview
@@ -1426,7 +1523,7 @@ export type ChapterPreviewJson = {
  * Use `create(ChapterPreviewSchema)` to create a new message.
  */
 export const ChapterPreviewSchema: GenMessage<ChapterPreview, {jsonType: ChapterPreviewJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 17);
+  messageDesc(file_epub_tool_v1_engine, 18);
 
 /**
  * @generated from message epub_tool.v1.TaskOptions
@@ -1525,7 +1622,7 @@ export type TaskOptionsJson = {
  * Use `create(TaskOptionsSchema)` to create a new message.
  */
 export const TaskOptionsSchema: GenMessage<TaskOptions, {jsonType: TaskOptionsJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 18);
+  messageDesc(file_epub_tool_v1_engine, 19);
 
 /**
  * @generated from message epub_tool.v1.RunTaskRequest
@@ -1592,7 +1689,7 @@ export type RunTaskRequestJson = {
  * Use `create(RunTaskRequestSchema)` to create a new message.
  */
 export const RunTaskRequestSchema: GenMessage<RunTaskRequest, {jsonType: RunTaskRequestJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 19);
+  messageDesc(file_epub_tool_v1_engine, 20);
 
 /**
  * @generated from message epub_tool.v1.FontScanRequest
@@ -1619,7 +1716,7 @@ export type FontScanRequestJson = {
  * Use `create(FontScanRequestSchema)` to create a new message.
  */
 export const FontScanRequestSchema: GenMessage<FontScanRequest, {jsonType: FontScanRequestJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 20);
+  messageDesc(file_epub_tool_v1_engine, 21);
 
 /**
  * @generated from message epub_tool.v1.EngineRequest
@@ -1705,7 +1802,7 @@ export type EngineRequestJson = {
  * Use `create(EngineRequestSchema)` to create a new message.
  */
 export const EngineRequestSchema: GenMessage<EngineRequest, {jsonType: EngineRequestJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 21);
+  messageDesc(file_epub_tool_v1_engine, 22);
 
 /**
  * @generated from message epub_tool.v1.FileIssue
@@ -1742,7 +1839,7 @@ export type FileIssueJson = {
  * Use `create(FileIssueSchema)` to create a new message.
  */
 export const FileIssueSchema: GenMessage<FileIssue, {jsonType: FileIssueJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 22);
+  messageDesc(file_epub_tool_v1_engine, 23);
 
 /**
  * @generated from message epub_tool.v1.TaskSummary
@@ -1799,7 +1896,7 @@ export type TaskSummaryJson = {
  * Use `create(TaskSummarySchema)` to create a new message.
  */
 export const TaskSummarySchema: GenMessage<TaskSummary, {jsonType: TaskSummaryJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 23);
+  messageDesc(file_epub_tool_v1_engine, 24);
 
 /**
  * @generated from message epub_tool.v1.TaskResult
@@ -1886,7 +1983,7 @@ export type TaskResultJson = {
  * Use `create(TaskResultSchema)` to create a new message.
  */
 export const TaskResultSchema: GenMessage<TaskResult, {jsonType: TaskResultJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 24);
+  messageDesc(file_epub_tool_v1_engine, 25);
 
 /**
  * @generated from message epub_tool.v1.TaskEvent
@@ -2013,7 +2110,7 @@ export type TaskEventJson = {
  * Use `create(TaskEventSchema)` to create a new message.
  */
 export const TaskEventSchema: GenMessage<TaskEvent, {jsonType: TaskEventJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 25);
+  messageDesc(file_epub_tool_v1_engine, 26);
 
 /**
  * @generated from message epub_tool.v1.FontTargetResult
@@ -2070,7 +2167,7 @@ export type FontTargetResultJson = {
  * Use `create(FontTargetResultSchema)` to create a new message.
  */
 export const FontTargetResultSchema: GenMessage<FontTargetResult, {jsonType: FontTargetResultJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 26);
+  messageDesc(file_epub_tool_v1_engine, 27);
 
 /**
  * @generated from message epub_tool.v1.FontScanProgress
@@ -2117,7 +2214,7 @@ export type FontScanProgressJson = {
  * Use `create(FontScanProgressSchema)` to create a new message.
  */
 export const FontScanProgressSchema: GenMessage<FontScanProgress, {jsonType: FontScanProgressJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 27);
+  messageDesc(file_epub_tool_v1_engine, 28);
 
 /**
  * @generated from message epub_tool.v1.EngineEvent
@@ -2181,7 +2278,7 @@ export type EngineEventJson = {
  * Use `create(EngineEventSchema)` to create a new message.
  */
 export const EngineEventSchema: GenMessage<EngineEvent, {jsonType: EngineEventJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 28);
+  messageDesc(file_epub_tool_v1_engine, 29);
 
 /**
  * @generated from message epub_tool.v1.EngineError
@@ -2228,7 +2325,7 @@ export type EngineErrorJson = {
  * Use `create(EngineErrorSchema)` to create a new message.
  */
 export const EngineErrorSchema: GenMessage<EngineError, {jsonType: EngineErrorJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 29);
+  messageDesc(file_epub_tool_v1_engine, 30);
 
 /**
  * @generated from message epub_tool.v1.EngineResponse
@@ -2325,7 +2422,7 @@ export type EngineResponseJson = {
  * Use `create(EngineResponseSchema)` to create a new message.
  */
 export const EngineResponseSchema: GenMessage<EngineResponse, {jsonType: EngineResponseJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 30);
+  messageDesc(file_epub_tool_v1_engine, 31);
 
 /**
  * @generated from message epub_tool.v1.FontScanResult
@@ -2352,7 +2449,7 @@ export type FontScanResultJson = {
  * Use `create(FontScanResultSchema)` to create a new message.
  */
 export const FontScanResultSchema: GenMessage<FontScanResult, {jsonType: FontScanResultJson}> = /*@__PURE__*/
-  messageDesc(file_epub_tool_v1_engine, 31);
+  messageDesc(file_epub_tool_v1_engine, 32);
 
 /**
  * The version of the JSON/protobuf contract carried by Tauri IPC. A new

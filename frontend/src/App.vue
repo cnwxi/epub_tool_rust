@@ -5,7 +5,9 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 
+import MetadataFields from "./components/MetadataFields.vue";
 import SettingSelect from "./components/SettingSelect.vue";
 import TypesetBookPanel from "./components/TypesetBookPanel.vue";
 import TypesetPanel from "./components/TypesetPanel.vue";
@@ -39,7 +41,7 @@ import type {
   UpdateCheckState,
 } from "./types";
 
-type MasonryCardKey = "task-config" | "font-panel" | "typeset-book" | "typeset-settings" | "file-queue" | "task-log" | "task-result";
+type MasonryCardKey = "task-config" | "font-panel" | "metadata-editor" | "typeset-book" | "typeset-settings" | "file-queue" | "task-log" | "task-result";
 
 type WireTaskType = NonNullable<NonNullable<TaskRequest["runTask"]>["taskType"]>;
 
@@ -89,7 +91,7 @@ const sectionItems: Array<{
     { key: "image_compress", label: "图片压缩", description: "压缩内嵌图片并保留更小版本" },
     { key: "webp_to_img", label: "WebP 转图片", description: "按透明通道转换为 JPG 或 PNG" },
     { key: "image_to_webp", label: "图片转 WebP", description: "转换 JPG、PNG、BMP 并同步引用" },
-    { key: "replace_cover", label: "更换封面", description: "为每本 EPUB 独立指定封面" },
+    { key: "replace_cover", label: "元数据编辑", description: "逐本读取并编辑书籍信息，也可单独更换封面" },
     { key: "chinese_convert", label: "简繁转换", description: "简体与繁体文本双向转换" },
     { key: "typeset", label: "书籍精排", description: "将 TXT 或 EPUB 排成新书" },
     { key: "settings", label: "设置", description: "更新、偏好与历史记录" },
@@ -121,7 +123,7 @@ const overviewTaskGroups: Array<{
     },
     {
       label: "资源处理",
-      description: "压缩、转换 EPUB 图片，或逐本更换封面并同步引用。",
+      description: "压缩、转换 EPUB 图片，或逐本编辑书籍元数据与封面。",
       taskTypes: ["image_compress", "webp_to_img", "image_to_webp", "replace_cover"],
     },
     {
@@ -1019,6 +1021,7 @@ const masonryColumnsCount = computed(() => masonryBoardWidth.value >= 760 ? 2 : 
 const masonryColumns = computed<MasonryCardKey[][]>(() => {
   const taskPanels: MasonryCardKey[] = [];
   if (isFontTargetTask(activeTask.value)) taskPanels.push("font-panel");
+  if (activeTask.value === "replace_cover") taskPanels.push("metadata-editor");
   if (activeTask.value === "typeset") {
     taskPanels.push("typeset-book", "typeset-settings");
   }
@@ -1054,7 +1057,7 @@ const activeTaskDescription = computed(() => {
     case "typeset":
       return "按章节重建 EPUB 3。仅读取原书文本和元数据，原图、字体与样式需重新配置。";
     case "replace_cover":
-      return "为队列中的每本 EPUB 独立选择 JPG、PNG 或 WebP 封面；未选择的文件会明确跳过。";
+      return "逐本读取现有 EPUB 元数据并编辑标题、作者等字段，也可为单本单独更换封面。";
     default:
       return "";
   }
@@ -1224,7 +1227,7 @@ const activeTitle = computed(() => {
     case "typeset":
       return "书籍精排";
     case "replace_cover":
-      return "更换封面";
+      return "元数据编辑";
     case "settings":
       return "设置";
     default:
@@ -1644,6 +1647,10 @@ const queuePaths = (paths: string[]) => {
       fontLoadError: "",
       coverPath: "",
       coverPreviewUrl: "",
+      metadata: { metadataXml: "", metadataEntries: [] },
+      originalEntryCount: 0,
+      metadataStatus: "idle",
+      originalCoverPreviewUrl: "",
     });
     addedPaths.push(path);
     if (!firstQueuedPath) {
@@ -1739,6 +1746,10 @@ const releaseCoverPreview = (file: QueuedFile) => {
   if (file.coverPreviewUrl) {
     URL.revokeObjectURL(file.coverPreviewUrl);
     file.coverPreviewUrl = "";
+  }
+  if (file.originalCoverPreviewUrl) {
+    URL.revokeObjectURL(file.originalCoverPreviewUrl);
+    file.originalCoverPreviewUrl = "";
   }
 };
 
@@ -2058,6 +2069,9 @@ const buildRequest = (taskType: TaskType, requestId: string): TaskRequest => {
         coverPathByFile: Object.fromEntries(
           taskFiles.filter((item) => item.coverPath).map((item) => [item.path, item.coverPath]),
         ),
+        metadataByFile: Object.fromEntries(taskFiles
+          .filter(item => item.metadataStatus === "loaded")
+          .map(item => [item.path, item.metadata])),
       },
     };
   }
@@ -2088,6 +2102,41 @@ const pickCoverForFiles = async (targetFiles: QueuedFile[]) => {
 };
 
 const pickCoverForFile = (file: QueuedFile) => pickCoverForFiles([file]);
+
+const restoreOriginalCover = (file: QueuedFile) => {
+  file.coverPath = "";
+  if (file.coverPreviewUrl) URL.revokeObjectURL(file.coverPreviewUrl);
+  file.coverPreviewUrl = "";
+};
+
+const loadBookMetadata = async (file: QueuedFile) => {
+  if (file.metadataStatus !== "idle") return;
+  file.metadataStatus = "loading";
+  try {
+    const response = await invoke<{ book: QueuedFile["metadata"] }>("read_book", {
+      request: { protocolVersion: "PROTOCOL_VERSION_V1", requestId: crypto.randomUUID(), readBook: { path: file.path, action: "metadata" } },
+    });
+    file.metadata = response.book;
+    file.originalEntryCount = file.metadata.metadataEntries.length;
+    file.metadataStatus = "loaded";
+    try {
+      const cover = await invoke<{ bytes: number[]; mimeType: string } | null>("read_epub_cover_preview", { path: file.path });
+      if (cover?.bytes?.length) {
+        if (file.originalCoverPreviewUrl) URL.revokeObjectURL(file.originalCoverPreviewUrl);
+        file.originalCoverPreviewUrl = URL.createObjectURL(new Blob([new Uint8Array(cover.bytes)], { type: cover.mimeType }));
+      }
+    } catch {
+      file.originalCoverPreviewUrl = "";
+    }
+  } catch (error) {
+    file.metadataStatus = "error";
+    taskStatus.value = toErrorMessage(error, `读取 ${file.name} 的元数据失败。`);
+  }
+};
+
+watch([activeTask, files], () => {
+  if (activeTask.value === "replace_cover") files.value.forEach(file => void loadBookMetadata(file));
+}, { deep: true });
 
 const normalizeFontDecryptSettingsInPlace = () => {
   fontDecryptSettings.value = normalizeFontDecryptSettings(fontDecryptSettings.value);
@@ -2165,7 +2214,7 @@ const formatTaskType = (taskType: TaskType): string => {
     case "typeset":
       return "书籍精排";
     case "replace_cover":
-      return "更换封面";
+      return "元数据编辑";
     case "chinese_convert":
       return "简繁转换";
   }
@@ -3044,15 +3093,45 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                           @click.stop="removeFile(file.path)">
                           移除
                         </button>
-                        <div v-if="activeTask === 'replace_cover'" class="panel-actions file-cover-actions">
-                          <img v-if="file.coverPreviewUrl" :src="file.coverPreviewUrl" alt="封面预览"
-                            style="width: 42px; height: 56px; object-fit: cover; border-radius: 6px" />
-                          <button class="ghost-btn task-action-btn" type="button" @click="pickCoverForFile(file)">
-                            {{ file.coverPath ? "更换封面" : "选择封面" }}
-                          </button>
-                        </div>
                       </div>
                     </div>
+                  </article>
+
+                  <article v-else-if="card === 'metadata-editor'" class="panel metadata-panel content-animated-block">
+                    <div class="panel-head">
+                      <div>
+                        <h2>书籍元数据</h2>
+                        <p class="muted">{{ selectedFile ? `正在编辑：${selectedFile.name}` : "从文件队列选择一本 EPUB" }}</p>
+                      </div>
+                    </div>
+                    <div v-if="!selectedFile" class="empty-state">选择文件后显示该书的元数据。</div>
+                    <template v-else>
+                      <div class="metadata-cover-row">
+                        <div class="metadata-cover-previews">
+                          <figure class="metadata-cover-figure">
+                            <div class="metadata-cover-preview">
+                              <img v-if="selectedFile.originalCoverPreviewUrl" :src="selectedFile.originalCoverPreviewUrl" alt="原 EPUB 封面预览" />
+                              <span v-else class="metadata-cover-empty">暂无封面</span>
+                            </div>
+                            <figcaption>原封面</figcaption>
+                          </figure>
+                          <figure v-if="selectedFile.coverPreviewUrl" class="metadata-cover-figure">
+                            <div class="metadata-cover-preview"><img :src="selectedFile.coverPreviewUrl" alt="待替换封面预览" /></div>
+                            <figcaption>新封面</figcaption>
+                          </figure>
+                        </div>
+                        <div class="metadata-cover-actions">
+                          <strong>封面</strong>
+                          <p class="muted">原封面来自 OPF 清单。选择的新封面会在处理时写入 EPUB。</p>
+                          <button class="secondary-btn" type="button" @click="pickCoverForFile(selectedFile)">{{ selectedFile.coverPath ? "更换封面" : "选择新封面" }}</button>
+                          <button v-if="selectedFile.coverPath" class="ghost-btn" type="button" @click="restoreOriginalCover(selectedFile)">恢复原封面</button>
+                        </div>
+                      </div>
+                      <p v-if="selectedFile.metadataStatus === 'loading'" class="muted">正在读取现有元数据…</p>
+                      <p v-else-if="selectedFile.metadataStatus === 'error'" class="muted">读取失败 <button class="ghost-btn" type="button" @click="selectedFile.metadataStatus = 'idle'; loadBookMetadata(selectedFile)">重试</button></p>
+                      <MetadataFields v-else-if="selectedFile.metadataStatus === 'loaded'" :key="selectedFile.path"
+                        :file="selectedFile" :running="taskRunning" />
+                    </template>
                   </article>
 
                   <TypesetBookPanel v-else-if="card === 'typeset-book'" :studio="studio" :path="selectedFile?.path"
@@ -3169,11 +3248,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         <p v-if="studio.books.size" class="muted">已读取的书籍需重新切章才能应用新规则，原分卷会被清除。</p>
                       </fieldset>
 
-                      <button v-if="activeTask === 'replace_cover'" class="secondary-btn wide" type="button"
-                        :disabled="taskRunning || !files.length" @click="pickCoverForFiles([...files])">
-                        选择统一封面
-                      </button>
-
                       <div v-if="activeTask === 'image_compress'" class="font-advanced-options">
                         <SettingSlider label="JPEG 质量" v-model="newTaskSettings.jpegQuality"
                           :display-value="formatQualityValue(newTaskSettings.jpegQuality)"
@@ -3268,7 +3342,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         当前平台尚未接入 ONNX Runtime，字体 OCR 解密暂不可用。
                       </p>
                       <button class="primary-btn wide"
-                        :disabled="taskRunning || (activeTask === 'typeset' && studio.busy.value) || isViewingFontLoad || files.length === 0 || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
+                        :disabled="taskRunning || (activeTask === 'typeset' && studio.busy.value) || isViewingFontLoad || files.length === 0 || (activeTask === 'replace_cover' && files.some(file => file.metadataStatus === 'loading' || file.metadataStatus === 'error')) || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
                         type="button" @click="runSelectedTask">
                         {{ taskRunning ? (isViewingRunningTask ? "处理中..." : "其他任务处理中...") : (isViewingFontLoad
                           ? "正在读取字体..." : (activeTask === "decrypt_font" &&
