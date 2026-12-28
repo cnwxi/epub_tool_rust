@@ -133,7 +133,7 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 - `decrypt_font` 只使用内置 ONNX OCR 模型，不依赖系统 OCR 工具或运行时联网下载
 - `decrypt_epub` 只还原文件名与资源引用混淆；如果 EPUB 内容本身被 DRM 或加密资源保护，工具无法还原明文
 - `image_to_webp` 的输出在 EPUB 2 或较旧的阅读器中可能无法显示
-- 元数据编辑（`replace_cover`）输出为 `{stem}_edit_metadata.epub`，输入文件名已有该后缀时跳过。单独更换封面也使用此后缀。
+- 元数据编辑（`edit_metadata`）输出为 `{stem}_edit_metadata.epub`，输入文件名已有该后缀时跳过。单独更换封面也使用此后缀。
 - 如果 `content.opf` 等关键文件缺失或异常，相关任务可能直接失败
 - 反馈问题时，可使用 [问题反馈模板](https://github.com/cnwxi/epub_tool/issues/new?template=bug_report.yml)，建议同时提供：
   - 当前任务类型

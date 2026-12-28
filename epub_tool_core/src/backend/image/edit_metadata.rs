@@ -9,7 +9,7 @@ use image::{ImageFormat, ImageReader};
 use regex::Regex;
 use std::{fs, io::Cursor, path::Path, sync::LazyLock};
 
-pub struct ReplaceCoverTask;
+pub struct EditMetadataTask;
 
 pub(crate) fn read_epub_cover(input: &Path) -> Result<Option<Vec<u8>>, String> {
     let workspace = EpubWorkspace::open_for_typesetting(input)?;
@@ -28,9 +28,9 @@ pub(crate) fn read_epub_cover(input: &Path) -> Result<Option<Vec<u8>>, String> {
     workspace.read_member(&member).map(Some)
 }
 
-impl EpubTask for ReplaceCoverTask {
+impl EpubTask for EditMetadataTask {
     fn task_type(&self) -> TaskType {
-        TaskType::ReplaceCover
+        TaskType::EditMetadata
     }
 
     fn output_suffix(&self, _options: &TaskOptions) -> Result<String, String> {
@@ -38,7 +38,7 @@ impl EpubTask for ReplaceCoverTask {
     }
 
     fn supports_options(&self, options: &TaskOptions) -> bool {
-        let Some(options) = options.replace_cover() else {
+        let Some(options) = options.edit_metadata() else {
             return false;
         };
         options
@@ -140,7 +140,7 @@ impl EpubTask for ReplaceCoverTask {
 }
 
 fn metadata_for(input: &Path, options: &TaskOptions) -> Option<crate::typeset::Book> {
-    let mapping = &options.replace_cover()?.metadata_by_file;
+    let mapping = &options.edit_metadata()?.metadata_by_file;
     let input_text = input.to_string_lossy();
     mapping.get(input_text.as_ref()).cloned().or_else(|| {
         let canonical = fs::canonicalize(input).ok()?;
@@ -159,7 +159,7 @@ struct CoverItem {
 }
 
 fn cover_path_for(input: &Path, options: &TaskOptions) -> Option<std::path::PathBuf> {
-    let mapping = &options.replace_cover()?.cover_path_by_file;
+    let mapping = &options.edit_metadata()?.cover_path_by_file;
     let input_text = input.to_string_lossy();
     mapping
         .get(input_text.as_ref())

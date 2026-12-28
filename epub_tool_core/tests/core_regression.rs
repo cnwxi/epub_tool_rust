@@ -1,6 +1,6 @@
 use epub_tool_core::{
-    run, supports, ChineseConversionDirection, EngineConfig, EngineError, ImageTaskOptions,
-    ReplaceCoverOptions, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskType,
+    run, supports, ChineseConversionDirection, EditMetadataOptions, EngineConfig, EngineError,
+    ImageTaskOptions, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskType,
 };
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 use std::{
@@ -412,9 +412,9 @@ fn remaining_epub_tasks_run_through_the_unified_core() {
     let (replaced, replace_events) = run_task(
         directory.path(),
         "replace-cover",
-        TaskType::ReplaceCover,
+        TaskType::EditMetadata,
         input.clone(),
-        TaskOptions::ReplaceCover(ReplaceCoverOptions {
+        TaskOptions::EditMetadata(EditMetadataOptions {
             cover_path_by_file: BTreeMap::from([(
                 input.to_string_lossy().into_owned(),
                 cover_path.to_string_lossy().into_owned(),
@@ -436,9 +436,9 @@ fn remaining_epub_tasks_run_through_the_unified_core() {
     let (repeat, _) = run_task(
         directory.path(),
         "repeat-metadata",
-        TaskType::ReplaceCover,
+        TaskType::EditMetadata,
         replaced_path.clone(),
-        TaskOptions::ReplaceCover(ReplaceCoverOptions {
+        TaskOptions::EditMetadata(EditMetadataOptions {
             cover_path_by_file: BTreeMap::from([(
                 replaced_path.to_string_lossy().into_owned(),
                 cover_path.to_string_lossy().into_owned(),
@@ -1848,9 +1848,9 @@ fn metadata_preserves_order_attributes_and_repeated_roles() {
     let (result, _) = run_task(
         dir.path(),
         "edit",
-        TaskType::ReplaceCover,
+        TaskType::EditMetadata,
         path.clone(),
-        TaskOptions::ReplaceCover(ReplaceCoverOptions {
+        TaskOptions::EditMetadata(EditMetadataOptions {
             metadata_by_file: BTreeMap::from([(path.to_string_lossy().into_owned(), book)]),
             ..Default::default()
         }),

@@ -19,7 +19,7 @@ pub enum TaskType {
     ImageToWebp,
     ChineseConvert,
     Typeset,
-    ReplaceCover,
+    EditMetadata,
 }
 
 impl TaskType {
@@ -35,7 +35,7 @@ impl TaskType {
             Self::ImageToWebp => "image_to_webp",
             Self::ChineseConvert => "chinese_convert",
             Self::Typeset => "typeset",
-            Self::ReplaceCover => "replace_cover",
+            Self::EditMetadata => "edit_metadata",
         }
     }
 }
@@ -86,7 +86,7 @@ pub struct ImageTaskOptions {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct ReplaceCoverOptions {
+pub struct EditMetadataOptions {
     #[serde(default)]
     pub cover_path_by_file: BTreeMap<String, String>,
     #[serde(default)]
@@ -104,7 +104,7 @@ pub enum TaskOptions {
         direction: Option<ChineseConversionDirection>,
     },
     Typeset(Box<crate::typeset::TypesetOptions>),
-    ReplaceCover(ReplaceCoverOptions),
+    EditMetadata(EditMetadataOptions),
 }
 
 impl TaskOptions {
@@ -129,9 +129,9 @@ impl TaskOptions {
         }
     }
 
-    pub fn replace_cover(&self) -> Option<&ReplaceCoverOptions> {
+    pub fn edit_metadata(&self) -> Option<&EditMetadataOptions> {
         match self {
-            Self::ReplaceCover(options) => Some(options),
+            Self::EditMetadata(options) => Some(options),
             _ => None,
         }
     }

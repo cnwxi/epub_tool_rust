@@ -17,7 +17,7 @@ Epub Tool 是面向 EPUB 批量处理的桌面与 Android 应用，技术栈为 
 - `image_compress`
 - `image_to_webp`
 - `chinese_convert`
-- `replace_cover`
+- `edit_metadata`
 
 ## 常用命令
 

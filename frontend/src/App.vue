@@ -73,7 +73,7 @@ const wireTaskTypeByTask: Record<TaskType, WireTaskType> = {
   image_to_webp: "TASK_TYPE_IMAGE_TO_WEBP",
   chinese_convert: "TASK_TYPE_CHINESE_CONVERT",
   typeset: "TASK_TYPE_TYPESET",
-  replace_cover: "TASK_TYPE_REPLACE_COVER",
+  edit_metadata: "TASK_TYPE_EDIT_METADATA",
 };
 
 const sectionItems: Array<{
@@ -91,7 +91,7 @@ const sectionItems: Array<{
     { key: "image_compress", label: "图片压缩", description: "压缩内嵌图片并保留更小版本" },
     { key: "webp_to_img", label: "WebP 转图片", description: "按透明通道转换为 JPG 或 PNG" },
     { key: "image_to_webp", label: "图片转 WebP", description: "转换 JPG、PNG、BMP 并同步引用" },
-    { key: "replace_cover", label: "元数据编辑", description: "逐本读取并编辑书籍信息，也可单独更换封面" },
+    { key: "edit_metadata", label: "元数据编辑", description: "逐本读取并编辑书籍信息，也可单独更换封面" },
     { key: "chinese_convert", label: "简繁转换", description: "简体与繁体文本双向转换" },
     { key: "typeset", label: "书籍精排", description: "将 TXT 或 EPUB 排成新书" },
     { key: "settings", label: "设置", description: "更新、偏好与历史记录" },
@@ -99,6 +99,7 @@ const sectionItems: Array<{
   ];
 const taskSections: readonly TaskType[] = TASK_TYPES;
 const legacySectionMap: Record<string, SectionKey> = {
+  replace_cover: "edit_metadata",
   batch: "reformat_epub",
   font: "encrypt_font",
   image: "webp_to_img",
@@ -124,7 +125,7 @@ const overviewTaskGroups: Array<{
     {
       label: "资源处理",
       description: "压缩、转换 EPUB 图片，或逐本编辑书籍元数据与封面。",
-      taskTypes: ["image_compress", "webp_to_img", "image_to_webp", "replace_cover"],
+      taskTypes: ["image_compress", "webp_to_img", "image_to_webp", "edit_metadata"],
     },
     {
       label: "文本处理",
@@ -233,7 +234,7 @@ const createTaskRecord = <T,>(factory: () => T): Record<TaskType, T> => ({
   image_to_webp: factory(),
   chinese_convert: factory(),
   typeset: factory(),
-  replace_cover: factory(),
+  edit_metadata: factory(),
 });
 const createOutputDirectoryMap = (): TaskOutputDirectoryMap => createTaskRecord(() => "");
 
@@ -381,7 +382,7 @@ const normalizeOutputDirectoryMap = (value: unknown): TaskOutputDirectoryMap => 
     ...createOutputDirectoryMap(),
     ...Object.fromEntries(
       taskSections.map((taskType) => {
-        const candidate = raw[taskType];
+        const candidate = raw[taskType] ?? (taskType === "edit_metadata" ? (raw as Record<string, unknown>).replace_cover : undefined);
         return [taskType, typeof candidate === "string" ? candidate : ""];
       }),
     ),
@@ -394,6 +395,8 @@ const normalizeTaskHistory = (value: unknown): TaskHistoryEntry[] => {
   }
 
   return value
+    .map((entry) => entry && typeof entry === "object" && (entry as { taskType?: string }).taskType === "replace_cover"
+      ? { ...(entry as object), taskType: "edit_metadata" } : entry)
     .filter(
       (entry): entry is TaskHistoryEntry =>
         Boolean(entry) &&
@@ -1021,7 +1024,7 @@ const masonryColumnsCount = computed(() => masonryBoardWidth.value >= 760 ? 2 : 
 const masonryColumns = computed<MasonryCardKey[][]>(() => {
   const taskPanels: MasonryCardKey[] = [];
   if (isFontTargetTask(activeTask.value)) taskPanels.push("font-panel");
-  if (activeTask.value === "replace_cover") taskPanels.push("metadata-editor");
+  if (activeTask.value === "edit_metadata") taskPanels.push("metadata-editor");
   if (activeTask.value === "typeset") {
     taskPanels.push("typeset-book", "typeset-settings");
   }
@@ -1056,7 +1059,7 @@ const activeTaskDescription = computed(() => {
       return "使用 OpenCC 双向转换可见中文文本，路径、ID、CSS 与脚本保持不变。";
     case "typeset":
       return "按章节重建 EPUB 3。仅读取原书文本和元数据，原图、字体与样式需重新配置。";
-    case "replace_cover":
+    case "edit_metadata":
       return "逐本读取现有 EPUB 元数据并编辑标题、作者等字段，也可为单本单独更换封面。";
     default:
       return "";
@@ -1226,7 +1229,7 @@ const activeTitle = computed(() => {
       return "简繁转换";
     case "typeset":
       return "书籍精排";
-    case "replace_cover":
+    case "edit_metadata":
       return "元数据编辑";
     case "settings":
       return "设置";
@@ -1251,7 +1254,7 @@ const activeDescription = computed(() => {
     case "image_to_webp":
     case "chinese_convert":
     case "typeset":
-    case "replace_cover":
+    case "edit_metadata":
       return activeTaskDescription.value;
     case "settings":
       return "集中管理版本更新、自动行为和历史记录。";
@@ -2063,9 +2066,9 @@ const buildRequest = (taskType: TaskType, requestId: string): TaskRequest => {
     };
   } else if (taskType === "typeset") {
     runTask.options = { typeset: studio.options(taskFiles.map(file => file.path)) };
-  } else if (taskType === "replace_cover") {
+  } else if (taskType === "edit_metadata") {
     runTask.options = {
-      replaceCover: {
+      editMetadata: {
         coverPathByFile: Object.fromEntries(
           taskFiles.filter((item) => item.coverPath).map((item) => [item.path, item.coverPath]),
         ),
@@ -2135,7 +2138,7 @@ const loadBookMetadata = async (file: QueuedFile) => {
 };
 
 watch([activeTask, files], () => {
-  if (activeTask.value === "replace_cover") files.value.forEach(file => void loadBookMetadata(file));
+  if (activeTask.value === "edit_metadata") files.value.forEach(file => void loadBookMetadata(file));
 }, { deep: true });
 
 const normalizeFontDecryptSettingsInPlace = () => {
@@ -2213,7 +2216,7 @@ const formatTaskType = (taskType: TaskType): string => {
       return "图片转 WebP";
     case "typeset":
       return "书籍精排";
-    case "replace_cover":
+    case "edit_metadata":
       return "元数据编辑";
     case "chinese_convert":
       return "简繁转换";
@@ -3342,7 +3345,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         当前平台尚未接入 ONNX Runtime，字体 OCR 解密暂不可用。
                       </p>
                       <button class="primary-btn wide"
-                        :disabled="taskRunning || (activeTask === 'typeset' && studio.busy.value) || isViewingFontLoad || files.length === 0 || (activeTask === 'replace_cover' && files.some(file => file.metadataStatus === 'loading' || file.metadataStatus === 'error')) || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
+                        :disabled="taskRunning || (activeTask === 'typeset' && studio.busy.value) || isViewingFontLoad || files.length === 0 || (activeTask === 'edit_metadata' && files.some(file => file.metadataStatus === 'loading' || file.metadataStatus === 'error')) || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
                         type="button" @click="runSelectedTask">
                         {{ taskRunning ? (isViewingRunningTask ? "处理中..." : "其他任务处理中...") : (isViewingFontLoad
                           ? "正在读取字体..." : (activeTask === "decrypt_font" &&

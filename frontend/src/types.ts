@@ -8,7 +8,7 @@ export const TASK_TYPES = [
   "image_compress",
   "webp_to_img",
   "image_to_webp",
-  "replace_cover",
+  "edit_metadata",
   "chinese_convert",
   "typeset",
 ] as const;

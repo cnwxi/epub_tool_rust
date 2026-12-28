@@ -16,7 +16,7 @@ use epub::RewriteTask;
 use font::DecryptFontTask;
 #[cfg(feature = "font")]
 use font::EncryptFontTask;
-use image::{ImageProcessOutcome, ImageTask, ReplaceCoverTask};
+use image::{EditMetadataTask, ImageProcessOutcome, ImageTask};
 use std::{
     collections::HashSet,
     fs,
@@ -440,7 +440,7 @@ fn task_for(task_type: TaskType) -> Option<Box<dyn EpubTask>> {
         TaskType::ImageToWebp => Some(Box::new(image::image_to_webp::task())),
         TaskType::WebpToImg => Some(Box::new(image::webp_to_img::task())),
         TaskType::Typeset => Some(Box::new(typeset::TypesetTask)),
-        TaskType::ReplaceCover => Some(Box::new(ReplaceCoverTask)),
+        TaskType::EditMetadata => Some(Box::new(EditMetadataTask)),
         TaskType::ChineseConvert => Some(Box::new(ChineseConvertTask)),
     }
 }
@@ -470,7 +470,7 @@ fn task_label(task_type: TaskType) -> String {
         TaskType::ImageToWebp => "图片转 WebP".to_string(),
         TaskType::WebpToImg => "WebP 转图片".to_string(),
         TaskType::Typeset => "书籍精排".into(),
-        TaskType::ReplaceCover => "元数据编辑".to_string(),
+        TaskType::EditMetadata => "元数据编辑".to_string(),
         TaskType::ChineseConvert => "简繁转换".to_string(),
         _ => task_type.as_str().to_string(),
     }

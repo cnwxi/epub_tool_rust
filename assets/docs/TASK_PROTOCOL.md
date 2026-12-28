@@ -50,8 +50,10 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 - `TASK_TYPE_IMAGE_COMPRESS`
 - `TASK_TYPE_IMAGE_TO_WEBP`
 - `TASK_TYPE_CHINESE_CONVERT`
-- `TASK_TYPE_REPLACE_COVER`
 - `TASK_TYPE_TYPESET`（11）
+- `TASK_TYPE_EDIT_METADATA`（12）
+
+`TASK_TYPE_REPLACE_COVER`（10）和 `replaceCover` options oneof（6）为旧版兼容标识，新客户端应使用 `TASK_TYPE_EDIT_METADATA` 与 `editMetadata`。
 
 ## Options oneof
 
@@ -60,7 +62,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 - 图片压缩：`imageCompress.jpegQuality`、`webpQuality`、`pngToJpg`、`pngQuantize`
 - 图片格式转换：`imageConversion.quality`、`pngQuantize`
 - 简繁转换：`chineseConvert.direction`，值为 `s2t` 或 `t2s`
-- 元数据编辑：`replaceCover.metadataByFile`，按输入 EPUB 路径提供独立字段，`readBook.action = "metadata"` 返回原始 `metadataXml` 和按文档顺序排列的 `metadataEntries`。编辑时保留原顺序，以 `removed` 标记删除，新增条目追加到末尾；封面可选使用 `replaceCover.coverPathByFile`。
+- 元数据编辑：`editMetadata.metadataByFile`，按输入 EPUB 路径提供独立字段，`readBook.action = "metadata"` 返回原始 `metadataXml` 和按文档顺序排列的 `metadataEntries`。编辑时保留原顺序，以 `removed` 标记删除，新增条目追加到末尾；封面可选使用 `editMetadata.coverPathByFile`。
 
 `targetFontFamiliesByFile` 的 map value 是 `FontFamilies`，JSON 形式为 `{ "values": ["Family"] }`。任务类型和 option kind 不匹配时 adapter 直接拒绝请求，不让无效组合进入核心。
 

@@ -22,8 +22,8 @@ use std::{
 };
 
 pub use task::{
-    ChineseConversionDirection, FileIssue, FontTaskOptions, ImageTaskOptions, OcrCharPolicy,
-    ReplaceCoverOptions, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskSummary, TaskType,
+    ChineseConversionDirection, EditMetadataOptions, FileIssue, FontTaskOptions, ImageTaskOptions,
+    OcrCharPolicy, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskSummary, TaskType,
 };
 
 #[cfg(feature = "font")]

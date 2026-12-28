@@ -7,8 +7,8 @@ use crate::engine_protocol::v1::{
     TaskSummary as WireTaskSummary, TaskType as WireTaskType,
 };
 use epub_tool_core::{
-    ChineseConversionDirection, FileIssue as CoreFileIssue, FontTaskOptions, ImageTaskOptions,
-    OcrCharPolicy, ReplaceCoverOptions, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskType,
+    ChineseConversionDirection, EditMetadataOptions, FileIssue as CoreFileIssue, FontTaskOptions,
+    ImageTaskOptions, OcrCharPolicy, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskType,
 };
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -365,15 +365,17 @@ fn task_options(
         (TaskType::Typeset, task_options::Kind::Typeset(options)) => {
             Ok(TaskOptions::Typeset(Box::new(options.clone().into())))
         }
-        (TaskType::ReplaceCover, task_options::Kind::ReplaceCover(options)) => {
-            Ok(TaskOptions::ReplaceCover(ReplaceCoverOptions {
-                cover_path_by_file: options.cover_path_by_file.clone().into_iter().collect(),
-                metadata_by_file: options
-                    .metadata_by_file
-                    .iter()
-                    .map(|(path, book)| (path.clone(), book.clone().into()))
-                    .collect(),
-            }))
+        (TaskType::EditMetadata, task_options::Kind::EditMetadata(options)) => {
+            Ok(TaskOptions::EditMetadata(edit_metadata_options(
+                options.cover_path_by_file.clone().into_iter().collect(),
+                options.metadata_by_file.clone().into_iter().collect(),
+            )))
+        }
+        (TaskType::EditMetadata, task_options::Kind::ReplaceCover(options)) => {
+            Ok(TaskOptions::EditMetadata(edit_metadata_options(
+                options.cover_path_by_file.clone().into_iter().collect(),
+                options.metadata_by_file.clone().into_iter().collect(),
+            )))
         }
         _ => Err(format!("任务 {} 与 options 类型不匹配", task_type.as_str())),
     }
@@ -418,8 +420,21 @@ fn task_type(value: i32) -> Result<TaskType, String> {
         Some(WireTaskType::ImageToWebp) => Ok(TaskType::ImageToWebp),
         Some(WireTaskType::ChineseConvert) => Ok(TaskType::ChineseConvert),
         Some(WireTaskType::Typeset) => Ok(TaskType::Typeset),
-        Some(WireTaskType::ReplaceCover) => Ok(TaskType::ReplaceCover),
+        Some(WireTaskType::EditMetadata | WireTaskType::ReplaceCover) => Ok(TaskType::EditMetadata),
         _ => Err("任务请求使用了不支持的 taskType".to_string()),
+    }
+}
+
+fn edit_metadata_options(
+    cover_path_by_file: BTreeMap<String, String>,
+    metadata_by_file: BTreeMap<String, wire::Book>,
+) -> EditMetadataOptions {
+    EditMetadataOptions {
+        cover_path_by_file,
+        metadata_by_file: metadata_by_file
+            .into_iter()
+            .map(|(path, book)| (path, book.into()))
+            .collect(),
     }
 }
 
@@ -550,11 +565,11 @@ mod tests {
         };
         let task = task_spec(&wire).unwrap();
         assert_eq!(task.task_id, "cover-1");
-        assert_eq!(task.task_type, TaskType::ReplaceCover);
+        assert_eq!(task.task_type, TaskType::EditMetadata);
         assert_eq!(task.input_files, [PathBuf::from("/cache/book.epub")]);
         assert_eq!(task.output_dir, None);
         assert_eq!(
-            task.options.replace_cover().unwrap().cover_path_by_file["/cache/book.epub"],
+            task.options.edit_metadata().unwrap().cover_path_by_file["/cache/book.epub"],
             "/cache/image.cover"
         );
     }
@@ -615,6 +630,11 @@ mod tests {
                 10,
                 json!({"replaceCover": {"coverPathByFile": {"/cache/book.epub": "/cache/image.cover"}}}),
             ),
+            (
+                "EDIT_METADATA",
+                12,
+                json!({"editMetadata": {"coverPathByFile": {"/cache/book.epub": "/cache/image.cover"}}}),
+            ),
         ] {
             let wire: RunTaskRequest = serde_json::from_value(json!({
                 "taskId": "mobile-1", "taskType": format!("TASK_TYPE_{name}"),
@@ -623,7 +643,12 @@ mod tests {
             .unwrap();
             assert_eq!(wire.task_type, number);
             let task = task_spec(&wire).unwrap();
-            assert_eq!(task.task_type.as_str(), name.to_ascii_lowercase());
+            let expected_name = if name == "REPLACE_COVER" {
+                "edit_metadata"
+            } else {
+                &name.to_ascii_lowercase()
+            };
+            assert_eq!(task.task_type.as_str(), expected_name);
             if let TaskOptions::Image(options) = task.options {
                 assert_eq!(options.png_quantize, Some(false));
                 if number == 7 {
