@@ -30,9 +30,9 @@
 - `image_compress`：压缩 EPUB 内 JPEG、PNG 与 WebP 图片，仅保留体积更小的结果；可选将无透明通道 PNG 转为 JPEG，或将仍保留为 PNG 的图片降色至 256 色
 - `webp_to_img`：将 EPUB 内透明 WebP 转为 PNG、非透明 WebP 转为 JPEG，并同步更新清单和内容引用
 - `image_to_webp`：将 EPUB 内 JPG、PNG、BMP 转为 WebP，并同步更新清单和内容引用；旧版阅读器可能不支持 WebP
-- 元数据编辑：逐本查看并编辑 EPUB `<metadata>` 中的全部条目，保留原顺序和属性；可选更换封面并同步更新封面资源引用
+- `edit_metadata`：逐本查看并编辑 EPUB `<metadata>` 中的全部条目，保留原顺序和属性；可选更换封面并同步更新封面资源引用
 - `chinese_convert`：使用 OpenCC 双向转换可见简体/繁体中文文本，保留资源路径、ID、CSS 与脚本内容
-- [`typeset` 书籍精排](assets/docs/TYPESET.md) 将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图。原 EPUB 的样式及图片不会保留。
+- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；不保留原 EPUB 的样式和图片（详见[书籍精排](assets/docs/TYPESET.md)）
 
 ## 当前实现
 

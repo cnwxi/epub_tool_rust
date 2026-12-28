@@ -174,4 +174,6 @@ npm run build:verify-ocr-model
 
 ## Codex 执行规范
 
-- 开辟新分支不要使用 `codex/` 前缀。
+- 开发新功能或修复问题时，必须新建分支。
+- 开发或修复完成后，通过 Pull Request（PR）合并到 `main` 分支。
+- 合并 PR 时，统一使用压缩合并（Squash and merge）。
