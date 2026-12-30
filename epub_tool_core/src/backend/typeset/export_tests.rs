@@ -237,7 +237,7 @@ fn default_omits_directory_pages_and_never_opens_unused_backgrounds() {
     });
     assert!(!ws.contains_member("toc1.xhtml"));
     assert!(!xml(&ws, "book.opf").contains("img0"));
-    assert_eq!(xml(&ws, "nav.xhtml").matches("<a ").count(), 6);
+    assert!(xml(&ws, "nav.xhtml").contains(r#"<a href="c1.xhtml">卷 &amp; 一</a><ol>"#));
     assert!(xml(&ws, "toc.ncx").contains("c6.xhtml"));
     let enabled = export(TypesetOptions {
         toc_page_size: 2,
@@ -277,12 +277,14 @@ fn navigation_is_complete_while_spine_toc_is_paginated() {
         3
     );
     let nav = xml(&ws, "nav.xhtml");
-    assert_eq!(nav.matches("<a ").count(), 6);
+    assert_eq!(nav.matches("<a ").count(), 7);
+    let link = r#"<a href="c1.xhtml">卷 &amp; 一</a><ol>"#;
+    assert!(nav.contains(link));
     for (i, bg) in ["img0.png", "img0.png", "img1.png"].iter().enumerate() {
         let page = xml(&ws, &format!("toc{}.xhtml", i + 1));
         assert!(page.contains(bg));
-        assert_eq!(page.matches("<a ").count(), 2);
-        assert_eq!(page.contains("卷 &amp; 一"), i < 2);
+        assert_eq!(page.matches("<a ").count(), if i < 2 { 3 } else { 2 });
+        assert_eq!(page.contains(link), i < 2);
         assert!(page.contains(&format!("c{}.xhtml", i * 2 + 1)));
     }
 }
