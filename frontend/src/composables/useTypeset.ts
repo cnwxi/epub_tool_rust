@@ -1,3 +1,4 @@
+import { wireBook } from "./typesetVolumes";
 import { computed, reactive, ref, watch } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useTaskBridge } from "./useTaskBridge";
@@ -12,7 +13,8 @@ import type {
 } from "../generated/epub_tool/v2/engine_pb";
 
 export type Book = Required<Omit<BookJson, "chapters">> & {
-  chapters: Required<ChapterJson>[];
+  autoVolume?: boolean;
+  chapters: (Required<ChapterJson> & { endVolume?: boolean })[];
 };
 export type Artwork = Required<ArtworkJson>;
 type Profile = {
@@ -286,7 +288,7 @@ export function useTypeset() {
       noteCss: `font-weight:${noteBold ? "bold" : "normal"};font-style:${noteItalic ? "italic" : "normal"};` + wire.noteCss,
       css: layout + `h1{font-size:${titleSize || 1.5}em;font-weight:${titleBold ? "bold" : "normal"}}` + wire.css,
       edits: paths.filter(hasEdit).map(path => ({
-        path, book: books.get(path), images: imagesByPath.get(path),
+        path, book: wireBook(books.get(path)), images: imagesByPath.get(path),
       })),
     };
   }

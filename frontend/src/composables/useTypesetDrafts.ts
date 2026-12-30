@@ -1,3 +1,4 @@
+import { initializeVolumes } from "./typesetVolumes";
 import { onScopeDispose, reactive, toRaw } from "vue";
 import type { Artwork, Book } from "./useTypeset";
 
@@ -111,7 +112,10 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
     const draft: Draft = await transaction("readonly", store => store.get(path));
     if (!draft?.book?.chapters?.length && !draft?.images?.length) throw Error("草稿为空或已损坏。");
     positions.set(path, draft.index);
-    if (draft.book) books.set(path, draft.book);
+    if (draft.book) {
+      initializeVolumes(draft.book);
+      books.set(path, draft.book);
+    }
     if (draft.images?.length) imagesByPath.set(path, draft.images);
   }
   async function deleteDraft(path: string) {
