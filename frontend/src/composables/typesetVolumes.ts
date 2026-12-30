@@ -1,0 +1,51 @@
+import type { Book } from "./useTypeset";
+
+type Chapter = Book["chapters"][number];
+
+// Imported books and older drafts already describe a complete directory.
+export function initializeVolumes(book: Book) {
+  if (book.autoVolume !== undefined) return;
+  book.autoVolume = true;
+  let inVolume = false;
+  for (const chapter of book.chapters) {
+    const hasVolume = !!chapter.volume.trim();
+    if (inVolume && !hasVolume) chapter.endVolume = true;
+    inVolume = hasVolume;
+  }
+}
+
+export function volumePaths(book: Book) {
+  let previous = "";
+  return book.chapters.map(({ volume, endVolume }) => {
+    if (!book.autoVolume) return volume;
+    previous = volume.trim() || (endVolume ? "" : previous);
+    return previous;
+  });
+}
+
+export function wireChapter({ title, text, tocParent, volume }: Chapter, path = volume) {
+  return { title, text, tocParent, volume: path };
+}
+
+// Keep inherited names out of the editable draft, including after export.
+export function wireBook(book?: Book) {
+  if (!book) return;
+  const { autoVolume, chapters, ...metadata } = book;
+  const paths = volumePaths(book);
+  return { ...metadata, chapters: chapters.map((c, i) => wireChapter(c, paths[i])) };
+}
+
+export function restoreVolumeEdits(result: Book, original: Book | undefined, action: string) {
+  if (!original) return initializeVolumes(result);
+  result.autoVolume = original.autoVolume;
+  if (action === "split") return;
+  // The core keeps the first chapter of each adjacent (title, volume) group.
+  const paths = action === "merge" ? volumePaths(original) : undefined;
+  let next = 0;
+  original.chapters.forEach((chapter, i) => {
+    if (paths && i && paths[i] === paths[i - 1] && chapter.title === original.chapters[i - 1].title) return;
+    const edited = result.chapters[next++];
+    edited.volume = chapter.volume;
+    if (chapter.endVolume) edited.endVolume = true;
+  });
+}

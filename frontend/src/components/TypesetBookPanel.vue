@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { chapterRules, type Book, type useTypeset } from "../composables/useTypeset";
 import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v2/engine_pb";
+import { restoreVolumeEdits, volumePaths, wireBook, wireChapter } from "../composables/typesetVolumes";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
 import TypesetChapterPreview from "./TypesetChapterPreview.vue";
@@ -64,6 +65,8 @@ const index = ref(drafts.positions.get(props.path || "") ?? 0),
   replacement = ref(""),
   regex = ref(false);
 const chapter = computed(() => book.value?.chapters[index.value]);
+const volumes = computed(() => book.value ? volumePaths(book.value) : []);
+const currentVolume = computed(() => volumes.value[index.value] ?? "");
 const previewOpen = ref(true);
 const editingChapter = ref(false);
 const previewArtwork = computed(() => {
@@ -74,7 +77,7 @@ const previewRequest = computed<ChapterPreviewRequestJson | undefined>(() => {
   if (!chapter.value) return undefined;
   return {
     index: index.value,
-    chapter: chapter.value,
+    chapter: wireChapter(chapter.value, currentVolume.value),
     language: book.value?.languages.find(language => language.trim()),
     options: props.studio.options([]),
     artwork: previewArtwork.value,
@@ -153,7 +156,7 @@ async function edit(action = "", ads = false) {
         path,
         action,
         pattern: s.pattern,
-        book: book.value,
+        book: wireBook(book.value),
         find: ads ? adPattern.value : find.value,
         replacement: ads ? "" : replacement.value,
         regex: ads || regex.value,
@@ -168,6 +171,7 @@ async function edit(action = "", ads = false) {
         "没有匹配项";
       return;
     }
+    restoreVolumeEdits(result.book, book.value, action);
     props.studio.books.set(path, result.book);
     index.value = 0;
     selection.value = "";
@@ -387,6 +391,10 @@ async function addIllustration() {
           <details open @toggle="previewOpen = ($event.currentTarget as HTMLDetailsElement).open">
             <summary>章节编辑与预览（共 {{ book.chapters.length }} 章）</summary>
             <div class="settings-stack">
+              <SettingToggle :model-value="book.autoVolume ?? true" @update:model-value="book.autoVolume = $event">
+                自动继承分卷
+              </SettingToggle>
+              <p class="muted">{{ book.autoVolume ? "每卷首章填写卷名，后续章节留空即可继承。" : "逐章填写卷名，留空的章节显示在目录顶层。" }}</p>
               <SettingSelect
                 label="当前章节"
                 v-model="index"
@@ -397,9 +405,17 @@ async function addIllustration() {
                   <label
                     >分卷<input
                       v-model="chapter.volume"
-                      placeholder="上部 › 第一卷" /></label
+                      @input="chapter.endVolume = false"
+                      :placeholder="currentVolume ? '继承自上文 · ' + currentVolume : '上部 › 第一卷'" /></label
                   ><label>章名<input v-model="chapter.title" /></label>
                 </div>
+                <template v-if="book.autoVolume && !chapter.volume.trim()">
+                  <p v-if="currentVolume" class="muted">本章继承「{{ currentVolume }}」</p>
+                  <SettingToggle v-if="currentVolume || chapter.endVolume"
+                    :model-value="!!chapter.endVolume" @update:model-value="chapter.endVolume = $event">
+                    从本章起结束分卷
+                  </SettingToggle>
+                </template>
                 <div class="actions" aria-label="章节显示方式">
                   <button type="button" class="secondary-btn" :aria-pressed="!editingChapter" @click="editingChapter = false">精排预览</button>
                   <button type="button" class="secondary-btn" :aria-pressed="editingChapter" @click="editingChapter = true">编辑正文</button>
