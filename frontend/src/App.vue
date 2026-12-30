@@ -8,10 +8,9 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 
 import MetadataFields from "./components/MetadataFields.vue";
-import SettingSelect from "./components/SettingSelect.vue";
 import TypesetBookPanel from "./components/TypesetBookPanel.vue";
 import TypesetPanel from "./components/TypesetPanel.vue";
-import { chapterRules, useTypeset } from "./composables/useTypeset";
+import { useTypeset } from "./composables/useTypeset";
 import DropZone from "./components/DropZone.vue";
 import SettingSlider from "./components/SettingSlider.vue";
 import SideNav from "./components/SideNav.vue";
@@ -572,10 +571,6 @@ const taskRunning = ref(false);
 const batchExporting = ref(false);
 let cachePruneTimer = 0;
 const studio = useTypeset();
-const splitOptions = [
-  ...chapterRules.map((rule) => ({ label: rule.label, value: rule.pattern })),
-  { label: "自定义正则", value: "custom" },
-];
 watch(() => taskFilesByType.value.typeset.map(file => file.path), paths => studio.discardRemoved(paths));
 const retainedCachePaths = (): string[] => {
   const retained = new Set<string>();
@@ -3253,16 +3248,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                           重置为默认
                         </button>
                       </div>
-
-                      <fieldset v-if="activeTask === 'typeset'" class="typeset-fields font-advanced-options"
-                        :disabled="studio.busy.value || taskRunning" aria-label="切章设置">
-                        <SettingSelect label="TXT 切章规则" v-model="studio.chapter.selected" :options="splitOptions" />
-                        <label v-if="studio.chapter.selected === 'custom'">
-                          自定义章节正则
-                          <input v-model="studio.chapter.custom" spellcheck="false" placeholder="例如 ^第[0-9]+篇，留空自动识别" />
-                        </label>
-                        <p v-if="studio.books.size" class="muted">已读取的书籍需重新切章才能应用新规则，原分卷会被清除。</p>
-                      </fieldset>
 
                       <div v-if="activeTask === 'image_compress'" class="font-advanced-options">
                         <SettingSlider label="JPEG 质量" v-model="newTaskSettings.jpegQuality"

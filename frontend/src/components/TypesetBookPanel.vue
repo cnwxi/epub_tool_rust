@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import type { Book, useTypeset } from "../composables/useTypeset";
+import { chapterRules, type Book, type useTypeset } from "../composables/useTypeset";
 import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v2/engine_pb";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
@@ -17,6 +17,10 @@ const s = props.studio.settings;
 const emit = defineEmits<{ restore: [path: string] }>();
 const { drafts, profile, slot, busy, imagesByPath, legacyImages } = props.studio;
 const deleting = ref("");
+const splitOptions = [
+  ...chapterRules.map((rule) => ({ label: rule.label, value: rule.pattern })),
+  { label: "自定义正则", value: "custom" },
+];
 const roles = {
   cover: "封面",
   header: "章头图",
@@ -270,6 +274,14 @@ async function addIllustration() {
           <strong>{{ filename(path) }}</strong>
         </div>
         <button v-if="studio.hasEdit(path) && drafts.state.error" class="secondary-btn" @click="drafts.save(path, book, index)">重试保存</button>
+        <div class="font-advanced-options">
+          <SettingSelect label="TXT 切章规则" v-model="studio.chapter.selected" :options="splitOptions" />
+          <label v-if="studio.chapter.selected === 'custom'">
+            自定义章节正则
+            <input v-model="studio.chapter.custom" spellcheck="false" placeholder="例如 ^第[0-9]+篇，留空自动识别" />
+          </label>
+          <p v-if="studio.books.size" class="muted">已读取的书籍需重新切章才能应用新规则，原分卷会被清除。</p>
+        </div>
         <button v-if="needsRestore" class="secondary-btn" @click="manageDraft(path)">恢复本机草稿</button>
         <button v-else-if="!book" class="secondary-btn" :disabled="!drafts.state.ready" @click="edit()">
           读取并编辑章节
