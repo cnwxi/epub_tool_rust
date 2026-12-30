@@ -9,26 +9,35 @@ fn levels(chapter: &Chapter) -> Vec<&str> {
         .collect()
 }
 
-fn entries(chapters: &[Chapter], start: usize, ncx: bool) -> String {
+fn entries<'a>(
+    chapters: &'a [Chapter],
+    start: usize,
+    ncx: bool,
+    targets: &mut Vec<(&'a str, usize)>,
+) -> String {
     let mut out = String::new();
-    let mut previous = Vec::new();
+    let mut open = 0;
     let close = if ncx { "</navPoint>" } else { "</ol></li>" };
     for (i, c) in chapters.iter().enumerate() {
         let n = start + i + 1;
-        let mut path = levels(c);
-        let shared = previous
+        let path = levels(c);
+        let shared = targets
             .iter()
             .zip(&path)
-            .take_while(|(a, b)| a == b)
+            .take_while(|((label, _), next)| label == *next)
             .count();
-        out += &close.repeat(previous.len() - shared);
+        // A new TOC page reopens the hierarchy but keeps the original destinations.
+        targets.truncate(shared);
+        targets.extend(path[shared..].iter().map(|&label| (label, n)));
+        let retained = open.min(shared);
+        out += &close.repeat(open - retained);
         let point = |id: &str, title: &str| {
             format!(
                 r#"<navPoint id="{id}" playOrder="{n}"><navLabel><text>{}</text></navLabel><content src="c{n}.xhtml"/>"#,
                 escape(title)
             )
         };
-        for (depth, label) in path.iter().enumerate().skip(shared) {
+        for (depth, &(label, target)) in targets.iter().enumerate().skip(retained) {
             if ncx {
                 let id = if depth == 0 {
                     format!("v{n}")
@@ -37,7 +46,7 @@ fn entries(chapters: &[Chapter], start: usize, ncx: bool) -> String {
                 };
                 out += &point(&id, label);
             } else {
-                out += &format!("<li><span>{}</span><ol>", escape(label));
+                out += &format!(r#"<li><a href="c{target}.xhtml">{}</a><ol>"#, escape(label));
             }
         }
         // Only keep a linked parent open while its next chapter still belongs
@@ -56,12 +65,12 @@ fn entries(chapters: &[Chapter], start: usize, ncx: bool) -> String {
             out += &format!(r#"<li><a href="c{n}.xhtml">{}</a>"#, escape(&c.title));
             out += if parent { "<ol>" } else { "</li>" };
         }
-        if parent {
-            path.push(c.title.trim());
+        open = targets.len() + usize::from(parent);
+        if c.toc_parent {
+            targets.push((c.title.trim(), n));
         }
-        previous = path;
     }
-    out += &close.repeat(previous.len());
+    out += &close.repeat(open);
     if ncx {
         out
     } else {
@@ -77,13 +86,14 @@ pub(super) fn pages(
 ) -> Result<(), String> {
     let nav = format!(
         r#"<nav epub:type="toc"><h1>目录</h1>{}</nav>"#,
-        entries(&book.chapters, 0, false)
+        entries(&book.chapters, 0, false, &mut Vec::new())
     );
     pkg.page("nav.xhtml", "目录", &nav)?;
     let size = o.toc_page_size as usize;
     if size == 0 {
         return Ok(());
     }
+    let mut targets = Vec::new();
     for (i, chapters) in book.chapters.chunks(size).enumerate() {
         let mut style = String::new();
         if !bgs.is_empty() {
@@ -96,7 +106,7 @@ pub(super) fn pages(
         let opacity = o.opacity.min(100) as f32 / 100.;
         let html = format!(
             r#"<nav epub:type="toc"{style}><div style="background-color:rgba(255,255,255,{opacity});min-height:90vh"><h1>目录</h1>{}</div></nav>"#,
-            entries(chapters, i * size, false)
+            entries(chapters, i * size, false, &mut targets)
         );
         pkg.page(&format!("toc{}.xhtml", i + 1), "目录", &html)?;
     }
@@ -118,6 +128,6 @@ pub(super) fn ncx(book: &Book, escaped_id: &str, escaped_language: &str) -> Stri
 <docTitle><text>{}</text></docTitle><navMap>"#,
         escape(&book.title)
     );
-    xml += &entries(&book.chapters, 0, true);
+    xml += &entries(&book.chapters, 0, true, &mut Vec::new());
     xml + "</navMap></ncx>"
 }

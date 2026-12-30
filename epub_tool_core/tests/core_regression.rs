@@ -1179,7 +1179,8 @@ fn typeset_txt_edit_export_and_reimport() {
     assert!(html.contains("class=\"r0\"") && html.contains("&lt;山&gt;") && !html.contains("广告"));
     assert!(html.contains("#note1") && html.contains("#ref1") && html.contains("img1.png"));
     assert!(!archive_text(&output, "c2.xhtml").contains("img1.png"));
-    assert!(archive_text(&output, "nav.xhtml").contains("卷一"));
+    assert!(archive_text(&output, "nav.xhtml")
+        .contains(r#"<a href="c1.xhtml">上部</a><ol><li><a href="c1.xhtml">卷一</a><ol>"#));
     assert!(archive_members(&output).contains(&"plate1-0.xhtml".into()));
     for name in archive_members(&output)
         .into_iter()
@@ -1732,7 +1733,11 @@ fn typeset_preserves_linked_parents_and_anchor_aliases() {
     for page in ["toc1.xhtml", "toc2.xhtml"] {
         let text = archive_text(out, page);
         roxmltree::Document::parse(&text).unwrap();
-        assert_eq!(text.matches("<a href=").count(), 2);
+        assert_eq!(
+            text.matches("<a href=").count(),
+            if page == "toc1.xhtml" { 2 } else { 4 }
+        );
+        assert!(text.contains(r#"<a href="c1.xhtml">部</a><ol><li><a href="c2.xhtml">卷</a>"#));
     }
     assert_eq!(read(out), original);
     // Reuse the exported NCX alone, as an EPUB 2 reader would.
