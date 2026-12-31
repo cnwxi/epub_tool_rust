@@ -159,9 +159,17 @@ export function useTypeset() {
   }
 
   const profileKey = "typeset.profile.v2";
+  function saveProfile() {
+    try {
+      localStorage.setItem(profileKey, JSON.stringify({ settings, chapter, ads: profile.ads }));
+      profile.error = "";
+    } catch {
+      profile.error = "无法保存简排配置，请检查本机存储空间。";
+    }
+  }
   try {
     const saved = JSON.parse(localStorage.getItem(profileKey) || "null");
-    if (saved) {
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
       for (const [name, value] of Object.entries(settings)) {
         const stored = saved.settings?.[name];
         if (name === "pattern") continue;
@@ -178,22 +186,17 @@ export function useTypeset() {
       if (Array.isArray(saved.ads) && saved.ads.every((rule: typeof profile.ads[number]) =>
         typeof rule?.name === "string" && typeof rule.pattern === "string" && typeof rule.enabled === "boolean",
       )) profile.ads = saved.ads;
+
+      // Drop obsolete fields even if the user never edits the loaded profile.
+      if (Object.keys(saved).some(key => !["settings", "chapter", "ads"].includes(key))
+        || Object.keys(saved.settings ?? {}).some(key => !Object.prototype.hasOwnProperty.call(settings, key))) {
+        saveProfile();
+      }
     }
   } catch {
     profile.error = "读取简排配置失败，已使用默认设置。";
   }
-  watch(
-    [settings, chapter, () => profile.ads],
-    () => {
-      try {
-        localStorage.setItem(profileKey, JSON.stringify({ settings, chapter, ads: profile.ads }));
-        profile.error = "";
-      } catch {
-        profile.error = "无法保存简排配置，请检查本机存储空间。";
-      }
-    },
-    { deep: true },
-  );
+  watch([settings, chapter, () => profile.ads], saveProfile, { deep: true });
   type PresetSettings = Omit<typeof settings, "pattern">;
   type Preset = { name: string; settings: Partial<PresetSettings> };
   const presetKey = "typeset.presets.v1";
