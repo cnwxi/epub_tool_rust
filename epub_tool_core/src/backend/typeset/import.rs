@@ -949,7 +949,7 @@ pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
         _ => {}
     }
     if book.chapters.is_empty() {
-        return Err("未找到可精排的正文".into());
+        return Err("未找到可简排的正文".into());
     }
     Ok(book)
 }

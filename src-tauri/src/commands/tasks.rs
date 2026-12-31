@@ -130,7 +130,7 @@ pub async fn preview_chapter(
         })
     })
     .await
-    .map_err(|error| format!("精排预览失败：{error}"))?
+    .map_err(|error| format!("简排预览失败：{error}"))?
 }
 
 #[tauri::command]

@@ -417,7 +417,7 @@ async function addIllustration() {
                   </SettingToggle>
                 </template>
                 <div class="actions" aria-label="章节显示方式">
-                  <button type="button" class="secondary-btn" :aria-pressed="!editingChapter" @click="editingChapter = false">精排预览</button>
+                  <button type="button" class="secondary-btn" :aria-pressed="!editingChapter" @click="editingChapter = false">简排预览</button>
                   <button type="button" class="secondary-btn" :aria-pressed="editingChapter" @click="editingChapter = true">编辑正文</button>
                 </div>
                 <TypesetChapterPreview

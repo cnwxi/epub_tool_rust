@@ -110,7 +110,7 @@ impl TryFrom<wire::ChapterPreviewRequest> for core::ChapterPreviewRequest {
             index: value.index,
             chapter: value.chapter.ok_or("缺少预览章节")?.into(),
             language: value.language,
-            options: value.options.ok_or("缺少精排预览参数")?.into(),
+            options: value.options.ok_or("缺少简排预览参数")?.into(),
             artwork: value.artwork.into_iter().map(Into::into).collect(),
         })
     }

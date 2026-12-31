@@ -1342,7 +1342,7 @@ fn typeset_checks_batch_collisions_on_the_output_volume() {
     if insensitive {
         assert_eq!(result.outputs.len(), 1);
         assert_eq!(result.errors.len(), 1);
-        assert!(result.errors[0].message.contains("同名精排输出"));
+        assert!(result.errors[0].message.contains("同名简排输出"));
     } else {
         assert!(result.ok, "{:?}", result.errors);
         assert_eq!(result.outputs.len(), 2);

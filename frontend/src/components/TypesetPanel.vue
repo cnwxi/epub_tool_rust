@@ -27,14 +27,14 @@ function managePreset(action: "save" | "apply" | "update" | "remove") {
   if (action === "save" && presets.save(name)) {
     presetName.value = "";
     selectedPreset.value = name;
-    presetStatus.value = "已保存精排预设。";
+    presetStatus.value = "已保存简排预设。";
   } else if (action === "apply" && presets.apply(name)) {
-    presetStatus.value = "已应用精排预设。";
+    presetStatus.value = "已应用简排预设。";
   } else if (action === "update" && presets.save(name, true)) {
-    presetStatus.value = "已更新精排预设。";
+    presetStatus.value = "已更新简排预设。";
   } else if (action === "remove" && presets.remove(name)) {
     selectedPreset.value = "";
-    presetStatus.value = "已删除精排预设。";
+    presetStatus.value = "已删除简排预设。";
   }
 }
 const filename = (path: string) => path.split(/[\\/]/).pop();
@@ -111,7 +111,7 @@ async function addFont() {
       <p v-if="error" class="problem" role="alert">{{ error }}</p>
       <p v-if="profile.error" class="problem" role="alert">{{ profile.error }}</p>
       <details>
-        <summary>精排预设<span class="typeset-value">{{ savedPresets.length }} 个</span></summary>
+        <summary>简排预设<span class="typeset-value">{{ savedPresets.length }} 个</span></summary>
         <div class="settings-stack">
           <p class="muted">在本机保存批量版式、字体、插图样式和压缩设置。每本书的正文与配图保持独立。</p>
           <div class="actions preset-create-row">

@@ -290,7 +290,7 @@ impl TypesetPaths<'_> {
         let alias = |path: &Path| same_file::is_same_file(path, output).unwrap_or(false);
         if self.inputs.contains(output) || (exists && self.inputs.iter().copied().any(alias)) {
             return Err(format!(
-                "精排输出与本批次输入文件冲突：{}",
+                "简排输出与本批次输入文件冲突：{}",
                 output.display()
             ));
         }
@@ -298,7 +298,7 @@ impl TypesetPaths<'_> {
             || (exists && self.outputs.iter().map(PathBuf::as_path).any(alias))
         {
             return Err(format!(
-                "本批次已有同名精排输出，请修改输入文件名：{}",
+                "本批次已有同名简排输出，请修改输入文件名：{}",
                 output.display()
             ));
         }
@@ -331,7 +331,7 @@ fn run_file(
         })
     {
         return Err(if task.task_type() == TaskType::Typeset {
-            "书籍精排仅支持 .txt 或 .epub 文件"
+            "书籍简排仅支持 .txt 或 .epub 文件"
         } else {
             "当前只支持 .epub 文件"
         }
@@ -469,7 +469,7 @@ fn task_label(task_type: TaskType) -> String {
         TaskType::ImageCompress => "图片压缩".to_string(),
         TaskType::ImageToWebp => "图片转 WebP".to_string(),
         TaskType::WebpToImg => "WebP 转图片".to_string(),
-        TaskType::Typeset => "书籍精排".into(),
+        TaskType::Typeset => "书籍简排".into(),
         TaskType::EditMetadata => "元数据编辑".to_string(),
         TaskType::ChineseConvert => "简繁转换".to_string(),
         _ => task_type.as_str().to_string(),

@@ -32,7 +32,7 @@
 - `image_to_webp`：将 EPUB 内 JPG、PNG、BMP 转为 WebP，并同步更新清单和内容引用；旧版阅读器可能不支持 WebP
 - `edit_metadata`：逐本查看并编辑 EPUB `<metadata>` 中的全部条目，保留原顺序和属性；可选更换封面并同步更新封面资源引用
 - `chinese_convert`：使用 OpenCC 双向转换可见简体/繁体中文文本，保留资源路径、ID、CSS 与脚本内容
-- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；不保留原 EPUB 的样式和图片（详见[书籍精排](assets/docs/TYPESET.md)）
+- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；不保留原 EPUB 的样式和图片（详见[书籍简排](assets/docs/TYPESET.md)）
 
 ## 当前实现
 
@@ -151,4 +151,4 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 - [lgernier](https://github.com/lgernierO)：提供本项目早期代码备份，并参与早期命令行整合、构建流程及 EPUB 处理脚本改进。
 - [fontObfuscator](https://github.com/solarhell/fontObfuscator)：为内嵌字体字形混淆与还原能力提供参考。
 - [epub-gadget](https://github.com/wangyyyqw/epub-gadget)：图片压缩、图片格式转换、更换封面和简繁转换等处理能力的复用来源。
-- [kasaki-book-typesetting](https://github.com/kasaki-7/kasaki-book-typesetting)：书籍精排功能的设计参考，未复用该项目的素材。
+- [kasaki-book-typesetting](https://github.com/kasaki-7/kasaki-book-typesetting)：书籍简排功能的设计参考，未复用该项目的素材。

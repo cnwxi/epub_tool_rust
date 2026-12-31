@@ -92,7 +92,7 @@ const sectionItems: Array<{
     { key: "image_to_webp", label: "图片转 WebP", description: "转换 JPG、PNG、BMP 并同步引用" },
     { key: "edit_metadata", label: "元数据编辑", description: "逐本读取并编辑书籍信息，也可单独更换封面" },
     { key: "chinese_convert", label: "简繁转换", description: "简体与繁体文本双向转换" },
-    { key: "typeset", label: "书籍精排", description: "将 TXT 或 EPUB 排成新书" },
+    { key: "typeset", label: "书籍简排", description: "将 TXT 或 EPUB 排成新书" },
     { key: "settings", label: "设置", description: "更新、偏好与历史记录" },
     { key: "about", label: "关于", description: "统计、能力范围与路径" },
   ];
@@ -1109,7 +1109,7 @@ const activeTitle = computed(() => {
     case "chinese_convert":
       return "简繁转换";
     case "typeset":
-      return "书籍精排";
+      return "书籍简排";
     case "edit_metadata":
       return "元数据编辑";
     case "settings":
@@ -2109,7 +2109,7 @@ const formatTaskType = (taskType: TaskType): string => {
     case "image_to_webp":
       return "图片转 WebP";
     case "typeset":
-      return "书籍精排";
+      return "书籍简排";
     case "edit_metadata":
       return "元数据编辑";
     case "chinese_convert":

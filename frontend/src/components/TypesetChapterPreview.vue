@@ -88,7 +88,7 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <section class="chapter-preview settings-stack" aria-label="精排实时预览" :aria-busy="pending">
+  <section class="chapter-preview settings-stack" aria-label="简排实时预览" :aria-busy="pending">
     <div class="actions" aria-label="预览宽度">
       <button type="button" class="secondary-btn" :aria-pressed="!narrow" @click="narrow = false">宽屏</button>
       <button type="button" class="secondary-btn" :aria-pressed="narrow" @click="narrow = true">窄屏</button>
@@ -104,7 +104,7 @@ onScopeDispose(() => {
       :srcdoc="documentHtml"
       class="chapter-preview-page"
       :class="{ narrow }"
-      title="当前章节精排效果"
+      title="当前章节简排效果"
       sandbox=""
       referrerpolicy="no-referrer"
     />

@@ -201,7 +201,7 @@ export function useTypeset() {
       )) profile.ads = saved.ads;
     }
   } catch {
-    profile.error = "读取精排配置失败，已使用默认设置。";
+    profile.error = "读取简排配置失败，已使用默认设置。";
   }
   watch(
     [settings, chapter, legacyImages, () => profile.ads],
@@ -210,7 +210,7 @@ export function useTypeset() {
         localStorage.setItem(profileKey, JSON.stringify({ settings, chapter, ads: profile.ads, legacyImages: legacyImages.value, tocDefaultOff: true }));
         profile.error = "";
       } catch {
-        profile.error = "无法保存精排配置，请检查本机存储空间。";
+        profile.error = "无法保存简排配置，请检查本机存储空间。";
       }
     },
     { deep: true },
@@ -227,7 +227,7 @@ export function useTypeset() {
       typeof item?.name === "string" && item.name.trim() && item.settings && typeof item.settings === "object",
     );
   } catch {
-    presetError.value = "无法读取本机精排预设。";
+    presetError.value = "无法读取本机简排预设。";
   }
   const fontPaths = computed(() => entries.value.flatMap(preset =>
     Array.isArray(preset.settings.fonts)
@@ -241,7 +241,7 @@ export function useTypeset() {
       presetError.value = "";
       return true;
     } catch {
-      presetError.value = "无法保存精排预设，请检查本机存储空间。";
+      presetError.value = "无法保存简排预设，请检查本机存储空间。";
       return false;
     }
   }
