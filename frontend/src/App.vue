@@ -838,7 +838,7 @@ const outputLocation = (task: TaskType) => {
 const outputLabel = (task: TaskType) => {
   const directory = outputDirs.value[task];
   if (!isMobile.value) return outputLocation(task) || "源文件同级目录";
-  if (typeof directory === "string") return "首次处理时选择目录";
+  if (typeof directory === "string") return "下载/EpubTool";
   const storage = "content://com.android.externalstorage.documents/tree/";
   if (directory.uri.startsWith(storage)) {
     try {
@@ -2406,15 +2406,12 @@ const runSelectedTask = async () => {
   try {
     if (configuredOutputDir) {
       await validateOutputDirectory(configuredOutputDir);
-    } else if (isMobile.value && !await chooseOutputDirectory(taskType)) {
-      taskStatus.value = "未选择输出目录，已取消处理";
-      return;
     }
   } catch (error) {
     const reason = toErrorMessage(error, "输出目录不可用。");
     if (!isMobile.value) outputDirs.value[taskType] = "";
     const message = isMobile.value
-      ? `${reason} 请在输出设置中重新选择目录。`
+      ? `${reason} 请在输出设置中重新选择目录，或恢复默认。`
       : `输出目录不可用：${configuredOutputDir}；${reason} 已恢复为默认输出目录（源文件同级目录）。`;
     taskLogsByType.value[taskType] = [
       { event: "task.validation.error", taskId: "local", status: "error", progress: 0, message, totalFiles, level: "error" },
@@ -2869,7 +2866,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   <div class="output-popover">
                     <div>
                       <strong>输出设置</strong>
-                      <p class="muted">每个任务单独记住输出目录，处理完成后自动保存。</p>
+                      <p class="muted">处理完成后自动保存；更换目录只影响当前任务。</p>
                     </div>
                     <p v-if="outputError" role="alert" class="problem">{{ outputError }}</p>
                     <div class="field output-path">
@@ -2877,9 +2874,10 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       <input id="floating-output-directory" :value="outputDirLabel"
                         :title="outputDirLabel" readonly type="text" />
                     </div>
+                    <p v-if="isMobile" class="muted">默认目录会自动创建。Android 11 及以上不能直接选择存储根目录或「下载」目录，请选择或新建子文件夹。</p>
                     <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
                       <button class="secondary-btn" type="button" :disabled="outputBusy || taskRunning" @click="pickOutputDirectory">选择输出目录</button>
-                      <button class="secondary-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">{{ isMobile ? "清除选择" : "恢复默认" }}</button>
+                      <button class="secondary-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">恢复默认</button>
                     </div>
                   </div>
                 </details>
@@ -3368,7 +3366,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 <p class="eyebrow">输出规则</p>
                 <h2>子功能输出目录</h2>
               </div>
-              <p v-if="isMobile" class="muted">每个子功能首次处理时选择输出目录，之后自动保存到该目录。可在「输出设置」中更改。</p>
+              <p v-if="isMobile" class="muted">结果默认保存到「下载/EpubTool」。可在「输出设置」中为单个子功能更换目录。</p>
               <p v-else class="muted">每个子功能都会独立记住上一次输出位置，未设置时默认输出到源文件同级目录。</p>
               <div class="about-path-grid">
                 <div v-for="item in outputDirectorySummary" :key="item.taskType" class="about-path-card">

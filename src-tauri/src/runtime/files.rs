@@ -28,7 +28,7 @@ pub trait PlatformFiles: Send + Sync {
     #[cfg(target_os = "android")]
     fn stage_source(&self, source: &str, extension: &str) -> Result<String, String>;
     #[cfg(target_os = "android")]
-    fn prepare_output(&self, directory: &str) -> Result<AndroidOutput, String>;
+    fn prepare_output(&self, directory: Option<&str>) -> Result<AndroidOutput, String>;
     #[cfg(target_os = "android")]
     fn release_output_directory(&self, directory: &str) -> Result<(), String>;
 }

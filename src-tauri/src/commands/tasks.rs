@@ -205,8 +205,8 @@ pub async fn run_epub_task(
         #[cfg(target_os = "android")]
         let (run_request, output) = {
             let mut request = run_request;
-            let directory = request.output_dir.take().ok_or("请先选择输出目录")?;
-            let output = files.prepare_output(&directory)?;
+            let directory = request.output_dir.take();
+            let output = files.prepare_output(directory.as_deref())?;
             request.output_dir = Some(output.staging_path().to_string_lossy().into_owned());
             (request, output)
         };

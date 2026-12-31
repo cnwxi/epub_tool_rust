@@ -6,9 +6,13 @@ use std::{
 };
 
 use tauri::{AppHandle, Manager};
-use tauri_plugin_android_fs::{AndroidFsExt, FsUri};
+use tauri_plugin_android_fs::{AndroidFsExt, FsUri, PublicGeneralPurposeDir};
 
 use super::{staging::stage_reader, PlatformFiles};
+
+/// Folder under the public Download directory used when a task has no chosen directory.
+const DEFAULT_OUTPUT_FOLDER: &str = "EpubTool";
+const EPUB_MIME_TYPE: &str = "application/epub+zip";
 
 pub fn create(app: AppHandle) -> Arc<dyn PlatformFiles> {
     Arc::new(AndroidFiles { app })
@@ -132,21 +136,43 @@ impl PlatformFiles for AndroidFiles {
         Ok(())
     }
 
-    fn prepare_output(&self, directory: &str) -> Result<AndroidOutput, String> {
-        let uri = self.resolve_directory(directory)?;
+    fn prepare_output(&self, directory: Option<&str>) -> Result<AndroidOutput, String> {
+        let target = match directory {
+            Some(directory) => OutputTarget::Directory(self.resolve_directory(directory)?),
+            None => {
+                // Only Android 9 and lower shows a prompt; newer versions return true.
+                if !self
+                    .app
+                    .android_fs()
+                    .public_storage()
+                    .request_permission()
+                    .map_err(|e| format!("请求存储权限失败：{e}"))?
+                {
+                    return Err("未授予存储权限，无法保存到下载目录。".into());
+                }
+                OutputTarget::Downloads
+            }
+        };
         let staging = tempfile::tempdir_in(self.staging_directory()?)
             .map_err(|error| format!("无法创建临时输出目录：{error}"))?;
         Ok(AndroidOutput {
             app: self.app.clone(),
-            uri,
+            target,
             staging,
         })
     }
 }
 
+enum OutputTarget {
+    /// Public `Download/EpubTool`.
+    Downloads,
+    /// A directory the user picked and granted access to.
+    Directory(FsUri),
+}
+
 pub struct AndroidOutput {
     app: AppHandle,
-    uri: FsUri,
+    target: OutputTarget,
     staging: tempfile::TempDir,
 }
 
@@ -166,28 +192,54 @@ impl AndroidOutput {
         let api = self.app.android_fs();
         let name = path.file_name().ok_or("输出文件名无效")?;
         let mut source = fs::File::open(path).map_err(|e| format!("读取处理结果失败：{e}"))?;
-        let (destination, saved_name) = api
-            .create_new_file_and_return_relative_path(
-                &self.uri,
-                Path::new(name),
-                Some("application/epub+zip"),
-            )
-            .map_err(|e| format!("无法在输出目录创建文件：{e}"))?;
+        let (destination, saved_name) = match &self.target {
+            OutputTarget::Downloads => {
+                // Do not create it as pending: the plugin cannot clear that flag on Android 10.
+                let destination = api
+                    .public_storage()
+                    .create_new_file(
+                        None,
+                        PublicGeneralPurposeDir::Download,
+                        Path::new(DEFAULT_OUTPUT_FOLDER).join(name),
+                        Some(EPUB_MIME_TYPE),
+                    )
+                    .map_err(|e| format!("无法在下载目录创建文件：{e}"))?;
+                (destination, None)
+            }
+            OutputTarget::Directory(directory) => {
+                let (destination, relative) = api
+                    .create_new_file_and_return_relative_path(
+                        directory,
+                        Path::new(name),
+                        Some(EPUB_MIME_TYPE),
+                    )
+                    .map_err(|e| format!("无法在输出目录创建文件：{e}"))?;
+                (destination, relative.file_name().map(ToOwned::to_owned))
+            }
+        };
         let result = (|| {
             let mut output = api
                 .open_file_writable(&destination)
                 .map_err(|e| e.to_string())?;
             std::io::copy(&mut source, &mut output).map_err(|e| e.to_string())?;
-            output.flush().map_err(|e| e.to_string())
+            output.flush().map_err(|e| e.to_string())?;
+            drop(output);
+            if matches!(self.target, OutputTarget::Downloads) {
+                // Android 9 and lower need a scan before other apps list the file.
+                let _ = api.public_storage().scan(&destination);
+            }
+            Ok::<_, String>(())
         })();
         if let Err(error) = result {
             let _ = api.remove_file(&destination);
             return Err(format!("写入输出目录失败：{error}"));
         }
-        Ok(saved_name
-            .file_name()
-            .unwrap_or(name)
-            .to_string_lossy()
-            .into_owned())
+        // The system may rename duplicates, so report the name that was actually saved.
+        Ok(match saved_name {
+            Some(saved) => saved.to_string_lossy().into_owned(),
+            None => api
+                .get_name(&destination)
+                .unwrap_or_else(|_| name.to_string_lossy().into_owned()),
+        })
     }
 }
