@@ -277,30 +277,31 @@ async function addIllustration() {
           <strong>{{ filename(path) }}</strong>
         </div>
         <button v-if="studio.hasEdit(path) && drafts.state.error" class="secondary-btn" @click="drafts.save(path, book, index)">重试保存</button>
-        <div class="typeset-menu-group">
-          <p class="typeset-menu-label">切章与整理</p>
-          <div class="settings-stack">
-            <h3 class="group-title">切章规则</h3>
-            <SettingSelect label="TXT 章节识别方式" v-model="studio.chapter.selected" :options="splitOptions" />
-            <label v-if="studio.chapter.selected === 'custom'">
-              自定义章节正则
-              <input v-model="studio.chapter.custom" spellcheck="false" placeholder="例如 ^第[0-9]+篇，留空自动识别" />
-            </label>
-            <button v-if="needsRestore" class="secondary-btn" @click="manageDraft(path)">恢复本机草稿</button>
-            <button v-else-if="!book" class="secondary-btn" :disabled="!drafts.state.ready" @click="edit()">
-              读取并编辑章节
-            </button>
-            <template v-else>
-              <h3 class="group-title">章节整理</h3>
-              <p class="muted">更改规则后，请重新切章。重新切章会清除原分卷。</p>
-              <div class="actions">
-                <button class="secondary-btn" @click="edit('split')">重新切章</button>
-                <button class="secondary-btn" @click="edit('merge')">合并相邻同名章</button>
-                <button class="secondary-btn" @click="edit('normalize')">规范数字标题</button>
-              </div>
-            </template>
-          </div>
-        </div>
+        <TypesetSection
+          :key="path"
+          label="切章与整理" icon="queue"
+          :value="book ? book.chapters.length + ' 章' : '未读取'"
+        >
+          <h3 class="group-title">切章规则</h3>
+          <SettingSelect label="TXT 章节识别方式" v-model="studio.chapter.selected" :options="splitOptions" />
+          <label v-if="studio.chapter.selected === 'custom'">
+            自定义章节正则
+            <input v-model="studio.chapter.custom" spellcheck="false" placeholder="例如 ^第[0-9]+篇，留空自动识别" />
+          </label>
+          <button v-if="needsRestore" class="secondary-btn" @click="manageDraft(path)">恢复本机草稿</button>
+          <button v-else-if="!book" class="secondary-btn" :disabled="!drafts.state.ready" @click="edit()">
+            读取并编辑章节
+          </button>
+          <template v-else>
+            <h3 class="group-title">章节整理</h3>
+            <p class="muted">更改规则后，请重新切章。重新切章会清除原分卷。</p>
+            <div class="actions">
+              <button class="secondary-btn" @click="edit('split')">重新切章</button>
+              <button class="secondary-btn" @click="edit('merge')">合并相邻同名章</button>
+              <button class="secondary-btn" @click="edit('normalize')">规范数字标题</button>
+            </div>
+          </template>
+        </TypesetSection>
         <div v-if="book || canEditImages" class="typeset-menu-group">
           <p class="typeset-menu-label">书籍信息</p>
           <TypesetSection v-if="book" label="基本信息与简介" icon="metadata">
