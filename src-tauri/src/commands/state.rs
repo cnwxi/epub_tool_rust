@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeMap,
     fs,
+    io::Write,
     path::{Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
@@ -62,12 +63,21 @@ impl PersistedStore {
             .data
             .lock()
             .map_err(|_| "配置存储锁已损坏，无法写入状态。".to_string())?;
-        store.insert(key, value);
         let path = self
             .path
             .as_ref()
             .ok_or_else(|| "当前运行环境未提供配置存储路径，无法持久化状态。".to_string())?;
-        write_config_store(path, &store)
+        let previous = store.insert(key.clone(), value);
+        if let Err(error) = write_config_store(path, &store) {
+            // A later save of another setting must not commit this failed update.
+            if let Some(previous) = previous {
+                store.insert(key, previous);
+            } else {
+                store.remove(&key);
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 }
 
@@ -198,6 +208,43 @@ fn write_config_store(path: &Path, store: &BTreeMap<String, Value>) -> Result<()
         .map_err(|error| format!("创建配置父目录失败 {}: {error}", parent.display()))?;
     let content =
         serde_json::to_vec_pretty(store).map_err(|error| format!("序列化配置文件失败: {error}"))?;
-    fs::write(path, content)
-        .map_err(|error| format!("写入配置文件失败 {}: {error}", path.display()))
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|error| format!("创建临时配置文件失败 {}: {error}", parent.display()))?;
+    temporary
+        .write_all(&content)
+        .and_then(|_| temporary.as_file().sync_all())
+        .map_err(|error| format!("写入配置文件失败 {}: {error}", path.display()))?;
+    temporary
+        .persist(path)
+        .map_err(|error| format!("替换配置文件失败 {}: {error}", path.display()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn failed_directory_save_cannot_leak_into_later_saves() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("app-state.json");
+        let store = PersistedStore {
+            path: Some(path.clone()),
+            data: Mutex::new(BTreeMap::new()),
+        };
+        let key = "epub-tool.output-dirs";
+        let original = json!({"typeset": {"uri": "content://a", "name": "A"}});
+        store.save_value(key.into(), original.clone()).unwrap();
+        // Force the final rename to fail even on hosts running with elevated privileges.
+        fs::rename(&path, root.path().join("original.json")).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(store.save_value(key.into(), json!({})).is_err());
+        assert!(store.save_value("new".into(), json!(true)).is_err());
+        assert_eq!(store.load_value(key).unwrap(), Some(original.clone()));
+        assert_eq!(store.load_value("new").unwrap(), None);
+        fs::remove_dir(&path).unwrap();
+        store.save_value("other".into(), json!(true)).unwrap();
+        assert_eq!(read_config_store(&path).unwrap()[key], original);
+    }
 }

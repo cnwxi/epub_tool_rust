@@ -50,15 +50,15 @@ impl Typography {
                 css += &format!("p.opening{{text-indent:{indent}em}}");
                 css += ".initial{vertical-align:text-bottom;line-height:1}";
             } else {
-                css += "p.opening{text-indent:0}.initial{float:left;line-height:1}";
+                // Contain the initial without clearing preceding floating artwork.
+                css +=
+                    "p.opening{display:flow-root;text-indent:0}.initial{float:left;line-height:1}";
                 if indent > 0. {
                     // Measure the spacer in paragraph ems, independent of the initial's size.
                     css += &format!(
                         r#"p.opening:before{{content:"";float:left;width:{indent}em;height:1em}}"#
                     );
                 }
-                // Keep the float inside short opening paragraphs.
-                css += r#"p.opening:after{content:"";display:block;clear:left}"#;
             }
         }
         let mut rules = vec![];

@@ -522,7 +522,29 @@ fn drop_cap_skips_dividers_and_note_only_paragraphs() {
     ));
     assert_eq!(page.matches("class=\"initial\"").count(), 1);
     let css = String::from_utf8(ws.read_member("book.css").unwrap()).unwrap();
-    assert!(css.contains("p.opening{text-indent:0}.initial{float:left;line-height:1}"));
+    assert!(css.contains(".initial{float:left;line-height:1}"));
     assert!(css.contains(r#"p.opening:before{content:"";float:left;width:2em;height:1em}"#));
-    assert!(css.contains(r#"p.opening:after{content:"";display:block;clear:left}"#));
+}
+
+#[test]
+fn short_opening_contains_drop_cap_without_clearing_left_artwork() {
+    let ws = export(
+        TypesetOptions {
+            drop_size: 3.,
+            ..Default::default()
+        },
+        &[Artwork {
+            placement: "before".into(),
+            align: "left".into(),
+            paragraph: 1,
+            ..image("inline")
+        }],
+    );
+    let page = xml(&ws, "c1.xhtml");
+    assert!(page.contains(
+        r#"float:left"/></div><p class="opening"><span class="initial">开</span>头</p><p class="">正文</p>"#
+    ));
+    let css = String::from_utf8(ws.read_member("book.css").unwrap()).unwrap();
+    assert!(css.contains("p.opening{display:flow-root;text-indent:0}"));
+    assert!(!css.contains("clear:left"));
 }

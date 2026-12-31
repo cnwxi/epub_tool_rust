@@ -19,7 +19,8 @@ import { sectionIconName } from "./icons";
 import TaskLogPanel from "./components/TaskLogPanel.vue";
 import TaskResultPanel from "./components/TaskResultPanel.vue";
 import { compareVersions, latestFallbackVersion, normalizeVersion } from "./composables/updateVersion";
-import { usePersistentState } from "./composables/usePersistentState";
+import { createPersistentState, usePersistentState } from "./composables/usePersistentState";
+import { changeAndroidOutputDirectory } from "./composables/outputDirectory";
 import { isMobileFrontendMode, useTaskBridge } from "./composables/useTaskBridge";
 import { normalizeTaskResult, TASK_TYPES } from "./types";
 import type {
@@ -415,6 +416,7 @@ const normalizeTaskHistory = (value: unknown): TaskHistoryEntry[] => {
         taskSections.includes((entry as Partial<TaskHistoryEntry>).taskType as TaskType),
     )
     .map((entry) => {
+      if (isMobile.value) return { ...entry, outputs: [], firstOutput: null };
       const outputs = Array.isArray(entry.outputs)
         ? entry.outputs.filter(
           (path): path is string => typeof path === "string" && path.length > 0,
@@ -473,7 +475,7 @@ const activeSection = usePersistentState<SectionKey>(
   normalizeSectionKey,
 );
 const outputBusy = ref(true);
-const outputDirs = usePersistentState<TaskOutputDirectoryMap>(
+const { state: outputDirs, commit: commitOutputDirs } = createPersistentState<TaskOutputDirectoryMap>(
   "epub-tool.output-dirs",
   createOutputDirectoryMap(),
   normalizeOutputDirectoryMap,
@@ -591,11 +593,6 @@ const studio = useTypeset();
 watch(() => taskFilesByType.value.typeset.map(file => file.path), paths => studio.discardRemoved(paths));
 const retainedCachePaths = (): string[] => {
   const retained = new Set<string>();
-  // Respect the existing retention window for results cached by older versions.
-  for (const entry of taskHistory.value) {
-    if (entry.firstOutput) retained.add(entry.firstOutput);
-    for (const output of entry.outputs ?? []) retained.add(output);
-  }
   for (const queue of Object.values(taskFilesByType.value)) {
     for (const item of queue) {
       retained.add(item.path);
@@ -718,10 +715,14 @@ const defaultPersistedStorePaths = [
 const workspaceRef = ref<HTMLElement | null>(null);
 const outputMenuRef = ref<HTMLDetailsElement | null>(null);
 
-const selectSection = async (section: SectionKey) => {
+const closeOutputMenu = () => {
   if (outputMenuRef.value) {
     outputMenuRef.value.open = false;
   }
+};
+
+const selectSection = async (section: SectionKey) => {
+  closeOutputMenu();
   if (activeSection.value === section) {
     return;
   }
@@ -736,13 +737,13 @@ const handleDocumentPointerDown = (event: PointerEvent) => {
   }
   const target = event.target;
   if (target instanceof Node && !outputMenuRef.value.contains(target)) {
-    outputMenuRef.value.open = false;
+    closeOutputMenu();
   }
 };
 
 const handleDocumentKeydown = (event: KeyboardEvent) => {
   if (event.key === "Escape" && outputMenuRef.value?.open) {
-    outputMenuRef.value.open = false;
+    closeOutputMenu();
   }
 };
 
@@ -752,29 +753,6 @@ taskAggregateStats.value = {
   ...defaultTaskAggregateStats,
   ...(taskAggregateStats.value ?? {}),
 };
-
-if (!isMobile.value && typeof window !== "undefined") {
-  const legacyOutputDirKey = "epub-tool.output-dir";
-  const hasTaskSpecificOutputDir = taskSections.some((taskType) =>
-    Boolean(outputDirs.value[taskType]),
-  );
-
-  if (!hasTaskSpecificOutputDir) {
-    try {
-      const rawLegacyOutputDir = window.localStorage.getItem(legacyOutputDirKey);
-      if (rawLegacyOutputDir) {
-        const parsedLegacyOutputDir = JSON.parse(rawLegacyOutputDir);
-        if (typeof parsedLegacyOutputDir === "string" && parsedLegacyOutputDir.trim()) {
-          outputDirs.value = createTaskRecord(() => parsedLegacyOutputDir);
-        }
-      }
-    } catch {
-      // 忽略旧版单值配置解析失败，继续使用当前默认值。
-    }
-  }
-
-  window.localStorage.removeItem(legacyOutputDirKey);
-}
 
 const hasAggregateStats = Object.values(taskAggregateStats.value).some((value) => value > 0);
 if (!hasAggregateStats && taskHistory.value.length > 0) {
@@ -1586,15 +1564,13 @@ const scanInputDirectory = async () => {
 };
 
 const setOutputDirectory = async (task: TaskType, next: TaskOutputDirectoryMap[TaskType]) => {
-  const previous = outputLocation(task);
-  outputDirs.value[task] = next;
-  if (isMobile.value && previous && !taskSections.some(key => outputLocation(key) === previous)) {
-    try {
-      await releaseAndroidOutputDirectory(previous);
-    } catch (error) {
-      outputError.value = toErrorMessage(error, "无法释放原目录权限");
-    }
+  if (!isMobile.value) {
+    outputDirs.value[task] = next;
+    return;
   }
+  await changeAndroidOutputDirectory(
+    outputDirs.value, task, next, commitOutputDirs, releaseAndroidOutputDirectory,
+  );
 };
 
 const chooseOutputDirectory = async (task: TaskType): Promise<boolean> => {
@@ -1626,6 +1602,8 @@ const resetOutput = async () => {
   outputError.value = "";
   try {
     await setOutputDirectory(activeTask.value, "");
+  } catch (error) {
+    outputError.value = toErrorMessage(error, "无法恢复默认输出目录");
   } finally {
     outputBusy.value = false;
   }
@@ -2834,7 +2812,13 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   </summary>
                   <div class="output-popover">
                     <div>
-                      <strong>输出设置</strong>
+                      <div class="output-heading">
+                        <strong>输出设置</strong>
+                        <button class="ghost-btn output-close" type="button" aria-label="关闭输出设置"
+                          @click="closeOutputMenu">
+                          <AppIcon name="close" :size="18" />
+                        </button>
+                      </div>
                       <p class="muted">处理完成后自动保存；更换目录只影响当前任务。</p>
                     </div>
                     <p v-if="outputError" role="alert" class="problem">{{ outputError }}</p>

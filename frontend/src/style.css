@@ -702,8 +702,13 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   top: calc(100% + 8px);
   right: 0;
   display: grid;
+  grid-auto-rows: max-content;
   gap: 12px;
   width: min(360px, calc(100vw - 24px));
+  max-height: 60vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   padding: 16px;
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
@@ -711,8 +716,18 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   box-shadow: var(--shadow-raised);
 }
 
-.output-popover strong {
+.output-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.output-heading strong {
   font-size: 14px;
+}
+
+.output-heading .output-close {
+  display: none;
 }
 
 .output-popover .muted {
@@ -2982,7 +2997,14 @@ button.result-output-row:hover {
   }
 
   .output-menu {
+    position: static;
     display: flex;
+  }
+
+  .output-popover {
+    right: auto;
+    left: 0;
+    width: min(360px, 100%);
   }
 
   .output-menu > summary {
@@ -3073,15 +3095,8 @@ button.result-output-row:hover {
     gap: 2px;
   }
 
-  .output-menu {
-    position: static;
-  }
-
   .output-popover {
-    top: calc(100% + 8px);
-    right: 0;
-    left: 0;
-    width: auto;
+    width: 100%;
   }
 
   .task-command-copy p {
@@ -3110,6 +3125,28 @@ button.result-output-row:hover {
 
   .result-metrics span {
     font-size: 11.5px;
+  }
+}
+
+/* A sticky command bar can leave too little room below it in landscape. */
+@media (max-height: 600px) {
+  .output-heading .output-close {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    margin-block: -8px;
+  }
+
+  .output-popover {
+    position: fixed;
+    top: auto;
+    bottom: calc(var(--mobile-safe-bottom, 0px) + 12px);
+    right: calc(var(--mobile-safe-right, 0px) + 12px);
+    left: calc(var(--mobile-safe-left, 0px) + 12px);
+    margin-inline: auto;
+    width: auto;
+    max-width: 460px;
+    max-height: calc(100dvh - var(--topbar-height) - var(--mobile-safe-top, 0px) - var(--mobile-safe-bottom, 0px) - 26px);
   }
 }
 

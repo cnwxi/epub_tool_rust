@@ -12,6 +12,15 @@ export function usePersistentState<T>(
   normalize?: (value: unknown) => T,
   onReady?: () => void,
 ): Ref<T> {
+  return createPersistentState(key, fallback, normalize, onReady).state;
+}
+
+export function createPersistentState<T>(
+  key: string,
+  fallback: T,
+  normalize?: (value: unknown) => T,
+  onReady?: () => void,
+) {
   const normalizeValue = (value: unknown): T =>
     normalize ? normalize(value) : (value as T);
   const state = ref(normalizeValue(fallback)) as Ref<T>;
@@ -21,6 +30,22 @@ export function usePersistentState<T>(
   let pendingSaveValue: T | undefined;
   let stateChangedBeforeNativeLoad = false;
   let applyingNativeValue = false;
+
+  const applyNativeValue = (value: T) => {
+    applyingNativeValue = true;
+    try {
+      state.value = value;
+    } finally {
+      applyingNativeValue = false;
+    }
+  };
+
+  const enqueueSave = (snapshot: T) => {
+    const write = saveQueue.then(() => savePersistedState(key, snapshot));
+    // A failed write must not block subsequent saves. Explicit commits await the original result.
+    saveQueue = write.catch(() => undefined);
+    return write;
+  };
 
   if (typeof window !== "undefined") {
     try {
@@ -49,23 +74,17 @@ export function usePersistentState<T>(
     void loadPersistedState<T>(key)
       .then(({ found, value }) => {
         if (found && !stateChangedBeforeNativeLoad) {
-          applyingNativeValue = true;
-          state.value = normalizeValue(value);
-          applyingNativeValue = false;
+          applyNativeValue(normalizeValue(value));
         }
         nativeStoreReady = true;
         if (!found || stateChangedBeforeNativeLoad) {
-          saveQueue = saveQueue
-            .then(() => savePersistedState(key, state.value))
-            .catch(() => undefined);
+          void enqueueSave(state.value);
         }
       })
       .catch(() => {
         nativeStoreReady = true;
         if (stateChangedBeforeNativeLoad) {
-          saveQueue = saveQueue
-            .then(() => savePersistedState(key, state.value))
-            .catch(() => undefined);
+          void enqueueSave(state.value);
         }
       })
       .finally(notifyReady);
@@ -84,9 +103,7 @@ export function usePersistentState<T>(
     if (snapshot === undefined) {
       return;
     }
-    saveQueue = saveQueue
-      .then(() => savePersistedState(key, snapshot))
-      .catch(() => undefined);
+    void enqueueSave(snapshot);
   };
 
   watch(
@@ -99,9 +116,13 @@ export function usePersistentState<T>(
       if (!nativeStoreReady && !applyingNativeValue) {
         stateChangedBeforeNativeLoad = true;
       }
-      window.localStorage.setItem(key, JSON.stringify(normalizedValue));
+      try {
+        window.localStorage.setItem(key, JSON.stringify(normalizedValue));
+      } catch {
+        // A full WebView cache must not prevent native persistence.
+      }
 
-      if (!nativeStoreReady || !isTauriRuntime()) {
+      if (applyingNativeValue || !nativeStoreReady || !isTauriRuntime()) {
         return;
       }
 
@@ -119,5 +140,13 @@ export function usePersistentState<T>(
     window.addEventListener("beforeunload", flushPendingSave);
   }
 
-  return state;
+  // Use after onReady for changes that have side effects outside the store.
+  const commit = async (value: T) => {
+    const snapshot = normalizeValue(value);
+    flushPendingSave();
+    await enqueueSave(snapshot);
+    applyNativeValue(snapshot);
+  };
+
+  return { state, commit };
 }

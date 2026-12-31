@@ -22,6 +22,8 @@ Vue / TypeScript
 
 能力查询控制目录选择、扫描、路径打开和字体入口。桌面与 Android 均启用 core 的 `font` feature；Android 使用 int8 OCR 模型和官方 AAR 提供的 ONNX Runtime，OpenCC 从 APK 资源提取至应用数据目录。设置和历史使用同一持久化服务，Android 文件位于应用沙箱。核心保留独立的 crate 和类型化接口，应用通过 Cargo `path` 使用同仓库的 `epub_tool_core/` 源码，不需要单独检出或发布核心。
 
+输出目录按任务保存在 `epub-tool.output-dirs` 中。Android 更换目录或恢复默认时，先将完整配置写入同目录临时文件并原子替换 `app-state.json`，成功后才更新界面并释放其他任务已不再使用的原目录授权。写入失败时保留原配置和授权，回收本次新增且没有任务使用的授权。
+
 ## 核心 contract
 
 `epub_tool_core::task` 定义：
@@ -117,7 +119,7 @@ Stylo 负责选择器、级联和计算样式。外链 CSS、递归 `@import`、
 - 任务产生的新资源（例如压缩后的图片、重构后的字体、OCR 失败字形 PNG）统一追加到工作区的单个临时 spool 文件，`MemberStorage` 只保存偏移和长度，避免为每张图片保留 `Vec<u8>`。
 - 输出时按成员流式复制：内存成员直接写入，ZIP 成员从输入包按索引读取并复制，spool 成员按偏移读取；单成员使用 64 KiB 缓冲，不构造完整输出映射。
 - 工作区临时目录由 `EngineConfig::temp_dir` 指定；Android 使用应用缓存目录，桌面回退到系统临时目录。工作区 `Drop` 时清理整个临时目录，成功、失败和跳过路径都不会遗留文件。
-- Android 每本书写入完成或失败后清理临时输出。缓存清理保留队列、草稿、素材和旧版历史仍引用的文件。新历史只记录摘要，清理缓存或历史不会删除已保存的文件。
+- Android 每本书写入完成或失败后清理临时输出。历史记录只保留摘要。缓存清理保留队列、草稿及排版素材引用的文件，清除仅由旧历史引用的临时结果。已保存到下载目录或自选目录的文件不受影响。
 - `members_size()` 仅用于测试；生产代码通过 `member_names`、`read_member`、`with_member_bytes`、`insert_member`、`take_member_storage` 和 `replace_members` 访问成员。
 
 实测：64 MB 单图片 EPUB 执行 `reformat_epub`，峰值 RSS 由约 147 MB 降至约 13 MB，耗时基本不变（约 0.9 s）。基准入口为 `epub_tool_core/tests/workspace_streaming_benchmark.rs`，默认忽略，通过 `EPUB_TOOL_BENCH_EPUB` 指定输入。图片压缩、元数据编辑中的封面替换和字体任务均按单资源处理，不再把全部图片或字体同时读入内存。
