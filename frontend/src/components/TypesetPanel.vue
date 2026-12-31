@@ -144,6 +144,7 @@ async function addFont() {
           <div class="layout-toggles">
             <SettingToggle v-model="s.titleBold">章标题加粗</SettingToggle>
             <SettingToggle v-model="s.drop">首字下沉</SettingToggle>
+            <SettingToggle v-if="s.drop" v-model="s.dropKeepIndent">保留首行缩进</SettingToggle>
           </div>
           <div class="grid" v-if="s.drop">
             <SettingSelect label="首字字体" v-model="s.dropSlot" :options="optionalFonts"/>
