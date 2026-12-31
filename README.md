@@ -145,7 +145,7 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 
 ## 更新日志
 
-- [更新日志](./assets/docs/CHANGELOG.md)
+- [更新日志](./assets/docs/changelog/)
 
 ## 鸣谢
 

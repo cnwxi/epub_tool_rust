@@ -98,13 +98,13 @@ npm run build:verify-ocr-model
 
 版本唯一来源是 `src-tauri/Cargo.toml` 的 `package.version`，Vite、Tauri 与 Release workflow 均读取该值。版本采用“年.月.日”形式，同日修订可加 `-1`、`-2` 后缀。
 
-每次修改版本号时，更新以下字段并保持一致：`src-tauri/Cargo.toml` 的 `[package] version`、`src-tauri/tauri.conf.json` 根级 `version`，以及 `src-tauri/Cargo.lock` 中 `epub_tool_newui` 包的 `version`（可通过 Cargo 命令刷新）。同时在 `assets/docs/CHANGELOG.md` 新增对应版本标题（格式为 `### 年.月.日`）和变更记录。Android 的 `versionName` 使用 Tauri 配置中的根级 `version`，因此不能只修改 Cargo 版本。
+每次修改版本号时，更新以下字段并保持一致：`src-tauri/Cargo.toml` 的 `[package] version`、`src-tauri/tauri.conf.json` 根级 `version`，以及 `src-tauri/Cargo.lock` 中 `epub_tool_newui` 包的 `version`（可通过 Cargo 命令刷新）。同时在 `assets/docs/changelog/CHANGELOGYY.md` 新增对应版本标题（格式为 `### 年.月.日`）和变更记录；`YY` 取版本号第一段，例如 `26.12.31` 写入 `CHANGELOG26.md`。Android 的 `versionName` 使用 Tauri 配置中的根级 `version`，因此不能只修改 Cargo 版本。
 
-尚未随安装包发布的改动先记在 `assets/docs/CHANGELOG.md` 顶部的「未发布」下。准备发版时，将本次包含的条目移到对应版本号下，并把「未发布」重置为「暂无待发布更新。」占位；每个版本以 5～10 个重点为目标，合并同一功能的多次修改，开发说明保持简短，详细设计另写专项文档。
+尚未随安装包发布的改动先记在最新年度文件顶部的「未发布」下。准备发版时，将本次包含的条目移到对应版本号下，并把「未发布」重置为「暂无待发布更新。」占位；每个版本以 5～10 个重点为目标，合并同一功能的多次修改，开发说明保持简短，详细设计另写专项文档。
 
-应用更新日志只保留「未发布」区和最近 10 个已发布版本。每发布一个新版本后，如果已发布版本超过 10 个，就把最早的完整版本区块原样移入 `assets/docs/archive/changelog/YYYY.md`（年份取发布日期），保持倒序且不重复收录；归档写入后不再改写，主文件末尾按年份倒序维护历史链接。核心日志采用相同规则，归档位于 `epub_tool_core/archive/changelog/YYYY.md`。
+应用更新日志按年份独立保存，不再维护汇总文件，也不移动已发布版本。新一年度的第一个版本创建 `assets/docs/changelog/CHANGELOGYY.md`；如果「未发布」条目还在上一年度文件中，此时只迁移这部分未发布条目，已经发布的版本区块不跨文件移动、不改写、不重复收录。核心日志采用相同的按年文件规则，路径为 `epub_tool_core/CHANGELOGYY.md`。
 
-CI 生成发布正文时先查 `assets/docs/CHANGELOG.md`，找不到版本时再查 `assets/docs/archive/changelog/` 下的年度归档，并从版本标题提取到下一个 Markdown 标题为止。
+CI 生成发布正文时按版本号第一段直接读取 `assets/docs/changelog/CHANGELOGYY.md`，从对应版本标题提取到下一个 Markdown 标题为止；文件或版本缺失时终止发布。
 
 GitHub Release 发布 Windows、macOS 和 Linux 桌面安装包。
 
