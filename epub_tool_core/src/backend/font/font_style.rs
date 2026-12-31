@@ -11,7 +11,7 @@ use dom_query::Document as QueryDocument;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     hash::{Hash, Hasher},
-    sync::Arc,
+    sync::{Arc, Once},
 };
 use style::font_face::{ComputedFontStyleDescriptor, FontStyle as FaceStyle, Source as FaceSource};
 #[cfg(test)]
@@ -287,6 +287,11 @@ fn compute_document_font_styles(
     config: DocumentConfig,
     include_hidden_content: bool,
 ) -> Result<ComputedFontDocument, String> {
+    // Stylo checks this process-wide preference while parsing stylesheets.
+    static INIT_STYLO: Once = Once::new();
+    INIT_STYLO.call_once(|| {
+        stylo_static_prefs::set_pref!("layout.css.at-scope.enabled", true);
+    });
     let mut document = HtmlDocument::from_html(document_source, config);
     if include_hidden_content {
         // Stylo stops styling descendants of a `display: none` element, which

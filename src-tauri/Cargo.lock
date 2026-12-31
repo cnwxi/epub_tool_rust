@@ -1478,6 +1478,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "stylo",
+ "stylo_static_prefs",
  "ttf-parser",
  "webp",
  "woff",

@@ -23,6 +23,7 @@ font = [
     "dep:sha1",
     "dep:serde_json",
     "dep:style",
+    "dep:stylo_static_prefs",
     "woff/version1",
     "dep:write-fonts",
 ]
@@ -59,6 +60,7 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "
 rand = { version = "0.8", optional = true }
 sha1 = { version = "0.10", optional = true }
 style = { package = "stylo", version = "0.19", optional = true }
+stylo_static_prefs = { version = "0.19", optional = true }
 ttf-parser = "0.25"
 woff = { version = "0.6.3", default-features = false, features = ["version2"] }
 write-fonts = { version = "0.51", features = ["read"], optional = true }

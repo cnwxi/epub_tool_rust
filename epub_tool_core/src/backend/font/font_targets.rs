@@ -17,7 +17,7 @@ fn list_workspace_font_targets(workspace: &EpubWorkspace) -> Result<Vec<String>,
 
 #[cfg(test)]
 mod tests {
-    use super::list_workspace_font_targets;
+    use super::{list_workspace_font_targets, FontEncryptionPlan};
     use crate::backend::epub::EpubWorkspace;
     use std::collections::BTreeMap;
 
@@ -59,6 +59,40 @@ mod tests {
         assert_eq!(
             list_workspace_font_targets(&workspace).unwrap(),
             ["ActiveNested", "MissingFirst"]
+        );
+    }
+
+    #[test]
+    fn css_scope_limits_font_assignment_and_prefers_the_nearest_scope() {
+        let workspace = workspace([
+            (
+                "OPS/chapter.xhtml",
+                r#"<html><head><link rel="stylesheet" href="book.css"/></head><body>
+                    <p>外</p>
+                    <section class="chapter">
+                        <p>内</p>
+                        <aside class="note"><p>注</p></aside>
+                        <div class="quote"><p>引</p></div>
+                    </section>
+                </body></html>"#,
+            ),
+            (
+                "OPS/book.css",
+                r#"@font-face { font-family: BodyText; src: url(body.ttf); }
+                   @font-face { font-family: QuoteText; src: url(quote.ttf); }
+                   @scope (.quote) { p { font-family: QuoteText; } }
+                   @scope (.chapter) to (.note) { p { font-family: BodyText; } }"#,
+            ),
+            ("OPS/body.ttf", "font"),
+            ("OPS/quote.ttf", "font"),
+        ]);
+        let plan = FontEncryptionPlan::build_for_target_scan(&workspace).unwrap();
+        assert_eq!(
+            plan.collect_target_text(&workspace).unwrap(),
+            BTreeMap::from([
+                ("OPS/body.ttf".to_string(), "内".to_string()),
+                ("OPS/quote.ttf".to_string(), "引".to_string()),
+            ])
         );
     }
 
