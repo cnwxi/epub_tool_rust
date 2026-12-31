@@ -271,8 +271,6 @@ const defaultTaskAggregateStats: TaskAggregateStats = {
 const {
   collectEpubFiles,
   exportLog,
-  exportOutput,
-  exportResultsToDirectory,
   stageSourceForTask,
   takeOpenedSources,
   getLogPath,
@@ -281,7 +279,8 @@ const {
   isTauriRuntime,
   listFontTargetsBatch,
   openPath,
-  pickExportDirectory,
+  pickAndroidOutputDirectory,
+  releaseAndroidOutputDirectory,
   platformCapabilities,
   pruneCache,
   readImagePreview,
@@ -294,8 +293,7 @@ const {
 const isMobile = computed(() => {
   const capabilities = platformCapabilities.value;
   return (
-    capabilities.requiresOutputExport
-    || capabilities.platform === "android"
+    capabilities.platform === "android"
     || isMobileFrontendMode
   );
 });
@@ -392,6 +390,11 @@ const normalizeOutputDirectoryMap = (value: unknown): TaskOutputDirectoryMap => 
     ...Object.fromEntries(
       taskSections.map((taskType) => {
         const candidate = raw[taskType];
+        if (candidate && typeof candidate === "object"
+          && typeof candidate.uri === "string" && candidate.uri.startsWith("content://")
+          && typeof candidate.name === "string") {
+          return [taskType, { uri: candidate.uri, name: candidate.name }];
+        }
         return [taskType, typeof candidate === "string" ? candidate : ""];
       }),
     ),
@@ -468,10 +471,12 @@ const activeSection = usePersistentState<SectionKey>(
   "overview",
   normalizeSectionKey,
 );
+const outputBusy = ref(true);
 const outputDirs = usePersistentState<TaskOutputDirectoryMap>(
   "epub-tool.output-dirs",
   createOutputDirectoryMap(),
   normalizeOutputDirectoryMap,
+  () => { outputBusy.value = false; },
 );
 const settings = usePersistentState<AppSettings>(
   "epub-tool.settings",
@@ -579,24 +584,16 @@ const taskResultByType = ref<Record<TaskType, TaskResult | null>>(
 );
 const progress = ref(0);
 const taskRunning = ref(false);
-const batchExporting = ref(false);
+const outputError = ref("");
 let cachePruneTimer = 0;
 const studio = useTypeset();
 watch(() => taskFilesByType.value.typeset.map(file => file.path), paths => studio.discardRemoved(paths));
 const retainedCachePaths = (): string[] => {
   const retained = new Set<string>();
+  // Respect the existing retention window for results cached by older versions.
   for (const entry of taskHistory.value) {
-    for (const output of entry.outputs ?? []) {
-      retained.add(output);
-    }
-    if (entry.firstOutput) {
-      retained.add(entry.firstOutput);
-    }
-  }
-  for (const result of Object.values(taskResultByType.value)) {
-    for (const output of result?.outputs ?? []) {
-      retained.add(output);
-    }
+    if (entry.firstOutput) retained.add(entry.firstOutput);
+    for (const output of entry.outputs ?? []) retained.add(output);
   }
   for (const queue of Object.values(taskFilesByType.value)) {
     for (const item of queue) {
@@ -751,16 +748,12 @@ const handleDocumentKeydown = (event: KeyboardEvent) => {
 
 settings.value = normalizeSettings(settings.value);
 fontDecryptSettings.value = normalizeFontDecryptSettings(fontDecryptSettings.value);
-outputDirs.value = {
-  ...createOutputDirectoryMap(),
-  ...(outputDirs.value ?? {}),
-};
 taskAggregateStats.value = {
   ...defaultTaskAggregateStats,
   ...(taskAggregateStats.value ?? {}),
 };
 
-if (typeof window !== "undefined") {
+if (!isMobile.value && typeof window !== "undefined") {
   const legacyOutputDirKey = "epub-tool.output-dir";
   const hasTaskSpecificOutputDir = taskSections.some((taskType) =>
     Boolean(outputDirs.value[taskType]),
@@ -837,15 +830,29 @@ const isTaskSection = computed(() =>
 const activeTask = computed<TaskType | null>(() =>
   isTaskSection.value ? (activeSection.value as TaskType) : null,
 );
-const outputDir = computed<string>({
-  get: () => (activeTask.value ? outputDirs.value[activeTask.value] : ""),
-  set: (value) => {
-    if (!activeTask.value) {
-      return;
+const outputLocation = (task: TaskType) => {
+  const directory = outputDirs.value[task];
+  if (isMobile.value) return typeof directory === "object" ? directory.uri : "";
+  return typeof directory === "string" ? directory : "";
+};
+const outputLabel = (task: TaskType) => {
+  const directory = outputDirs.value[task];
+  if (!isMobile.value) return outputLocation(task) || "源文件同级目录";
+  if (typeof directory === "string") return "首次处理时选择目录";
+  const storage = "content://com.android.externalstorage.documents/tree/";
+  if (directory.uri.startsWith(storage)) {
+    try {
+      const path = decodeURIComponent(directory.uri.slice(storage.length));
+      return path.replace(/^primary:/, "内部存储/");
+    } catch {
+      return directory.name;
     }
-    outputDirs.value[activeTask.value] = value;
-  },
-});
+  }
+  return directory.name;
+};
+const outputDir = computed(() => activeTask.value ? outputLocation(activeTask.value) : "");
+const outputDirLabel = computed(() => activeTask.value ? outputLabel(activeTask.value) : "");
+watch(activeTask, () => { outputError.value = ""; });
 const files = computed<QueuedFile[]>({
   get: () => (activeTask.value ? taskFilesByType.value[activeTask.value] : []),
   set: (value) => {
@@ -913,7 +920,7 @@ const outputDirectorySummary = computed(() =>
   taskSections.map((taskType) => ({
     taskType,
     label: formatTaskType(taskType),
-    path: outputDirs.value[taskType] || "源文件同级目录",
+    path: outputLabel(taskType),
   })),
 );
 const aboutStats = computed(() => taskAggregateStats.value);
@@ -1053,6 +1060,7 @@ const hasTaskConfig = computed(() =>
 const canRunTask = computed(
   () =>
     !taskRunning.value
+    && !outputBusy.value
     && !(activeTask.value === "typeset" && studio.busy.value)
     && !isViewingFontLoad.value
     && files.value.length > 0
@@ -1608,23 +1616,50 @@ const scanInputDirectory = async () => {
   }
 };
 
-const pickOutputDirectory = async () => {
-  if (!isTauriRuntime()) {
-    return;
-  }
-
-  const selected = await open({
-    directory: true,
-    multiple: false,
-  });
-
-  if (typeof selected === "string") {
-    outputDir.value = selected;
+const setOutputDirectory = async (task: TaskType, next: TaskOutputDirectoryMap[TaskType]) => {
+  const previous = outputLocation(task);
+  outputDirs.value[task] = next;
+  if (isMobile.value && previous && !taskSections.some(key => outputLocation(key) === previous)) {
+    try {
+      await releaseAndroidOutputDirectory(previous);
+    } catch (error) {
+      outputError.value = toErrorMessage(error, "无法释放原目录权限");
+    }
   }
 };
 
-const resetOutput = () => {
-  outputDir.value = "";
+const chooseOutputDirectory = async (task: TaskType): Promise<boolean> => {
+  const selected = isMobile.value
+    ? await pickAndroidOutputDirectory()
+    : await open({ directory: true, multiple: false });
+  if (!selected) return false;
+  await setOutputDirectory(task, selected);
+  return true;
+};
+
+const pickOutputDirectory = async () => {
+  const task = activeTask.value;
+  if (!task || !isTauriRuntime() || outputBusy.value || taskRunning.value) return;
+  outputBusy.value = true;
+  outputError.value = "";
+  try {
+    await chooseOutputDirectory(task);
+  } catch (error) {
+    outputError.value = toErrorMessage(error, "无法选择输出目录");
+  } finally {
+    outputBusy.value = false;
+  }
+};
+
+const resetOutput = async () => {
+  if (!activeTask.value || outputBusy.value || taskRunning.value) return;
+  outputBusy.value = true;
+  outputError.value = "";
+  try {
+    await setOutputDirectory(activeTask.value, "");
+  } finally {
+    outputBusy.value = false;
+  }
 };
 
 const releaseCoverPreview = (file: QueuedFile) => {
@@ -1895,9 +1930,8 @@ const buildRequest = (taskType: TaskType, requestId: string): TaskRequest => {
     requestId,
     runTask,
   };
-  if (!isMobile.value && outputDirs.value[taskType]) {
-    runTask.outputDir = outputDirs.value[taskType];
-  }
+  const directory = outputLocation(taskType);
+  if (directory) runTask.outputDir = directory;
 
   if (isFontTargetTask(taskType)) {
     runTask.options = {
@@ -2126,7 +2160,7 @@ const formatHistoryTime = (value: string): string =>
   }).format(new Date(value));
 
 const rememberTask = (taskType: TaskType, taskResult: TaskResult) => {
-  const outputs = [...taskResult.outputs];
+  const outputs = isMobile.value ? [] : [...taskResult.outputs];
   const entry: TaskHistoryEntry = {
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
@@ -2355,6 +2389,7 @@ const runSelectedTask = async () => {
     !taskType
     || taskFilesByType.value[taskType].length === 0
     || taskRunning.value
+    || outputBusy.value
   ) {
     return;
   }
@@ -2365,33 +2400,40 @@ const runSelectedTask = async () => {
     return;
   }
 
-  const configuredOutputDir = outputDirs.value[taskType];
-  if (!isMobile.value && configuredOutputDir && isTauriRuntime()) {
-    try {
+  const configuredOutputDir = outputLocation(taskType);
+  outputBusy.value = true;
+  outputError.value = "";
+  try {
+    if (configuredOutputDir) {
       await validateOutputDirectory(configuredOutputDir);
-    } catch (error) {
-      outputDirs.value[taskType] = "";
-      const reason = toErrorMessage(error, "输出目录不可用。");
-      const message = `输出目录不可用：${configuredOutputDir}；${reason} 已恢复为默认输出目录（源文件同级目录）。`;
-      taskLogsByType.value[taskType] = [
-        {
-          event: "task.validation.error",
-          taskId: "local",
-          status: "error",
-          progress: 0,
-          message,
-          totalFiles,
-          level: "error",
-        },
-      ];
-      taskStatus.value = "输出目录无效，详情已写入处理日志";
+    } else if (isMobile.value && !await chooseOutputDirectory(taskType)) {
+      taskStatus.value = "未选择输出目录，已取消处理";
       return;
     }
+  } catch (error) {
+    const reason = toErrorMessage(error, "输出目录不可用。");
+    if (!isMobile.value) outputDirs.value[taskType] = "";
+    const message = isMobile.value
+      ? `${reason} 请在输出设置中重新选择目录。`
+      : `输出目录不可用：${configuredOutputDir}；${reason} 已恢复为默认输出目录（源文件同级目录）。`;
+    taskLogsByType.value[taskType] = [
+      { event: "task.validation.error", taskId: "local", status: "error", progress: 0, message, totalFiles, level: "error" },
+    ];
+    if (activeTask.value !== taskType) return;
+    outputError.value = message;
+    taskStatus.value = "输出目录无效，详情已写入处理日志";
+    if (isMobile.value && outputMenuRef.value) outputMenuRef.value.open = true;
+    return;
+  } finally {
+    outputBusy.value = false;
   }
+  if (activeTask.value !== taskType || !canRunTask.value) return;
 
   if (isFontTargetTask(taskType)) {
     taskStatus.value = "正在读取字体列表…";
+    const directory = outputLocation(taskType);
     await loadFontFamilies({ taskType });
+    if (activeTask.value !== taskType || !canRunTask.value || outputLocation(taskType) !== directory) return;
   }
 
   const context: TaskRunContext = {
@@ -2483,59 +2525,12 @@ const exportTaskLog = async () => {
 };
 
 const openOutputFolder = async (path: string) => {
+  if (!platformCapabilities.value.supportsOpenPath) return;
   try {
-    if (!isMobile.value) {
-      await openPath(getContainingDirectory(path));
-      return;
-    }
-    const destination = await save({ defaultPath: path.split(/[\\/]/).pop() || "processed.epub", filters: [{ name: "EPUB", extensions: ["epub"] }] });
-    if (typeof destination === "string") {
-      await exportOutput(path, destination);
-      taskStatus.value = "处理结果已导出";
-    }
-  } catch (error) { taskStatus.value = toErrorMessage(error, "导出失败"); }
-};
-
-const exportOutputsToDirectory = async (outputs: string[]) => {
-  if (!isMobile.value || outputs.length === 0 || batchExporting.value) {
-    return;
-  }
-  batchExporting.value = true;
-  try {
-    const directory = await pickExportDirectory();
-    if (!directory) {
-      return;
-    }
-    const report = await exportResultsToDirectory(directory, outputs);
-    taskStatus.value = report.failed.length
-      ? `已导出 ${report.exported} 项，${report.failed.length} 项失败`
-      : `已导出 ${report.exported} 项结果`;
+    await openPath(getContainingDirectory(path));
   } catch (error) {
-    taskStatus.value = toErrorMessage(error, "批量导出失败");
-  } finally {
-    batchExporting.value = false;
+    taskStatus.value = toErrorMessage(error, "打开输出文件夹失败");
   }
-};
-
-const exportAllResults = () => {
-  const taskType = activeTask.value;
-  if (!taskType) {
-    return;
-  }
-  void exportOutputsToDirectory(taskResultByType.value[taskType]?.outputs ?? []);
-};
-
-const exportHistoryEntry = (entry: TaskHistoryEntry) => {
-  if (!isMobile.value) {
-    if (entry.firstOutput) {
-      void openOutputFolder(entry.firstOutput);
-    }
-    return;
-  }
-  const outputs = entry.outputs?.length
-    ? entry.outputs
-    : entry.firstOutput ? [entry.firstOutput] : [];
-  void exportOutputsToDirectory(outputs);
 };
 
 const toggleFontFamily = (filePath: string, family: string) => {
@@ -2874,17 +2869,17 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   <div class="output-popover">
                     <div>
                       <strong>输出设置</strong>
-                      <p class="muted">结果写入以下目录；可按任务分别保存。</p>
+                      <p class="muted">每个任务单独记住输出目录，处理完成后自动保存。</p>
                     </div>
-                    <p v-if="isMobile" class="muted">结果暂存于应用内，完成后请导出。</p>
-                    <div v-else class="field output-path">
+                    <p v-if="outputError" role="alert" class="problem">{{ outputError }}</p>
+                    <div class="field output-path">
                       <label for="floating-output-directory">输出目录</label>
-                      <input id="floating-output-directory" :value="outputDir || '源文件同级目录'"
-                        :title="outputDir || '源文件同级目录'" readonly type="text" />
+                      <input id="floating-output-directory" :value="outputDirLabel"
+                        :title="outputDirLabel" readonly type="text" />
                     </div>
                     <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
-                      <button class="secondary-btn" type="button" @click="pickOutputDirectory">选择输出目录</button>
-                      <button class="secondary-btn" type="button" :disabled="!outputDir" @click="resetOutput">恢复默认</button>
+                      <button class="secondary-btn" type="button" :disabled="outputBusy || taskRunning" @click="pickOutputDirectory">选择输出目录</button>
+                      <button class="secondary-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">{{ isMobile ? "清除选择" : "恢复默认" }}</button>
                     </div>
                   </div>
                 </details>
@@ -3155,7 +3150,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
               <aside class="workbench-side">
                 <TaskResultPanel :result="result" :is-mobile="isMobile"
-                  :exporting="batchExporting" @export-all="exportAllResults" @open-output="openOutputFolder" />
+                  @open-output="openOutputFolder" />
 
                 <TaskLogPanel :logs="logs"
                   :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
@@ -3200,7 +3195,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 <button class="ghost-btn settings-action-btn history-action-btn" type="button" @click="clearHistory">
                   清空历史
                 </button>
-                <p class="muted">展示本地已完成任务记录；仅保留最近 {{ historyLimit }} 条任务的结果缓存。</p>
+                <p class="muted">仅展示最近 {{ historyLimit }} 条任务记录。清空历史不会删除已保存的文件。</p>
               </div>
               <div class="history-list">
                 <div v-if="recentHistory.length === 0" class="empty-state">
@@ -3215,9 +3210,9 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       {{ entry.summary.success }}/{{ entry.summary.total }}
                     </p>
                   </div>
-                  <button v-if="entry.firstOutput || entry.outputs?.length" class="ghost-btn settings-action-btn history-action-btn" type="button"
-                    @click="exportHistoryEntry(entry)">
-                    {{ isMobile ? "导出结果" : "打开输出文件夹" }}
+                  <button v-if="!isMobile && entry.firstOutput" class="ghost-btn settings-action-btn history-action-btn" type="button"
+                    @click="openOutputFolder(entry.firstOutput)">
+                    打开输出文件夹
                   </button>
                 </div>
               </div>
@@ -3349,8 +3344,8 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 <span>文件导入、任务队列、处理日志与结果摘要</span>
               </article>
               <article class="about-summary-card">
-                <strong>{{ isMobile ? "结果导出" : "独立输出记忆" }}</strong>
-                <span>{{ isMobile ? "通过系统保存对话框导出处理结果" : "每个子功能分别保存默认输出目录" }}</span>
+                <strong>独立输出记忆</strong>
+                <span>每个子功能分别保存默认输出目录</span>
               </article>
             </section>
 
@@ -3371,11 +3366,11 @@ activeSection.value = normalizeSectionKey(activeSection.value);
             <article class="about-card section-animated-block">
               <div class="about-card-head">
                 <p class="eyebrow">输出规则</p>
-                <h2>{{ isMobile ? "保存处理结果" : "子功能输出目录" }}</h2>
+                <h2>子功能输出目录</h2>
               </div>
-              <p v-if="isMobile" class="muted">结果仅暂存，请及时导出；超出“历史记录条数”的缓存结果会自动清理。</p>
+              <p v-if="isMobile" class="muted">每个子功能首次处理时选择输出目录，之后自动保存到该目录。可在「输出设置」中更改。</p>
               <p v-else class="muted">每个子功能都会独立记住上一次输出位置，未设置时默认输出到源文件同级目录。</p>
-              <div v-if="!isMobile" class="about-path-grid">
+              <div class="about-path-grid">
                 <div v-for="item in outputDirectorySummary" :key="item.taskType" class="about-path-card">
                   <strong>{{ item.label }}</strong>
                   <p>{{ item.path }}</p>

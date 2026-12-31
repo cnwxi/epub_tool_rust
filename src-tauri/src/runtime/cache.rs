@@ -1,7 +1,7 @@
 //! Best-effort cleanup for app-owned caches.
 //!
-//! Android keeps imported EPUBs and generated results in the application cache
-//! directory until the user exports them. Desktop keeps only transient
+//! Android stages inputs and per-batch outputs in the application cache.
+//! Published books live in user-selected directories. Desktop keeps transient
 //! workspace spool directories in the system temporary directory. Cleanup is
 //! deliberately limited to those app-owned locations: exported files, source
 //! EPUBs and desktop output files are never touched.

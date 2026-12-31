@@ -27,10 +27,10 @@ impl PlatformCapabilities {
         Self {
             platform,
             runtime: "inProcess",
-            supports_directory_picker: desktop,
+            supports_directory_picker: desktop || platform == "android",
             supports_directory_scan: desktop,
             supports_open_path: desktop,
-            requires_output_export: platform == "android",
+            requires_output_export: false,
             supports_file_associations: desktop,
             supports_font_ocr: desktop || platform == "android",
         }
@@ -42,12 +42,12 @@ mod tests {
     use super::PlatformCapabilities;
 
     #[test]
-    fn android_capabilities_require_export_and_support_font_ocr_without_desktop_paths() {
+    fn android_supports_output_directories_and_font_ocr_without_desktop_paths() {
         let capabilities = PlatformCapabilities::for_platform("android");
         assert_eq!(capabilities.platform, "android");
         assert_eq!(capabilities.runtime, "inProcess");
-        assert!(capabilities.requires_output_export);
-        assert!(!capabilities.supports_directory_picker);
+        assert!(!capabilities.requires_output_export);
+        assert!(capabilities.supports_directory_picker);
         assert!(!capabilities.supports_directory_scan);
         assert!(!capabilities.supports_open_path);
         assert!(capabilities.supports_font_ocr);
@@ -73,7 +73,7 @@ mod tests {
         let capabilities = PlatformCapabilities::current();
         if cfg!(target_os = "android") {
             assert_eq!(capabilities.platform, "android");
-            assert!(capabilities.requires_output_export);
+            assert!(!capabilities.requires_output_export);
             assert!(!capabilities.supports_open_path);
             assert!(capabilities.supports_font_ocr);
         } else {

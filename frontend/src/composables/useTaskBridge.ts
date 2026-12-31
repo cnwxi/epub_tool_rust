@@ -3,7 +3,7 @@ import { shallowRef } from "vue";
 
 import { normalizeTaskResult } from "../types";
 import type {
-  BatchExportReport,
+  AndroidOutputDirectory,
   EngineEvent,
   EngineResponse,
   ImagePreviewResponse,
@@ -40,10 +40,10 @@ export function useTaskBridge() {
   const platformCapabilities = shallowRef<PlatformCapabilities>({
     platform: isMobileFrontend ? "android" : "unknown",
     runtime: "browser",
-    supportsDirectoryPicker: false,
+    supportsDirectoryPicker: isMobileFrontend,
     supportsDirectoryScan: false,
     supportsOpenPath: false,
-    requiresOutputExport: isMobileFrontend,
+    requiresOutputExport: false,
     supportsFileAssociations: false,
     supportsFontOcr: !isMobileFrontend,
   });
@@ -179,27 +179,16 @@ export function useTaskBridge() {
     if (!isTauriRuntime()) return sourcePath;
     return invoke<string>("stage_source_for_task", { sourcePath, extension });
   };
-  const exportOutput = async (sourcePath: string, destinationPath: string): Promise<void> => {
-    if (!isTauriRuntime()) return;
-    await invoke("export_output", { sourcePath, destinationPath });
-  };
   const pruneCache = async (retainedPaths: string[]): Promise<void> => {
     if (!isTauriRuntime()) return;
     await invoke("prune_cache", { retainedPaths });
   };
-  const pickExportDirectory = async (): Promise<string | null> => {
+  const pickAndroidOutputDirectory = async (): Promise<AndroidOutputDirectory | null> => {
     if (!isTauriRuntime()) return null;
-    return invoke<string | null>("pick_export_directory");
+    return invoke<AndroidOutputDirectory | null>("pick_output_directory");
   };
-  const exportResultsToDirectory = async (
-    directory: string,
-    sourcePaths: string[],
-  ): Promise<BatchExportReport> => {
-    if (!isTauriRuntime()) return { exported: 0, failed: [] };
-    return invoke<BatchExportReport>("export_results_to_directory", {
-      directory,
-      sourcePaths,
-    });
+  const releaseAndroidOutputDirectory = async (directory: string): Promise<void> => {
+    if (isTauriRuntime()) await invoke("release_output_directory", { directory });
   };
   const exportLog = async (destinationPath: string): Promise<void> => {
     if (!isTauriRuntime()) return;
@@ -213,8 +202,6 @@ export function useTaskBridge() {
   return {
     collectEpubFiles,
     exportLog,
-    exportOutput,
-    exportResultsToDirectory,
     getLogPath,
     getPersistedStorePath,
     getEngineStatus,
@@ -222,7 +209,8 @@ export function useTaskBridge() {
     listFontTargetsBatch,
     loadPersistedState,
     openPath,
-    pickExportDirectory,
+    pickAndroidOutputDirectory,
+    releaseAndroidOutputDirectory,
     pruneCache,
     readImagePreview,
     refreshPlatformCapabilities,

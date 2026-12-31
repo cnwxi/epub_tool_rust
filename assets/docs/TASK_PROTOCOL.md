@@ -39,6 +39,8 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 `EngineRequest.operation` 支持 `runTask`、`readBook`、`chapterPreview` 和 `scanFonts`。`protocolVersion` 必须是 `PROTOCOL_VERSION_V2`；`requestId` 必须在每个事件与终止响应中回显。
 
+桌面端的 `runTask.outputDir` 是可选的本地目录。Android 端必须传入用户已授权的 SAF 目录树 URI。平台层校验授权后，将该字段替换为批次临时目录，再交给 `engine_adapter`。每本书写入授权目录成功后，`task.file.finished.outputPath` 和 `TaskResult.outputs` 返回系统实际保存的文件名。保存失败计入该书的 `errors`，批次继续处理后续文件。
+
 任务枚举：
 
 - `TASK_TYPE_REFORMAT_EPUB`

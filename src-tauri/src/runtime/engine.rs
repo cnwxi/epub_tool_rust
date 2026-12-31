@@ -7,9 +7,14 @@ use super::RuntimeResources;
 use epub_tool_core::{EngineConfig, EngineError, TaskEvent, TaskReporter, TaskResult, TaskSpec};
 use serde::Serialize;
 
+#[cfg(target_os = "android")]
+type PublishOutput = Box<dyn Fn(&std::path::Path) -> Result<String, String> + Send>;
+
 pub struct ExecutionRequest {
     pub task: TaskSpec,
     pub log_path: PathBuf,
+    #[cfg(target_os = "android")]
+    pub publish_output: PublishOutput,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -124,7 +129,11 @@ impl EngineRuntime for InProcessRuntime {
             .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())?;
         self.update_status("busy", "进程内 Rust 处理引擎正在执行请求", None);
         let config = self.config(request.log_path);
-        let reporter = EventReporter { emit };
+        let reporter = EventReporter {
+            emit,
+            #[cfg(target_os = "android")]
+            publish_output: request.publish_output,
+        };
         let result =
             epub_tool_core::run(request.task, config, reporter).map_err(|error| error.to_string());
         self.update_status(
@@ -144,10 +153,17 @@ impl EngineRuntime for InProcessRuntime {
 }
 
 struct EventReporter<'a> {
+    #[cfg(target_os = "android")]
+    publish_output: PublishOutput,
     emit: &'a mut dyn FnMut(TaskEvent) -> Result<(), String>,
 }
 
 impl TaskReporter for EventReporter<'_> {
+    #[cfg(target_os = "android")]
+    fn publish_output(&mut self, path: &std::path::Path) -> Result<String, EngineError> {
+        (self.publish_output)(path).map_err(EngineError::from)
+    }
+
     fn report(&mut self, event: TaskEvent) -> Result<(), EngineError> {
         (self.emit)(event).map_err(EngineError::from)
     }
@@ -232,6 +248,8 @@ mod tests {
                 super::ExecutionRequest {
                     task: engine_adapter::task_spec(&request).unwrap(),
                     log_path: root.join("run.log"),
+                    #[cfg(target_os = "android")]
+                    publish_output: Box::new(|path| Ok(path.to_string_lossy().into_owned())),
                 },
                 &mut |event| {
                     events.push(event.event);

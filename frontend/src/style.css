@@ -1867,7 +1867,11 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   transition: border-color 140ms ease, background 140ms ease;
 }
 
-.result-output-row:hover {
+div.result-output-row {
+  cursor: default;
+}
+
+button.result-output-row:hover {
   border-color: var(--accent-border);
   background: var(--surface-hover);
 }

@@ -196,12 +196,26 @@ pub async fn run_epub_task(
     let Some(engine_request::Operation::RunTask(run_request)) = request.operation else {
         return Err("任务命令只接受 runTask operation".to_string());
     };
-    let execution = ExecutionRequest {
-        task: engine_adapter::task_spec(&run_request)?,
-        log_path: resolve_log_path(&app)?,
-    };
+    #[cfg(target_os = "android")]
+    let files = services.files();
+    let log_path = resolve_log_path(&app)?;
     let engine = services.engine();
     tauri::async_runtime::spawn_blocking(move || -> Result<EngineResponse, String> {
+        // Keep SAF access in the platform layer. The shared core only sees local files.
+        #[cfg(target_os = "android")]
+        let (run_request, output) = {
+            let mut request = run_request;
+            let directory = request.output_dir.take().ok_or("请先选择输出目录")?;
+            let output = files.prepare_output(&directory)?;
+            request.output_dir = Some(output.staging_path().to_string_lossy().into_owned());
+            (request, output)
+        };
+        let execution = ExecutionRequest {
+            task: engine_adapter::task_spec(&run_request)?,
+            log_path,
+            #[cfg(target_os = "android")]
+            publish_output: Box::new(move |path| output.publish(path)),
+        };
         let mut event_forwarder = TaskEventForwarder::new(on_event, request_id.clone());
         let result = match engine.execute(execution, &mut |event| {
             event_forwarder.forward(engine_adapter::task_event(event)?)

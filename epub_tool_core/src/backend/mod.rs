@@ -115,21 +115,21 @@ pub(crate) fn supports(request: &TaskSpec) -> bool {
 pub(crate) fn run(
     request: &TaskSpec,
     config: &EngineConfig,
-    emit: &mut dyn FnMut(TaskEvent) -> Result<(), String>,
-) -> Result<TaskResult, String> {
+    reporter: &mut dyn crate::TaskReporter,
+) -> Result<TaskResult, crate::EngineError> {
     let log_path = config.log_path();
     let task = task_for(request.task_type)
         .ok_or_else(|| format!("Rust 后端暂不支持任务类型: {}", request.task_type.as_str()))?;
     let total_files = request.input_files.len();
     if let Some(output_dir) = &request.output_dir {
         if output_dir.exists() && !output_dir.is_dir() {
-            return Err(format!("输出路径不是目录: {}", output_dir.display()));
+            return Err(format!("输出路径不是目录: {}", output_dir.display()).into());
         }
         fs::create_dir_all(output_dir)
             .map_err(|error| format!("创建输出目录 {} 失败: {error}", output_dir.display()))?;
     }
     initialize_log(log_path)?;
-    emit(event(
+    reporter.report(event(
         "task.started",
         request,
         "started",
@@ -154,8 +154,8 @@ pub(crate) fn run(
         let normalized = input.to_string_lossy().to_string();
         let output_suffix = task.output_suffix(&request.options)?;
         let output = output_path(input, request.output_dir.as_deref(), &output_suffix)?;
-        let output_text = output.to_string_lossy().to_string();
-        emit(event(
+        let mut output_text = output.to_string_lossy().to_string();
+        reporter.report(event(
             "task.file.started",
             request,
             "running",
@@ -179,13 +179,21 @@ pub(crate) fn run(
             request,
             index,
             total_files,
-            emit,
-        );
+            &mut |event| reporter.report(event).map_err(|error| error.to_string()),
+        )
+        .and_then(|outcome| {
+            if matches!(outcome, TaskOutcome::Success) {
+                output_text = reporter
+                    .publish_output(&output)
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok(outcome)
+        });
         let elapsed = started.elapsed().as_millis();
         match result {
             Ok(TaskOutcome::Success) => {
                 outputs.push(output_text.clone());
-                emit(event(
+                reporter.report(event(
                     "task.file.finished",
                     request,
                     "success",
@@ -204,7 +212,7 @@ pub(crate) fn run(
                     input_file: normalized,
                     message: message.clone(),
                 });
-                emit(event(
+                reporter.report(event(
                     "task.file.finished",
                     request,
                     "skip",
@@ -222,7 +230,7 @@ pub(crate) fn run(
                     input_file: normalized,
                     message: message.clone(),
                 });
-                emit(event(
+                reporter.report(event(
                     "task.file.finished",
                     request,
                     "error",
@@ -261,7 +269,7 @@ pub(crate) fn run(
         },
         log_path: Some(log_path.to_string_lossy().into_owned()),
     };
-    emit(TaskEvent {
+    reporter.report(TaskEvent {
         event: "task.finished".to_string(),
         task_id: request.task_id.clone(),
         status: status.to_string(),
