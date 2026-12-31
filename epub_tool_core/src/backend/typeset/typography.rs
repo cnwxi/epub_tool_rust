@@ -46,6 +46,8 @@ impl Typography {
         css += &format!(".note,.ref{{{}}}", o.note_css);
         if o.drop_size > 0. {
             css += "p.opening{text-indent:0}.initial{float:left;line-height:1}";
+            // Keep the float inside the opening paragraph even when it fits on one line.
+            css += r#"p.opening:after{content:"";display:block;clear:left}"#;
         }
         let mut rules = vec![];
         for (i, r) in o.rules.iter().enumerate() {

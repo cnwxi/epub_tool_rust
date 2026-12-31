@@ -512,6 +512,10 @@ fn drop_cap_skips_dividers_and_note_only_paragraphs() {
     let page = xml(&ws, "c1.xhtml");
     assert!(page.contains("-----") && page.contains("— — —"));
     assert!(page.contains(r##"href="#note1""##));
-    assert!(page.contains(r#"<span class="initial">此</span>開卷"#));
+    assert!(page.contains(
+        r#"<p class="opening"><span class="initial">此</span>開卷第一回也</p><p class="">下文</p>"#
+    ));
     assert_eq!(page.matches("class=\"initial\"").count(), 1);
+    let css = String::from_utf8(ws.read_member("book.css").unwrap()).unwrap();
+    assert!(css.contains(r#"p.opening:after{content:"";display:block;clear:left}"#));
 }
