@@ -1447,7 +1447,7 @@ dependencies = [
 
 [[package]]
 name = "epub_tool_core"
-version = "26.12.31"
+version = "26.12.31-1"
 dependencies = [
  "ab_glyph",
  "allsorts",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "epub_tool_newui"
-version = "26.12.31"
+version = "26.12.31-1"
 dependencies = [
  "epub_tool_core",
  "pbjson",
