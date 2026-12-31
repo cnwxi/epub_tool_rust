@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
+import appLogo from "../../../assets/img/icon.svg";
 import AppIcon from "./AppIcon.vue";
 import { sectionIconName } from "../icons";
 import type { SectionKey, TaskType } from "../types";
@@ -93,9 +94,7 @@ watch(
   <header class="app-header">
     <div class="app-header-inner">
       <button class="brand-button" type="button" @click="selectSection('overview')">
-        <span class="brand-mark" aria-hidden="true">
-          <AppIcon name="typeset" :size="19" :stroke-width="1.8" />
-        </span>
+        <img class="brand-mark" :src="appLogo" alt="" />
         <span class="brand-copy">
           <strong>Epub Tool</strong>
           <span>EPUB 批量工作台</span>
