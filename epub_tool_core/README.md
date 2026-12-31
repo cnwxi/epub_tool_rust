@@ -34,4 +34,4 @@ cargo test --locked --all-features
 ```
 
 在 macOS 上，启用 `font` 的命令需要通过 `ORT_LIB_PATH` 提供兼容的 ONNX Runtime。仓库根目录的
-`npm run build:verify-ocr-model` 命令会准备 macOS 静态库，并使用本 crate 的公开 OCR 校验 API 验证打包模型。详见[本地开发指南](../assets/docs/LOCAL_DEVELOPMENT.md)。
+`npm run build:verify-ocr-model` 命令会准备 macOS 静态库，并使用本 crate 的公开 OCR 校验 API 验证打包模型。详见[本地开发指南](../assets/docs/development/LOCAL_DEVELOPMENT.md)。

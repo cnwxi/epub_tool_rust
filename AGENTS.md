@@ -84,7 +84,7 @@ Vue / generated TypeScript protobuf types
 - `src-tauri/src/runtime/`：全平台进程内运行时、平台能力、路径与核心资源配置。
 - `xtask/`：Android 构建与图标生成、OCR 模型校验、macOS ONNX Runtime 准备、桌面构建和发布维护工具。
 - `src-tauri/bundle-resources/`：OCR 模型与 OpenCC 运行资源。
-- `assets/docs/`：架构、协议、构建、发布和 UI 规范。
+- `assets/docs/`：按用途分类的架构、开发构建、功能说明和更新日志。
 
 ### 核心约束
 
@@ -119,7 +119,7 @@ Vue / generated TypeScript protobuf types
 ## Android 集成
 
 - 桌面和 Android 共用根目录 `frontend/`、`src-tauri/`、`proto/` 与 `xtask/`，不得维护第二个应用入口或 Android 子项目。
-- `npm run tauri:android:init` 初始化原生工程；`npm run tauri:android:dev` 开发，`npm run tauri:android:build -- aarch64 --apk --ci` 构建。工具链配置见 `assets/docs/LOCAL_DEVELOPMENT.md`。
+- `npm run tauri:android:init` 初始化原生工程；`npm run tauri:android:dev` 开发，`npm run tauri:android:build -- aarch64 --apk --ci` 构建。工具链配置见 `assets/docs/development/LOCAL_DEVELOPMENT.md`。
 - `PlatformFiles` 负责 Android URI 暂存与导出、桌面路径与目录操作；核心不接收 URI 或 Tauri 类型。
 - Android 启用 core 的 `font` feature，打包 `PP-OCRv6_small_rec_int8_onnx`；首次运行将模型与 OpenCC 资源解包到应用数据目录，OCR 会话优先尝试 NNAPI、其次 XNNPACK，失败时回退 CPU。界面根据能力隐藏目录扫描和路径打开入口。
 - Android 的 ONNX Runtime 使用项目依赖预发布 `deps-onnxruntime-android-1.24.3` 中官方 `onnxruntime-android:1.24.3` AAR 的四个 ABI `libonnxruntime.so`：`xtask` 只从该 prerelease 下载并校验到 `src-tauri/.android-runtime/`，`src-tauri/build.rs` 按 `TARGET` 输出链接参数并同步到 `jniLibs`；`mobile-build`/`mobile-dev` 会自动准备，也可运行 `npm run tauri:android:prepare`。Android 归档已校验 SHA-256 并发布在该 prerelease，更新时用 `gh release upload` 同步资产，构建链路不访问 Maven Central；不要恢复 `ort-sys` 的 Android 预编译下载（只覆盖 `aarch64-linux-android`）。`xtask` 还会为生成的 Gradle 工程注入 Google Maven Central 与阿里云镜像，避免 Maven Central 429 阻断 APK 组装。
@@ -191,7 +191,7 @@ npm run build:verify-ocr-model
 
 桌面安装包仍需在目标系统上做启动、任务执行、输出、日志和真实 EPUB 回归；代码签名、公证和商店发布未执行时必须明确说明。
 
-测试中的 `runtime/files/staging` 在宿主机执行 Android 使用的实际流暂存函数；不需要伪造 `cfg(mobile)`。核心集成回归位于 `epub_tool_core/tests/core_regression.rs`。Android 合并时的验证记录见 `assets/docs/archive/ANDROID_MERGE_VALIDATION.md`。
+测试中的 `runtime/files/staging` 在宿主机执行 Android 使用的实际流暂存函数；不需要伪造 `cfg(mobile)`。核心集成回归位于 `epub_tool_core/tests/core_regression.rs`。Android 合并时的验证记录见 `assets/docs/archive/validation/ANDROID_MERGE_VALIDATION.md`。
 
 ## Conventional Commits
 

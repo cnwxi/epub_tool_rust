@@ -32,7 +32,7 @@
 - `image_to_webp`：将 EPUB 内 JPG、PNG、BMP 转为 WebP，并同步更新清单和内容引用；旧版阅读器可能不支持 WebP
 - `edit_metadata`：逐本查看并编辑 EPUB `<metadata>` 中的全部条目，保留原顺序和属性；可选更换封面并同步更新封面资源引用
 - `chinese_convert`：使用 OpenCC 双向转换可见简体/繁体中文文本，保留资源路径、ID、CSS 与脚本内容
-- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；不保留原 EPUB 的样式和图片（详见[书籍简排](assets/docs/TYPESET.md)）
+- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；不保留原 EPUB 的样式和图片（详见[书籍简排](assets/docs/features/TYPESET.md)）
 
 ## 当前实现
 
@@ -102,7 +102,7 @@ npm run tauri:android:dev
 npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 ```
 
-详见 [本地开发指南](./assets/docs/LOCAL_DEVELOPMENT.md)。其中包括 Android、Linux、macOS、Windows 的
+详见 [本地开发指南](./assets/docs/development/LOCAL_DEVELOPMENT.md)。其中包括 Android、Linux、macOS、Windows 的
 系统依赖，Node.js 与 Rust 环境配置、应用启动、Rust 测试、安装包构建、OCR 资源校验及
 `cargo metadata` 报错排查。
 
@@ -113,17 +113,19 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 - [`epub_tool_core/`](./epub_tool_core/)：同仓库的共享 Rust EPUB 核心 crate，应用通过 Cargo `path` 直接依赖
 - `xtask/`：Android 构建与图标生成、OCR 模型校验、macOS ONNX Runtime 准备、桌面构建和发布维护工具
 - `proto/`：Tauri IPC Protobuf wire contract
-- `assets/docs/`：架构、构建、协议与发布说明
+- `assets/docs/`：架构、开发构建、功能说明、更新日志与历史归档
 - `assets/img/`：README、前端与应用打包共用图像资源
 - `fixtures/`：本地测试样本与验证素材（默认不提交）
 
 ## 文档索引
 
 - [`assets/docs/README.md`](./assets/docs/README.md)：文档总览
-- [`assets/docs/ARCHITECTURE.md`](./assets/docs/ARCHITECTURE.md)：统一核心、字体流水线与平台边界
-- [`assets/docs/LOCAL_DEVELOPMENT.md`](./assets/docs/LOCAL_DEVELOPMENT.md)：本地开发环境、启动、打包与排查
-- [`assets/docs/TASK_PROTOCOL.md`](./assets/docs/TASK_PROTOCOL.md)：前端与 Rust 任务协议
-- [`assets/docs/BUILD_AND_BUNDLE.md`](./assets/docs/BUILD_AND_BUNDLE.md)：本地构建、打包与发布说明
+- [`assets/docs/architecture/ARCHITECTURE.md`](./assets/docs/architecture/ARCHITECTURE.md)：统一核心、字体流水线与平台边界
+- [`assets/docs/architecture/TASK_PROTOCOL.md`](./assets/docs/architecture/TASK_PROTOCOL.md)：前端与 Rust 任务协议
+- [`assets/docs/development/LOCAL_DEVELOPMENT.md`](./assets/docs/development/LOCAL_DEVELOPMENT.md)：本地开发环境、启动、打包与排查
+- [`assets/docs/development/BUILD_AND_BUNDLE.md`](./assets/docs/development/BUILD_AND_BUNDLE.md)：本地构建、打包与发布说明
+- [`assets/docs/development/UI_DESIGN_GUIDELINES.md`](./assets/docs/development/UI_DESIGN_GUIDELINES.md)：界面布局、配色、动效和验收要求
+- [`assets/docs/features/TYPESET.md`](./assets/docs/features/TYPESET.md)：书籍简排的编辑、版式与导出规则
 
 ## 常见排查
 

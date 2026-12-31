@@ -304,7 +304,7 @@
 3. 更新 `style.css`：菜单分组、静态字段组、L3 卡片/列表行、间距，清理冲突的旧选择器。
 4. 重排 `TypesetPanel.vue`：分组标题、L1 顺序、静态字段组、仅保留 `文字规则` 为 L2。
 5. 重排 `TypesetBookPanel.vue`：分组标题、当前书信息条、静态字段组、仅保留 `广告规则` 为 L2、L3 条目卡。
-6. 同步 `assets/docs/UI_DESIGN_GUIDELINES.md` 的「书籍简排」与「任务页」说明，写明“折叠菜单最多两层；展开不改变标题行背景；L1/L2/L3 的角色”。
+6. 同步 `assets/docs/development/UI_DESIGN_GUIDELINES.md` 的「书籍简排」与「任务页」说明，写明“折叠菜单最多两层；展开不改变标题行背景；L1/L2/L3 的角色”。
 7. 运行校验命令并做人工视觉检查。
 
 涉及文件：
@@ -314,7 +314,7 @@
 - `frontend/src/components/TypesetBookPanel.vue`
 - `frontend/src/style.css`
 - `frontend/src/components/TypesetChapterPreview.vue`（仅确认 `.typeset-modes` 样式一致，无功能改动）
-- `assets/docs/UI_DESIGN_GUIDELINES.md`
+- `assets/docs/development/UI_DESIGN_GUIDELINES.md`
 
 不需要改：Rust、`proto/`、`epub_tool_core/`、任务执行逻辑。
 
