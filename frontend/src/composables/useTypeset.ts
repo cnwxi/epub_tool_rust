@@ -129,7 +129,7 @@ export function useTypeset() {
     bottom: 3,
     left: 3,
     spacing: 0.5,
-    line: 1.75,
+    line: 1.5,
     indent: 2,
     drop: false,
   });
