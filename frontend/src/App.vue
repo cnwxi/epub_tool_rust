@@ -13,7 +13,9 @@ import TypesetPanel from "./components/TypesetPanel.vue";
 import { useTypeset } from "./composables/useTypeset";
 import DropZone from "./components/DropZone.vue";
 import SettingSlider from "./components/SettingSlider.vue";
-import SideNav from "./components/SideNav.vue";
+import AppHeader from "./components/AppHeader.vue";
+import AppIcon from "./components/AppIcon.vue";
+import { sectionIconName } from "./icons";
 import TaskLogPanel from "./components/TaskLogPanel.vue";
 import TaskResultPanel from "./components/TaskResultPanel.vue";
 import { usePersistentState } from "./composables/usePersistentState";
@@ -39,8 +41,6 @@ import type {
   ThemeMode,
   UpdateCheckState,
 } from "./types";
-
-type MasonryCardKey = "task-config" | "font-panel" | "metadata-editor" | "typeset-book" | "typeset-settings" | "file-queue" | "task-log" | "task-result";
 
 type WireTaskType = NonNullable<NonNullable<TaskRequest["runTask"]>["taskType"]>;
 
@@ -139,6 +139,17 @@ const overviewGroups = computed(() =>
       .map((taskType) => sectionItems.find((item) => item.key === taskType))
       .filter((item): item is (typeof sectionItems)[number] => Boolean(item)),
   })).filter((group) => group.items.length > 0),
+);
+const toolGroups = computed(() =>
+  overviewGroups.value.map((group) => ({
+    label: group.label,
+    description: group.description,
+    items: group.items.map((item) => ({
+      key: item.key,
+      label: item.label,
+      description: item.description,
+    })),
+  })),
 );
 
 const fontTargetTaskTypes: TaskType[] = ["encrypt_font", "decrypt_font"];
@@ -707,176 +718,35 @@ const defaultPersistedStorePaths = [
   },
 ];
 
-const masonryBoardRef = ref<HTMLElement | null>(null);
-const masonryBoardWidth = ref(0);
 const workspaceRef = ref<HTMLElement | null>(null);
-const workspaceContentRef = ref<HTMLElement | null>(null);
-const sideNavShellRef = ref<HTMLElement | null>(null);
-const sideNavContentRef = ref<HTMLElement | null>(null);
-const workspaceScrollbarTrackRef = ref<HTMLElement | null>(null);
-const sideNavScrollbarTrackRef = ref<HTMLElement | null>(null);
+const outputMenuRef = ref<HTMLDetailsElement | null>(null);
 
-const workspaceScrollbarVisible = ref(false);
-const workspaceScrollbarThumbHeight = ref(0);
-const workspaceScrollbarThumbTop = ref(0);
-
-const sideNavScrollbarVisible = ref(false);
-const sideNavScrollbarThumbHeight = ref(0);
-const sideNavScrollbarThumbTop = ref(0);
-
-let masonryResizeObserver: ResizeObserver | null = null;
-let customScrollbarResizeObserver: ResizeObserver | null = null;
-let masonryMeasurementFrame = 0;
-let customScrollbarAnimationFrame = 0;
-const SCROLLBAR_AUTO_HIDE_DELAY = 500;
-let customScrollbarHideTimer: number | null = null;
-
-const clearScrollbarHideTimer = () => {
-  if (customScrollbarHideTimer !== null && typeof window !== "undefined") {
-    window.clearTimeout(customScrollbarHideTimer);
+const selectSection = async (section: SectionKey) => {
+  if (outputMenuRef.value) {
+    outputMenuRef.value.open = false;
   }
-  customScrollbarHideTimer = null;
-};
-
-const scheduleScrollbarHide = () => {
-  if (typeof window === "undefined") {
+  if (activeSection.value === section) {
     return;
   }
-  clearScrollbarHideTimer();
-  customScrollbarHideTimer = window.setTimeout(() => {
-    customScrollbarHideTimer = null;
-    workspaceScrollbarVisible.value = false;
-    sideNavScrollbarVisible.value = false;
-  }, SCROLLBAR_AUTO_HIDE_DELAY);
-};
-const observeMasonryBoard = () => {
-  masonryResizeObserver?.disconnect();
-  if (masonryBoardRef.value) masonryResizeObserver?.observe(masonryBoardRef.value);
-  scheduleMasonryBoardMeasurement();
+  activeSection.value = section;
+  await nextTick();
+  workspaceRef.value?.scrollTo({ top: 0, behavior: "auto" });
 };
 
-const measureMasonryBoard = () => {
-  const width = masonryBoardRef.value?.clientWidth ?? 0;
-  if (masonryBoardWidth.value !== width) masonryBoardWidth.value = width;
-};
-
-const scheduleMasonryBoardMeasurement = () => {
-  if (typeof window === "undefined") {
-    measureMasonryBoard();
+const handleDocumentPointerDown = (event: PointerEvent) => {
+  if (!outputMenuRef.value?.open) {
     return;
   }
-  if (masonryMeasurementFrame) return;
-  masonryMeasurementFrame = window.requestAnimationFrame(() => {
-    masonryMeasurementFrame = 0;
-    measureMasonryBoard();
-  });
-};
-
-const clampScrollbarThumb = (value: number, min: number, max: number) =>
-  Math.min(Math.max(value, min), max);
-
-const updateCustomScrollbar = (
-  element: HTMLElement | null,
-  trackElement: HTMLElement | null,
-  thumbHeightRef: { value: number },
-  thumbTopRef: { value: number },
-  visibleRef: { value: boolean },
-  fromScroll = false,
-) => {
-  if (!element || typeof window === "undefined") {
-    if (thumbHeightRef.value !== 0) {
-      thumbHeightRef.value = 0;
-    }
-    if (thumbTopRef.value !== 0) {
-      thumbTopRef.value = 0;
-    }
-    if (visibleRef.value) {
-      visibleRef.value = false;
-    }
-    return;
-  }
-
-  const { scrollTop, scrollHeight, clientHeight } = element;
-  const trackHeight = trackElement?.clientHeight ?? 0;
-  const overflow = scrollHeight - clientHeight;
-
-  if (overflow <= 1 || clientHeight <= 0 || trackHeight <= 0) {
-    if (thumbHeightRef.value !== 0) {
-      thumbHeightRef.value = 0;
-    }
-    if (thumbTopRef.value !== 0) {
-      thumbTopRef.value = 0;
-    }
-    if (visibleRef.value) {
-      visibleRef.value = false;
-    }
-    return;
-  }
-
-  const rawThumbHeight = (clientHeight / scrollHeight) * trackHeight;
-  const thumbHeight = clampScrollbarThumb(rawThumbHeight, 36, trackHeight);
-  const maxThumbTravel = Math.max(trackHeight - thumbHeight, 0);
-  const scrollRatio = Math.min(Math.max(scrollTop / Math.max(overflow, 1), 0), 1);
-  const thumbTop = maxThumbTravel * scrollRatio;
-  if (thumbHeightRef.value !== thumbHeight) {
-    thumbHeightRef.value = thumbHeight;
-  }
-  if (thumbTopRef.value !== thumbTop) {
-    thumbTopRef.value = thumbTop;
-  }
-  if (fromScroll) {
-    visibleRef.value = true;
-    scheduleScrollbarHide();
+  const target = event.target;
+  if (target instanceof Node && !outputMenuRef.value.contains(target)) {
+    outputMenuRef.value.open = false;
   }
 };
 
-const updateWorkspaceScrollbar = (fromScroll = false) => {
-  updateCustomScrollbar(
-    workspaceRef.value,
-    workspaceScrollbarTrackRef.value,
-    workspaceScrollbarThumbHeight,
-    workspaceScrollbarThumbTop,
-    workspaceScrollbarVisible,
-    fromScroll,
-  );
-};
-
-const updateSideNavScrollbar = (fromScroll = false) => {
-  updateCustomScrollbar(
-    sideNavShellRef.value,
-    sideNavScrollbarTrackRef.value,
-    sideNavScrollbarThumbHeight,
-    sideNavScrollbarThumbTop,
-    sideNavScrollbarVisible,
-    fromScroll,
-  );
-};
-
-const handleSideNavScroll = () => {
-  updateSideNavScrollbar(true);
-};
-
-const handleWorkspaceScroll = () => {
-  updateWorkspaceScrollbar(true);
-};
-
-const updateAllCustomScrollbars = () => {
-  updateWorkspaceScrollbar();
-  updateSideNavScrollbar();
-};
-
-const scheduleCustomScrollbarUpdate = () => {
-  if (typeof window === "undefined") {
-    updateAllCustomScrollbars();
-    return;
+const handleDocumentKeydown = (event: KeyboardEvent) => {
+  if (event.key === "Escape" && outputMenuRef.value?.open) {
+    outputMenuRef.value.open = false;
   }
-  if (customScrollbarAnimationFrame) {
-    return;
-  }
-  customScrollbarAnimationFrame = window.requestAnimationFrame(() => {
-    customScrollbarAnimationFrame = 0;
-    updateAllCustomScrollbars();
-  });
 };
 
 settings.value = normalizeSettings(settings.value);
@@ -1011,27 +881,6 @@ const result = computed<TaskResult | null>({
     }
   },
 });
-const masonryColumnsCount = computed(() => masonryBoardWidth.value >= 760 ? 2 : 1);
-
-const masonryColumns = computed<MasonryCardKey[][]>(() => {
-  const taskPanels: MasonryCardKey[] = [];
-  if (["image_compress", "webp_to_img", "image_to_webp", "chinese_convert"].includes(activeTask.value ?? "")) {
-    taskPanels.push("task-config");
-  }
-  if (isFontTargetTask(activeTask.value)) taskPanels.push("font-panel");
-  if (activeTask.value === "edit_metadata") taskPanels.push("metadata-editor");
-  if (activeTask.value === "typeset") {
-    taskPanels.push("typeset-book", "typeset-settings");
-  }
-  if (masonryColumnsCount.value === 1) {
-    return [["file-queue", ...taskPanels, "task-result", "task-log"]];
-  }
-  return [
-    [...taskPanels, "task-log"],
-    ["file-queue", "task-result"],
-  ];
-});
-
 const activeTaskDescription = computed(() => {
   switch (activeTask.value) {
     case "reformat_epub":
@@ -1197,6 +1046,43 @@ const isViewingFontLoad = computed(
 const activeFontLoadState = computed<FontLoadState | null>(() =>
   activeTask.value ? fontLoadByTask.value[activeTask.value] : null,
 );
+
+const hasTaskConfig = computed(() =>
+  ["image_compress", "webp_to_img", "image_to_webp", "chinese_convert"].includes(activeTask.value ?? ""),
+);
+const canRunTask = computed(
+  () =>
+    !taskRunning.value
+    && !(activeTask.value === "typeset" && studio.busy.value)
+    && !isViewingFontLoad.value
+    && files.value.length > 0
+    && !(activeTask.value === "edit_metadata" && files.value.some((file) => file.metadataStatus === "loading" || file.metadataStatus === "error"))
+    && !(activeTask.value === "decrypt_font" && !platformCapabilities.value.supportsFontOcr),
+);
+const runButtonLabel = computed(() => {
+  if (taskRunning.value) {
+    return isViewingRunningTask.value ? "处理中…" : "其他任务处理中";
+  }
+  if (isViewingFontLoad.value) {
+    return "正在读取字体…";
+  }
+  return "开始处理";
+});
+const commandSummary = computed(() => {
+  if (isViewingRunningTask.value) {
+    return "正在处理当前队列";
+  }
+  if (taskRunning.value) {
+    return "其他任务处理中";
+  }
+  if (isViewingFontLoad.value) {
+    return "正在读取字体列表";
+  }
+  if (files.value.length === 0) {
+    return "先添加文件，再开始处理";
+  }
+  return `${files.value.length} 个文件 · ${taskStatus.value}`;
+});
 
 const activeTitle = computed(() => {
   switch (activeSection.value) {
@@ -2541,8 +2427,6 @@ const runSelectedTask = async () => {
     rememberTask(taskType, taskResult);
     maybeOpenFollowUpTargets(taskResult);
     taskStatus.value = taskResult.ok ? "任务完成" : "任务结束，但存在失败项";
-    await nextTick();
-    scheduleCustomScrollbarUpdate();
   } catch (error) {
     flushTaskEvents();
     const message = toErrorMessage(error, "执行过程中出现未知错误");
@@ -2700,54 +2584,12 @@ watch(activeSection, (section) => {
   }
 }, { flush: "post" });
 
-watch(masonryBoardRef, observeMasonryBoard, { flush: "post" });
-
-watch(() => workspaceRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
-watch(() => sideNavShellRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
-watch(() => workspaceContentRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
-watch(() => sideNavContentRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
-watch(() => workspaceScrollbarTrackRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
-watch(() => sideNavScrollbarTrackRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
 watch(
   () => files.value.map((item) => item.path).join("|"),
   async () => {
     ensureSelectedFile();
     await nextTick();
-    scheduleCustomScrollbarUpdate();
   },
-);
-
-watch(
-  () => [logs.value.length, activeSection.value, activeTask.value],
-  async () => {
-    await nextTick();
-    scheduleCustomScrollbarUpdate();
-  },
-  { flush: "post" },
 );
 
 watch(
@@ -2782,11 +2624,12 @@ watch(
 
 let unlistenOpened: (() => void) | null = null;
 let unlistenDrop: (() => void) | null = null;
-let removeViewportResizeListener: (() => void) | null = null;
 
 onMounted(async () => {
   if (typeof window !== "undefined") {
     document.addEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
+    document.addEventListener("pointerdown", handleDocumentPointerDown);
+    document.addEventListener("keydown", handleDocumentKeydown);
 
     if (systemThemeMediaQuery) {
       syncSystemTheme();
@@ -2802,41 +2645,8 @@ onMounted(async () => {
         };
       }
     }
-
-    const handleViewportResize = () => {
-      scheduleMasonryBoardMeasurement();
-      scheduleCustomScrollbarUpdate();
-    };
-    window.addEventListener("resize", handleViewportResize);
-    removeViewportResizeListener = () => {
-      window.removeEventListener("resize", handleViewportResize);
-    };
-
-    if (typeof ResizeObserver !== "undefined") {
-      masonryResizeObserver = new ResizeObserver(scheduleMasonryBoardMeasurement);
-      customScrollbarResizeObserver = new ResizeObserver(() => {
-        scheduleCustomScrollbarUpdate();
-      });
-    }
   }
 
-  observeMasonryBoard();
-  sideNavShellRef.value?.addEventListener("scroll", handleSideNavScroll, { passive: true });
-  workspaceRef.value?.addEventListener("scroll", handleWorkspaceScroll, { passive: true });
-  if (customScrollbarResizeObserver) {
-    if (sideNavShellRef.value) {
-      customScrollbarResizeObserver.observe(sideNavShellRef.value);
-    }
-    if (sideNavContentRef.value) {
-      customScrollbarResizeObserver.observe(sideNavContentRef.value);
-    }
-    if (workspaceRef.value) {
-      customScrollbarResizeObserver.observe(workspaceRef.value);
-    }
-    if (workspaceContentRef.value) {
-      customScrollbarResizeObserver.observe(workspaceContentRef.value);
-    }
-  }
   aboutAnimatedStats.value = { ...aboutStats.value };
   if (isTauriRuntime()) {
     try {
@@ -2873,8 +2683,6 @@ onMounted(async () => {
   }
 
   if (!isTauriRuntime()) {
-    await nextTick();
-    scheduleCustomScrollbarUpdate();
     return;
   }
   if (isMobile.value) {
@@ -2905,8 +2713,6 @@ onMounted(async () => {
       dragActive.value = false;
     });
   }
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
 });
 
 onBeforeUnmount(() => {
@@ -2918,32 +2724,18 @@ onBeforeUnmount(() => {
   if (aboutAnimationFrame && typeof window !== "undefined") {
     window.cancelAnimationFrame(aboutAnimationFrame);
   }
-  if (customScrollbarAnimationFrame && typeof window !== "undefined") {
-    window.cancelAnimationFrame(customScrollbarAnimationFrame);
-    customScrollbarAnimationFrame = 0;
-  }
   if (taskEventFlushFrame && typeof window !== "undefined") {
     window.cancelAnimationFrame(taskEventFlushFrame);
     taskEventFlushFrame = 0;
   }
   pendingTaskEvents.length = 0;
-  removeViewportResizeListener?.();
   removeSystemThemeListener?.();
   removeSystemThemeListener = null;
-  masonryResizeObserver?.disconnect();
-  masonryResizeObserver = null;
-  if (masonryMeasurementFrame && typeof window !== "undefined") {
-    window.cancelAnimationFrame(masonryMeasurementFrame);
-    masonryMeasurementFrame = 0;
-  }
   if (typeof document !== "undefined") {
     document.removeEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
+    document.removeEventListener("pointerdown", handleDocumentPointerDown);
+    document.removeEventListener("keydown", handleDocumentKeydown);
   }
-  sideNavShellRef.value?.removeEventListener("scroll", handleSideNavScroll);
-  workspaceRef.value?.removeEventListener("scroll", handleWorkspaceScroll);
-  clearScrollbarHideTimer();
-  customScrollbarResizeObserver?.disconnect();
-  customScrollbarResizeObserver = null;
   unlistenDrop?.();
   unlistenOpened?.();
 });
@@ -2954,25 +2746,12 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 <template>
   <div class="app-shell">
     <a class="skip-link" href="#main-content">跳转到主内容</a>
-    <div class="side-nav-frame">
-      <div ref="sideNavShellRef" class="side-nav-shell">
-        <div ref="sideNavContentRef">
-          <SideNav :active="activeSection" :items="availableSections" :engine-status="engineStatus"
-            :engine-status-label="engineStatusLabel" @select="activeSection = $event" />
-        </div>
-      </div>
-      <div ref="sideNavScrollbarTrackRef" class="custom-scrollbar custom-scrollbar-side"
-        :class="{ visible: sideNavScrollbarVisible }" aria-hidden="true">
-        <div class="custom-scrollbar-thumb" :style="{
-          height: `${sideNavScrollbarThumbHeight}px`,
-          transform: `translateY(${sideNavScrollbarThumbTop}px)`,
-        }" />
-      </div>
-    </div>
+    <AppHeader :active="activeSection" :items="availableSections" :groups="toolGroups"
+      :engine-status="engineStatus" :engine-status-label="engineStatusLabel" @select="selectSection" />
 
     <div class="workspace-frame">
       <main id="main-content" ref="workspaceRef" class="workspace-shell" aria-labelledby="workspace-title" tabindex="0">
-        <div ref="workspaceContentRef" class="workspace">
+        <div class="workspace">
           <section v-if="updateNoticeVisible && updateStatus === 'available'"
             class="update-toast workspace-animated-block">
             <div class="update-toast-copy">
@@ -2990,10 +2769,10 @@ activeSection.value = normalizeSectionKey(activeSection.value);
             </div>
           </section>
 
-          <header class="workspace-header workspace-animated-header">
+          <header class="page-head workspace-animated-header">
             <div>
               <h1 id="workspace-title" class="content-animated-value">{{ activeTitle }}</h1>
-              <p class="muted content-animated-value">{{ activeDescription }}</p>
+              <p class="content-animated-value">{{ activeDescription }}</p>
             </div>
           </header>
 
@@ -3058,9 +2837,14 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </div>
               <div class="overview-card-grid">
                 <button v-for="item in group.items" :key="item.key" class="overview-task-card" type="button"
-                  @click="activeSection = item.key">
-                  <strong>{{ item.label }}</strong>
-                  <span>{{ item.description }}</span>
+                  @click="selectSection(item.key)">
+                  <span class="overview-task-icon" aria-hidden="true">
+                    <AppIcon :name="sectionIconName(item.key)" :size="17" />
+                  </span>
+                  <span class="overview-task-copy">
+                    <strong>{{ item.label }}</strong>
+                    <small>{{ item.description }}</small>
+                  </span>
                 </button>
               </div>
             </section>
@@ -3071,44 +2855,96 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               :file-count="files.length" @drag-state="dragActive = $event" @drop-files="handleDropZoneFiles"
               @pick-files="pickFiles" @scan-directory="scanInputDirectory" @clear="clearFiles" />
 
-            <section ref="masonryBoardRef" class="masonry-board"
-              :style="{ '--masonry-columns': String(masonryColumnsCount) }" aria-label="任务工作区">
-              <div v-for="(column, columnIndex) in masonryColumns" :key="`masonry-col-${columnIndex}`"
-                class="masonry-column">
-                <template v-for="card in column" :key="card">
-                  <article v-if="card === 'file-queue'" class="panel content-animated-block">
-                    <div class="panel-head">
-                      <div>
-                        <h2>文件队列</h2>
-                      </div>
-                      <span class="queue-count">{{ files.length }} 个文件</span>
+            <section class="task-command-bar" aria-label="输出与执行">
+              <div class="task-command-status">
+                <span class="task-command-icon" aria-hidden="true">
+                  <AppIcon :name="sectionIconName(activeSection)" :size="18" />
+                </span>
+                <div class="task-command-copy">
+                  <strong class="content-animated-value">{{ activeTitle }}</strong>
+                  <p :title="commandSummary">{{ commandSummary }}</p>
+                </div>
+              </div>
+              <div class="task-command-actions">
+                <details ref="outputMenuRef" class="output-menu">
+                  <summary>
+                    <AppIcon name="folder" :size="16" />
+                    <span>输出设置</span>
+                  </summary>
+                  <div class="output-popover">
+                    <div>
+                      <strong>输出设置</strong>
+                      <p class="muted">结果写入以下目录；可按任务分别保存。</p>
                     </div>
+                    <p v-if="isMobile" class="muted">结果暂存于应用内，完成后请导出。</p>
+                    <div v-else class="field output-path">
+                      <label for="floating-output-directory">输出目录</label>
+                      <input id="floating-output-directory" :value="outputDir || '源文件同级目录'"
+                        :title="outputDir || '源文件同级目录'" readonly type="text" />
+                    </div>
+                    <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
+                      <button class="secondary-btn" type="button" @click="pickOutputDirectory">选择输出目录</button>
+                      <button class="secondary-btn" type="button" :disabled="!outputDir" @click="resetOutput">恢复默认</button>
+                    </div>
+                  </div>
+                </details>
+                <button class="primary-btn command-run-btn" :disabled="!canRunTask" type="button"
+                  @click="runSelectedTask">
+                  <AppIcon v-if="!taskRunning && !isViewingFontLoad" name="play" :size="15" />
+                  <AppIcon v-else class="command-run-spinner" name="refresh" :size="15" />
+                  <span>{{ runButtonLabel }}</span>
+                </button>
+              </div>
+              <div v-if="isViewingRunningTask || isViewingFontLoad" class="task-progress">
+                <div class="task-progress-head">
+                  <strong>{{ visibleProgressText }}</strong><span>{{ formattedVisibleProgress }}%</span>
+                </div>
+                <div class="task-progress-track" role="progressbar" :aria-label="visibleProgressText"
+                  :aria-valuenow="visibleProgressValue">
+                  <div class="task-progress-fill" :style="{ width: `${visibleProgressValue}%` }" />
+                </div>
+                <p v-if="visibleProgressMessage" class="task-progress-message">{{ visibleProgressMessage }}</p>
+              </div>
+              <p v-if="activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr" class="task-command-note">
+                字体 OCR 解密当前不可用
+              </p>
+            </section>
 
-                    <div class="file-table">
-                      <div v-if="files.length === 0" class="empty-state">
-                        队列为空。添加文件后，文件会显示在这里。
-                      </div>
-                      <div v-for="file in files" :key="file.path" class="file-row"
-                        :class="{ active: file.path === selectedFilePath }">
-                        <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
-                          <span class="file-row-head">
-                            <strong>{{ file.name }}</strong>
-                            <span v-if="file.path === selectedFilePath" class="file-tag">当前</span>
-                            <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="file-tag">
-                              {{ studio.imagesByPath.get(file.path)?.length }} 张图片
-                            </span>
+            <div class="workbench" aria-label="任务工作区">
+              <div class="workbench-main">
+                <article class="panel content-animated-block">
+                  <div class="panel-head">
+                    <div>
+                      <h2>文件队列</h2>
+                    </div>
+                    <span class="queue-count">{{ files.length }} 个文件</span>
+                  </div>
+
+                  <div class="file-table">
+                    <div v-if="files.length === 0" class="empty-state">
+                      队列为空。添加文件后，文件会显示在这里。
+                    </div>
+                    <div v-for="file in files" :key="file.path" class="file-row"
+                      :class="{ active: file.path === selectedFilePath }">
+                      <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
+                        <span class="file-row-head">
+                          <strong>{{ file.name }}</strong>
+                          <span v-if="file.path === selectedFilePath" class="file-tag">当前</span>
+                          <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="file-tag">
+                            {{ studio.imagesByPath.get(file.path)?.length }} 张图片
                           </span>
-                          <span class="file-path">{{ file.path }}</span>
-                        </button>
-                        <button class="ghost-btn" type="button" :aria-label="`移除 ${file.name}`"
-                          @click.stop="removeFile(file.path)">
-                          移除
-                        </button>
-                      </div>
+                        </span>
+                        <span class="file-path">{{ file.path }}</span>
+                      </button>
+                      <button class="ghost-btn" type="button" :aria-label="`移除 ${file.name}`"
+                        @click.stop="removeFile(file.path)">
+                        移除
+                      </button>
                     </div>
-                  </article>
+                  </div>
+                </article>
 
-                  <article v-else-if="card === 'metadata-editor'" class="panel metadata-panel content-animated-block">
+                <article v-if="activeTask === 'edit_metadata'" class="panel metadata-panel content-animated-block">
                     <div class="panel-head">
                       <div>
                         <h2>书籍元数据</h2>
@@ -3148,14 +2984,14 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     </template>
                   </article>
 
-                  <TypesetBookPanel v-else-if="card === 'typeset-book'" :studio="studio" :path="selectedFile?.path"
+                  <TypesetBookPanel v-if="activeTask === 'typeset'" :studio="studio" :path="selectedFile?.path"
                     :mobile="isMobile" :running="taskRunning"
                     @restore="path => { queuePaths([path]); ensureSelectedFile(path); }" />
 
-                  <TypesetPanel v-else-if="card === 'typeset-settings'" :studio="studio" :mobile="isMobile"
+                  <TypesetPanel v-if="activeTask === 'typeset'" :studio="studio" :mobile="isMobile"
                     :running="taskRunning" />
 
-                  <section v-else-if="card === 'font-panel'"
+                  <section v-if="isFontTargetTask(activeTask)"
                     class="panel font-panel content-animated-block"
                     :class="{ 'font-panel-menu-open': ocrPolicyMenuOpen }">
                     <div class="panel-head">
@@ -3228,7 +3064,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     </div>
                   </section>
 
-                  <article v-else-if="card === 'task-config'" class="panel task-config content-animated-block"
+                  <article v-if="hasTaskConfig" class="panel task-config content-animated-block"
                     :class="{ 'task-panel-menu-open': chineseDirectionMenuOpen }">
                     <div class="panel-head">
                       <div>
@@ -3315,66 +3151,17 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
                     </div>
                   </article>
+              </div>
 
-                  <TaskResultPanel v-else-if="card === 'task-result'" :result="result" :is-mobile="isMobile"
-                    :exporting="batchExporting" @export-all="exportAllResults" @open-output="openOutputFolder" />
+              <aside class="workbench-side">
+                <TaskResultPanel :result="result" :is-mobile="isMobile"
+                  :exporting="batchExporting" @export-all="exportAllResults" @open-output="openOutputFolder" />
 
-                  <TaskLogPanel v-else-if="card === 'task-log'" :logs="logs"
-                    :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
-                    @export-log="exportTaskLog" @clear-log="clearLogs" />
-                </template>
-              </div>
-            </section>
-            <aside class="floating-task-actions" aria-label="输出与执行">
-              <div class="floating-task-main">
-                <button class="primary-btn floating-run-btn"
-                  :aria-label="taskRunning ? (isViewingRunningTask ? '正在处理' : '其他任务处理中') : (isViewingFontLoad ? '正在读取字体' : '开始处理')"
-                  :title="taskRunning ? (isViewingRunningTask ? '正在处理' : '其他任务处理中') : (isViewingFontLoad ? '正在读取字体' : '开始处理')"
-                  :disabled="taskRunning || (activeTask === 'typeset' && studio.busy.value) || isViewingFontLoad || files.length === 0 || (activeTask === 'edit_metadata' && files.some(file => file.metadataStatus === 'loading' || file.metadataStatus === 'error')) || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
-                  type="button" @click="runSelectedTask">
-                  <svg v-if="!taskRunning && !isViewingFontLoad" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="m8 5 11 7-11 7V5Z" />
-                  </svg>
-                  <svg v-else class="floating-run-spinner" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 3a9 9 0 1 0 9 9" />
-                  </svg>
-                </button>
-                <details class="floating-output-menu">
-                  <summary aria-label="输出设置" title="输出设置">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M3 18V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-                      <path d="M12 9v7m-3-3 3 3 3-3" />
-                    </svg>
-                  </summary>
-                  <div class="floating-output-popover">
-                    <strong>输出设置</strong>
-                    <p v-if="isMobile" class="muted">结果暂存于应用内，完成后请导出。</p>
-                    <div v-else class="field floating-output-path">
-                      <label for="floating-output-directory">输出目录</label>
-                      <input id="floating-output-directory" :value="outputDir || '源文件同级目录'"
-                        :title="outputDir || '源文件同级目录'" readonly type="text" />
-                    </div>
-                    <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
-                      <button class="secondary-btn" type="button" @click="pickOutputDirectory">选择输出目录</button>
-                      <button class="secondary-btn" type="button" :disabled="!outputDir" @click="resetOutput">恢复默认</button>
-                    </div>
-                  </div>
-                </details>
-              </div>
-              <div v-if="isViewingRunningTask || isViewingFontLoad" class="task-progress">
-                <div class="task-progress-head">
-                  <strong>{{ visibleProgressText }}</strong><span>{{ formattedVisibleProgress }}%</span>
-                </div>
-                <div class="task-progress-track" role="progressbar" :aria-label="visibleProgressText"
-                  :aria-valuenow="visibleProgressValue">
-                  <div class="task-progress-fill" :style="{ width: `${visibleProgressValue}%` }" />
-                </div>
-                <p v-if="visibleProgressMessage" class="task-progress-message">{{ visibleProgressMessage }}</p>
-              </div>
-              <p v-if="activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr" class="floating-task-unavailable">
-                字体 OCR 解密当前不可用
-              </p>
-            </aside>
+                <TaskLogPanel :logs="logs"
+                  :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
+                  @export-log="exportTaskLog" @clear-log="clearLogs" />
+              </aside>
+            </div>
           </template>
 
           <section v-if="activeSection === 'engine'" class="settings-panel section-animated-panel">
@@ -3636,13 +3423,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
           </section>
         </div>
       </main>
-      <div ref="workspaceScrollbarTrackRef" class="custom-scrollbar custom-scrollbar-workspace"
-        :class="{ visible: workspaceScrollbarVisible }" aria-hidden="true">
-        <div class="custom-scrollbar-thumb" :style="{
-          height: `${workspaceScrollbarThumbHeight}px`,
-          transform: `translateY(${workspaceScrollbarThumbTop}px)`,
-        }" />
-      </div>
     </div>
   </div>
   <input ref="browserFileInput" :accept="activeTask === 'typeset' ? '.epub,.txt' : '.epub'" hidden multiple type="file" @change="handleBrowserFiles" />
