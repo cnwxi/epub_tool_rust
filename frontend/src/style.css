@@ -1877,13 +1877,21 @@ button.result-output-row:hover {
    Typeset shared fields
    -------------------------------------------------------------------------- */
 
-.typeset-fields {
-  min-width: 0;
-  margin: 0;
-  grid-template-columns: minmax(0, 1fr);
+.typeset-head {
+  align-items: flex-start;
 }
 
-.typeset-fields:not(.font-advanced-options) {
+.typeset-head .eyebrow {
+  margin-bottom: 4px;
+}
+
+.typeset-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--layout-gap-3);
+  container-type: inline-size;
+  min-width: 0;
+  margin: 0;
   border: 0;
   padding: 0;
 }
@@ -1892,68 +1900,73 @@ button.result-output-row:hover {
   z-index: 60;
 }
 
-.typeset-fields :is(.settings-stack, .item) {
+.typeset-fields :is(.settings-stack, .typeset-menu-group, .typeset-card) {
+  display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
 
-.typeset-fields details {
-  min-width: 0;
-  border-top: 1px solid var(--border-subtle);
+.typeset-menu-group {
+  gap: var(--layout-pad-sm);
 }
 
-.typeset-fields summary {
-  display: flex;
-  gap: var(--layout-gap-2);
-  align-items: center;
-  min-height: 46px;
-  color: var(--text-primary);
-  font-size: 13.5px;
-  font-weight: 600;
-  list-style: none;
-  cursor: pointer;
-}
-
-.typeset-fields summary::-webkit-details-marker {
-  display: none;
-}
-
-.typeset-fields summary::after {
-  content: "";
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin: 0 5px 4px auto;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
+.typeset-menu-label {
+  margin: 0 2px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
   color: var(--text-secondary);
-  transform: rotate(45deg);
 }
 
-.typeset-settings > details > summary::after {
-  margin-left: 0;
+.typeset-fields .group-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.typeset-fields details[open] > summary::after {
-  margin-block: 4px 0;
-  transform: rotate(225deg);
+.typeset-fields * + .group-title {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: var(--layout-gap-4);
 }
 
-.typeset-fields summary:hover {
-  background: var(--surface-hover);
+.typeset-card,
+.typeset-list-row {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--layout-radius-md);
+  background: var(--surface-panel);
 }
 
-.typeset-fields details[open] > summary {
-  color: var(--accent-dark);
+.typeset-card {
+  gap: var(--layout-gap-3);
+  padding: var(--layout-gap-4);
 }
 
-.typeset-fields summary:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+.typeset-card > .muted {
+  margin: 0;
 }
 
-.typeset-fields summary + .settings-stack {
-  padding-block: var(--layout-gap-1) var(--layout-gap-3);
+.typeset-card-head,
+.typeset-list-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--layout-pad-sm);
+}
+
+.typeset-list-row {
+  padding: var(--layout-gap-1) var(--layout-pad-md);
+}
+
+.typeset-card-head > :first-child,
+.typeset-list-row > span {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+
+.typeset-card-head > button,
+.typeset-list-row > button {
+  margin-left: auto;
 }
 
 .typeset-fields .grid {
@@ -1971,8 +1984,26 @@ button.result-output-row:hover {
   min-width: 0;
 }
 
-.typeset-fields .preset-create-row {
-  align-items: end;
+.typeset-fields .typeset-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--layout-radius-md);
+  background: var(--surface-track);
+}
+
+.typeset-modes .secondary-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.typeset-modes .secondary-btn[aria-pressed="true"] {
+  border-color: var(--accent-border);
+  background: var(--surface-panel);
+  box-shadow: var(--shadow-subtle);
+  color: var(--accent-dark);
 }
 
 .typeset-fields .actions > :is(.secondary-btn, .setting-select) {
@@ -2010,6 +2041,12 @@ button.result-output-row:hover {
 .typeset-fields textarea {
   line-height: 1.65;
   resize: vertical;
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .typeset-fields :is(label > input, .secondary-btn, .ghost-btn, .toggle-option) {
+    min-height: 44px;
+  }
 }
 
 .typeset-fields .problem {

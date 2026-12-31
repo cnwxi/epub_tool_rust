@@ -79,7 +79,6 @@ pub struct TypesetOptions {
     pub edits: Vec<BookEdit>,
     pub rules: Vec<StyleRule>,
     pub fonts: Vec<Typeface>,
-    pub images: Vec<Artwork>,
     pub css: String,
     pub note_icon: String,
     pub note_css: String,

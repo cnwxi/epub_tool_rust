@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import type { useTypeset } from "../composables/useTypeset";
 import SettingSlider from "./SettingSlider.vue";
+import TypesetSection from "./TypesetSection.vue";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
 
@@ -103,18 +104,19 @@ async function addFont() {
 
 <template>
   <section class="panel content-animated-block" aria-labelledby="typeset-settings">
-    <div class="panel-head">
-      <h2 id="typeset-settings">批量设置</h2>
-      <span class="muted">应用于队列中的所有书籍</span>
+    <div class="panel-head typeset-head">
+      <div>
+        <h2 id="typeset-settings">批量设置</h2>
+      </div>
     </div>
     <fieldset class="typeset-fields typeset-settings" :disabled="busy || running" aria-labelledby="typeset-settings">
       <p v-if="error" class="problem" role="alert">{{ error }}</p>
       <p v-if="profile.error" class="problem" role="alert">{{ profile.error }}</p>
-      <details>
-        <summary>简排预设<span class="typeset-value">{{ savedPresets.length }} 个</span></summary>
-        <div class="settings-stack">
-          <p class="muted">在本机保存批量版式、字体、插图样式和压缩设置。每本书的正文与配图保持独立。</p>
-          <div class="actions preset-create-row">
+      <div class="typeset-menu-group">
+        <p class="typeset-menu-label">排版与字体</p>
+        <TypesetSection label="简排预设" icon="tools" :value="savedPresets.length + ' 个'">
+          <p class="muted">在本机保存版式、字体、插图样式和压缩设置。</p>
+          <div class="actions field-action">
             <label>新预设名称<input v-model="presetName" maxlength="80" @keyup.enter="managePreset('save')" /></label>
             <button type="button" class="secondary-btn" :disabled="!presetName.trim()" @click="managePreset('save')">保存为新预设</button>
           </div>
@@ -128,11 +130,9 @@ async function addFont() {
           </template>
           <p v-if="presetError" class="problem" role="alert">{{ presetError }}</p>
           <p v-if="presetStatus" class="muted" role="status">{{ presetStatus }}</p>
-        </div>
-      </details>
-      <details>
-        <summary>阅读版式与 CSS<span class="typeset-value">{{ s.line }} 倍行高</span></summary>
-        <div class="settings-stack">
+        </TypesetSection>
+        <TypesetSection label="阅读版式与 CSS" icon="typeset" :value="s.line + ' 倍行高'">
+          <h3 class="group-title">页面与行距</h3>
           <div class="grid layout-fields">
             <label v-for="(label, key) in layout" :key="key"
               >{{ label
@@ -140,13 +140,17 @@ async function addFont() {
             /></label>
             <label>章标题字号 em<input type="number" min="0.1" step="0.01" v-model.number="s.titleSize" /></label>
           </div>
-          <SettingToggle v-model="s.titleBold">章标题加粗</SettingToggle>
-          <SettingToggle v-model="s.drop">首字下沉</SettingToggle>
+          <h3 class="group-title">章标题与首字</h3>
+          <div class="layout-toggles">
+            <SettingToggle v-model="s.titleBold">章标题加粗</SettingToggle>
+            <SettingToggle v-model="s.drop">首字下沉</SettingToggle>
+          </div>
           <div class="grid" v-if="s.drop">
             <SettingSelect label="首字字体" v-model="s.dropSlot" :options="optionalFonts"/>
             <label>首字字号 em<input type="number" min="1" step="0.1" v-model.number="s.dropSize"/></label>
             <label>首字颜色<input v-model="s.dropColor" placeholder="跟随正文"/></label>
           </div>
+          <h3 class="group-title">自定义 CSS</h3>
           <div class="actions">
             <button
               class="secondary-btn"
@@ -158,84 +162,75 @@ async function addFont() {
             </button>
           </div>
           <label>追加 CSS<textarea v-model="s.css" rows="5" /></label>
-        </div>
-      </details>
-      <details>
-        <summary>字体、文字规则与脚注<span class="typeset-value">{{ s.fonts.length ? `${s.fonts.length} 款字体` : "默认字体" }}</span></summary>
-        <div class="settings-stack">
-          <p class="muted">
-            自动保存字体与规则。请确认字体允许嵌入。body 正文、title 章名、toc
-            目录、dlg 对话，也可自定义槽名。
-          </p>
-          <p class="muted">
-            未为 body 选择字体时，正文预览和 EPUB 使用设备或阅读器的衬线字体回退，外观因平台而异。应用不内置宋体；阅读器也可能使用自己的字体设置。
-          </p>
-          <SettingSelect
-            editable
-            label="字体槽"
-            v-model="slot"
-            :options="slots"
-          />
-
-          <button class="secondary-btn" @click="addFont" :disabled="!slot">
-            选择或替换字体
-          </button>
-          <div class="actions" v-for="(font, i) in s.fonts" :key="font.slot">
+        </TypesetSection>
+        <TypesetSection label="字体、文字规则与脚注" icon="type" :value="s.fonts.length ? s.fonts.length + ' 款字体' : '默认字体'">
+          <p class="muted">字体槽可自定义。默认用 body 表示正文，title 表示章名，toc 表示目录，dlg 表示对话。</p>
+          <div class="actions field-action">
+            <SettingSelect editable label="字体槽" v-model="slot" :options="slots" />
+            <button class="secondary-btn" @click="addFont" :disabled="!slot">选择或替换字体</button>
+          </div>
+          <div class="typeset-list-row" v-for="(font, i) in s.fonts" :key="font.slot">
             <span>{{ font.slot }} · {{ filename(font.path) }}</span
             ><button class="ghost-btn" @click="s.fonts.splice(i, 1)">移除</button>
           </div>
-          <div class="actions">
-            <button
-              class="secondary-btn"
-              v-for="(pattern, label) in presets"
-              :key="label"
-              @click="
-                s.rules.push({
-                  pattern,
-                  slot: 'dlg',
-                  size: 1,
-                  color: '',
-                  bold: false,
-                  italic: false,
-                  block: label === '作者有话说',
-                })
-              "
-            >
-              ＋{{ label }}
-            </button>
-          </div>
-          <div
-            class="item font-advanced-options"
-            v-for="(rule, i) in s.rules"
-            :key="i"
-          >
-            <SettingToggle :model-value="!rule.disabled" @update:model-value="rule.disabled = !$event">启用文字规则 {{ i+1 }}</SettingToggle>
-            <label>匹配正则<input v-model="rule.pattern" /></label>
-            <div class="grid">
-              <SettingSelect
-                editable
-                label="字体槽"
-                v-model="rule.slot"
-                :options="slots"
-              /><label
-                >颜色<input v-model="rule.color" placeholder="跟随正文" /></label
-              ><label
-                >字号 em<input
-                  type="number"
-                  min="0.1"
-                  step="0.1"
-                  v-model.number="rule.size"
-              /></label>
-            </div>
+          <p class="muted">
+            字体和规则会自动保存，请确认字体允许嵌入。应用不内置宋体。未设置 body 时，预览和 EPUB 使用设备或阅读器的衬线字体，实际显示以阅读器设置为准。
+          </p>
+          <TypesetSection :level="2" label="文字规则" :value="s.rules.length + ' 条'">
             <div class="actions">
-              <SettingToggle v-model="rule.block">整段</SettingToggle>
-              <SettingToggle v-model="rule.bold">粗体</SettingToggle>
-              <SettingToggle v-model="rule.italic">斜体</SettingToggle>
-              <button class="ghost-btn" @click="s.rules.splice(i, 1)">
-                移除
+              <button
+                class="secondary-btn"
+                v-for="(pattern, label) in presets"
+                :key="label"
+                @click="
+                  s.rules.push({
+                    pattern,
+                    slot: 'dlg',
+                    size: 1,
+                    color: '',
+                    bold: false,
+                    italic: false,
+                    block: label === '作者有话说',
+                  })
+                "
+              >
+                ＋{{ label }}
               </button>
             </div>
-          </div>
+            <div
+              class="typeset-card"
+              v-for="(rule, i) in s.rules"
+              :key="i"
+            >
+              <div class="typeset-card-head">
+                <SettingToggle :model-value="!rule.disabled" @update:model-value="rule.disabled = !$event">启用文字规则 {{ i+1 }}</SettingToggle>
+                <button class="ghost-btn" @click="s.rules.splice(i, 1)">移除</button>
+              </div>
+              <label>匹配正则<input v-model="rule.pattern" /></label>
+              <div class="grid">
+                <SettingSelect
+                  editable
+                  label="字体槽"
+                  v-model="rule.slot"
+                  :options="slots"
+                /><label
+                  >颜色<input v-model="rule.color" placeholder="跟随正文" /></label
+                ><label
+                  >字号 em<input
+                    type="number"
+                    min="0.1"
+                    step="0.1"
+                    v-model.number="rule.size"
+                /></label>
+              </div>
+              <div class="actions">
+                <SettingToggle v-model="rule.block">整段</SettingToggle>
+                <SettingToggle v-model="rule.bold">粗体</SettingToggle>
+                <SettingToggle v-model="rule.italic">斜体</SettingToggle>
+              </div>
+            </div>
+          </TypesetSection>
+          <h3 class="group-title">脚注样式</h3>
           <SettingSelect
             label="脚注标记"
             v-model="s.noteIcon"
@@ -246,21 +241,24 @@ async function addFont() {
             <label>脚注字号 em<input type="number" min="0.1" step="0.05" v-model.number="s.noteSize"/></label>
             <label>脚注颜色<input v-model="s.noteColor" placeholder="跟随正文"/></label>
           </div>
-          <SettingToggle v-model="s.noteBold">脚注加粗</SettingToggle>
-          <SettingToggle v-model="s.noteItalic">脚注斜体</SettingToggle>
+          <div class="layout-toggles">
+            <SettingToggle v-model="s.noteBold">脚注加粗</SettingToggle>
+            <SettingToggle v-model="s.noteItalic">脚注斜体</SettingToggle>
+          </div>
           <label>脚注 CSS 属性<input
               v-model="s.noteCss"
               placeholder="例如 font-size: .85em"
           /></label>
-        </div>
-      </details>
-      <details>
-        <summary>图片布局与尺寸<span class="typeset-value">章头图 · {{ s.edge }}</span></summary>
-        <div class="settings-stack">
+        </TypesetSection>
+      </div>
+      <div class="typeset-menu-group">
+        <p class="typeset-menu-label">图片与目录</p>
+        <TypesetSection label="图片布局与尺寸" icon="image" :value="'章头图 · ' + s.edge">
+          <h3 class="group-title">插入顺序</h3>
           <p class="muted">在「单本编辑」中为每本书添加图片。以下参数统一控制排版和处理方式。</p>
           <SettingToggle v-model="s.inlineBefore">正文插图放在段前</SettingToggle>
           <SettingToggle v-model="s.fullPageAfter">全屏插图放在章节或定位段落之后</SettingToggle>
-          <strong>章头边缘</strong>
+          <h3 class="group-title">章头边缘</h3>
           <div class="edges">
             <button
               class="secondary-btn"
@@ -290,6 +288,7 @@ async function addFont() {
             预览展示第一张章头图的效果。后续图片的边缘会随排列顺序变化。
             <template v-if="s.edge === '云边'">云边自带底部渐隐，填 0 使用默认高度 18%。</template>
           </p>
+          <h3 class="group-title">裁切与尺寸</h3>
           <SettingToggle v-model="s.trim">添加边缘效果前裁去原图透明边缘和底部留白</SettingToggle>
           <SettingToggle v-model="s.cropHeader">按设定宽高比居中裁切章头图</SettingToggle>
           <SettingToggle v-model="s.cropFull">全屏图超过最大高度时裁去底部</SettingToggle>
@@ -304,32 +303,33 @@ async function addFont() {
                 v-model.number="s[key]"
             /></label>
           </div>
-        </div>
-      </details>
-      <details>
-        <summary>独立目录页<span class="typeset-value">{{ s.tocPageSize ? `每页 ${s.tocPageSize} 章` : "关闭" }}</span></summary>
-        <div class="settings-stack">
+        </TypesetSection>
+        <TypesetSection label="独立目录页" icon="queue" :value="s.tocPageSize ? '每页 ' + s.tocPageSize + ' 章' : '关闭'">
           <label>每页章节数（0 关闭）<input type="number" min="0" v-model.number="s.tocPageSize"/></label>
           <p class="muted">填 0 时不在正文前插入目录页，也不打包目录背景图。阅读器的章节导航始终保留。</p>
+          <h3 class="group-title" v-if="s.tocPageSize">背景与尺寸</h3>
           <div class="grid" v-if="s.tocPageSize">
             <label>背景轮换页数<input type="number" min="1" v-model.number="s.tocBackgroundInterval"/></label>
             <label>背景最大宽度 px<input type="number" min="0" v-model.number="s.tocBackgroundWidth"/></label>
             <label>目录背景尺寸 %<input type="number" min="1" v-model.number="s.tocSize"/></label>
             <label>底色不透明度 %<input type="number" min="0" max="100" v-model.number="s.opacity"/></label>
           </div>
-        </div>
-      </details>
-      <details>
-        <summary>图片与字体压缩<span class="typeset-value">{{ s.targetKb ? `${s.targetKb} KiB` : "体积不限" }}</span></summary>
-        <div class="settings-stack">
+        </TypesetSection>
+      </div>
+      <div class="typeset-menu-group">
+        <p class="typeset-menu-label">压缩与体积</p>
+        <TypesetSection label="图片与字体压缩" icon="image-compress" :value="s.targetKb ? s.targetKb + ' KiB' : '体积不限'">
+          <h3 class="group-title">图片压缩</h3>
           <SettingSlider label="JPEG 质量" v-model="s.quality"
             :display-value="`${s.quality}%`" :fill-percent="((s.quality - 1) / 99) * 100" />
           <label
             >图片最长边 px<input type="number" min="0" v-model.number="s.longest"
           /></label>
           <SettingSelect label="PNG 色数" v-model="s.colors" :options="colors" />
+          <h3 class="group-title">字体压缩</h3>
           <SettingToggle v-model="s.woff2">将子集字体转为 WOFF2</SettingToggle>
           <p class="muted" v-if="s.woff2">仅在 EPUB 内占用更小时使用 WOFF2。若阅读器无法显示所选字体，请关闭此项并重新导出。</p>
+          <h3 class="group-title">输出大小</h3>
           <label
             >目标体积 KiB<input type="number" min="0" v-model.number="s.targetKb"
           /></label>
@@ -337,36 +337,35 @@ async function addFont() {
             尺寸与体积填 0
             表示不限。超出目标时会逐级降低图片质量和分辨率，保留所有章节和素材。
           </p>
-        </div>
-      </details>
+        </TypesetSection>
+      </div>
     </fieldset>
   </section>
 </template>
 
 <style scoped>
-.panel-head .muted {
-  margin: 0;
-}
-
-.typeset-settings {
-  container-type: inline-size;
-}
-
 .typeset-settings .layout-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.typeset-settings .field-action {
+  align-items: end;
+}
+
+.typeset-settings .field-action > :first-child {
+  flex: 3 1 180px;
+}
+
+.layout-toggles {
+  display: grid;
+  gap: var(--layout-gap-2) var(--layout-pad-2xl);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
 }
 
 @container (min-width: 500px) {
   .typeset-settings .layout-fields {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-}
-
-.typeset-value {
-  margin-left: auto;
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--text-secondary);
 }
 
 .edges {

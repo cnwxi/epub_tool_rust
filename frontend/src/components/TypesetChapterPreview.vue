@@ -89,7 +89,7 @@ onScopeDispose(() => {
 
 <template>
   <section class="chapter-preview settings-stack" aria-label="简排实时预览" :aria-busy="pending">
-    <div class="actions" aria-label="预览宽度">
+    <div class="actions typeset-modes" role="group" aria-label="预览宽度">
       <button type="button" class="secondary-btn" :aria-pressed="!narrow" @click="narrow = false">宽屏</button>
       <button type="button" class="secondary-btn" :aria-pressed="narrow" @click="narrow = true">窄屏</button>
     </div>
@@ -124,8 +124,5 @@ onScopeDispose(() => {
 }
 .chapter-preview-page.narrow {
   max-width: 360px;
-}
-.chapter-preview button[aria-pressed="true"] {
-  box-shadow: inset 0 -2px currentColor;
 }
 </style>

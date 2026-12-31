@@ -77,6 +77,9 @@ const icons: Record<string, IconDefinition> = {
   "encrypt-font": {
     paths: ["m3 19 4.5-11L12 19", "M4.6 15.5h5.8", "M15 12h6v7h-6z", "M16.5 12V10a1.5 1.5 0 0 1 3 0v2"],
   },
+  cover: {
+    paths: ["M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M8 3v18", "M11 8h5", "M11 11h3"],
+  },
   image: {
     paths: [
       "M4 5h16v14H4z",
@@ -110,6 +113,9 @@ const icons: Record<string, IconDefinition> = {
   },
   "chinese-convert": {
     paths: ["M4 7h9", "M8.5 4v3", "M6 7c.5 3 2.5 5 5 6", "M10 7c-.5 3-2.5 5-5 6", "m14 20 3.5-9 3.5 9", "M15.3 17h4.4"],
+  },
+  type: {
+    paths: ["M4 6V4h11v2", "M9.5 4v16", "M6 20h7", "M14 12v-2h7v2", "M17.5 10v10", "M16 20h3"],
   },
   typeset: {
     paths: [

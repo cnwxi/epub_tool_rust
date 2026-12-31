@@ -867,18 +867,22 @@ fn typeset_selects_per_image_by_compressed_zip_size() {
     noise.save(&photo).unwrap();
     let options = TypesetOptions {
         target_kb: 1,
-        images: vec![
-            Artwork {
-                role: "cover".into(),
-                path: cover.display().to_string(),
-                ..Default::default()
-            },
-            Artwork {
-                role: "inline".into(),
-                path: photo.display().to_string(),
-                ..Default::default()
-            },
-        ],
+        edits: vec![BookEdit {
+            path: input.display().to_string(),
+            book: None,
+            images: vec![
+                Artwork {
+                    role: "cover".into(),
+                    path: cover.display().to_string(),
+                    ..Default::default()
+                },
+                Artwork {
+                    role: "inline".into(),
+                    path: photo.display().to_string(),
+                    ..Default::default()
+                },
+            ],
+        }],
         ..Default::default()
     };
     let (result, events) = run_task(
@@ -923,10 +927,14 @@ fn typeset_stops_at_unchanged_compression_settings() {
         quality: 55,
         colors: 64,
         target_kb: 1,
-        images: vec![Artwork {
-            role: "cover".into(),
-            path: img.display().to_string(),
-            ..Default::default()
+        edits: vec![BookEdit {
+            path: input.display().to_string(),
+            book: None,
+            images: vec![Artwork {
+                role: "cover".into(),
+                path: img.display().to_string(),
+                ..Default::default()
+            }],
         }],
         ..Default::default()
     };
@@ -956,10 +964,14 @@ fn typeset_exports_smallest_trial_with_intact_resources() {
     fs::write(&cover, fixture_png(300, 240)).unwrap();
     let options = TypesetOptions {
         target_kb: 1,
-        images: vec![Artwork {
-            role: "cover".into(),
-            path: cover.display().to_string(),
-            ..Default::default()
+        edits: vec![BookEdit {
+            path: input.display().to_string(),
+            book: None,
+            images: vec![Artwork {
+                role: "cover".into(),
+                path: cover.display().to_string(),
+                ..Default::default()
+            }],
         }],
         ..Default::default()
     };
@@ -1111,11 +1123,6 @@ fn typeset_batch_keeps_artwork_with_its_source() {
     };
     let options = TypesetOptions {
         edits: vec![edit(1, 40), edit(0, 80)],
-        images: vec![Artwork {
-            role: "cover".into(),
-            path: "unused-legacy-cover.png".into(),
-            ..Default::default()
-        }],
         css: "p{line-height:1.8}".into(),
         target_kb: 1,
         ..Default::default()
@@ -1679,10 +1686,14 @@ fn typeset_assigns_glyphs_and_reuses_subsets() {
                     ..Default::default()
                 },
             ],
-            images: vec![Artwork {
-                role: "cover".into(),
-                path: img.display().to_string(),
-                ..Default::default()
+            edits: vec![BookEdit {
+                path: input.display().to_string(),
+                book: None,
+                images: vec![Artwork {
+                    role: "cover".into(),
+                    path: img.display().to_string(),
+                    ..Default::default()
+                }],
             }],
             woff2,
             target_kb: 1,

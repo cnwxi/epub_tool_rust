@@ -177,7 +177,6 @@ impl From<wire::TypesetOptions> for core::TypesetOptions {
             edits: value.edits.into_iter().map(Into::into).collect(),
             rules: value.rules.into_iter().map(Into::into).collect(),
             fonts: value.fonts.into_iter().map(Into::into).collect(),
-            images: value.images.into_iter().map(Into::into).collect(),
             css: value.css,
             note_icon: value.note_icon,
             note_css: value.note_css,
@@ -535,6 +534,15 @@ mod tests {
         assert_eq!(value["summary"]["failed"], serde_json::json!(0));
         assert_eq!(value["summary"]["skipped"], serde_json::json!(0));
     }
+
+    #[test]
+    fn typeset_rejects_batch_artwork() {
+        let options = serde_json::json!({
+            "images": [{"role": "cover", "path": "shared.png"}]
+        });
+        assert!(serde_json::from_value::<wire::TypesetOptions>(options).is_err());
+    }
+
     #[test]
     fn typeset_images_do_not_require_an_edited_book() {
         let wire: RunTaskRequest = serde_json::from_value(serde_json::json!({
@@ -548,7 +556,7 @@ mod tests {
         let TaskOptions::Typeset(options) = task_spec(&wire).unwrap().options else {
             panic!("expected typeset");
         };
-        assert!(options.images.is_empty());
+        assert_eq!(options.edits.len(), 1);
         assert_eq!(options.edits[0].path, "b.txt");
         assert!(options.edits[0].book.is_none());
         assert_eq!(options.edits[0].images[0].path, "b.png");

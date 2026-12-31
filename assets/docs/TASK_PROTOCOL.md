@@ -118,4 +118,4 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 `preview_chapter` 命令接收当前章节、序号、语言、书籍配图和完整批量 `TypesetOptions`，返回与导出共用排版规则的章节 HTML、CSS 及所用插图和脚注图标。字体文件随选中字体槽内嵌，单次预览的图片与字体响应总量限制为 12 MiB，超额资产报告为省略项。前端使用带空 sandbox 与严格资源策略的独立 iframe 展示预览。
 
-执行使用 `runTask.options.typeset`。空对象按默认版式导出。`edits` 按输入路径关联 `book` 和 `images`。只指定图片时省略 `book`，由核心按需读取正文。任一条编辑包含图片时，未配图的书保持无图，顶层 `images` 仅兼容没有逐本图片的旧请求。`fonts`、`rules`、版式和压缩参数按批共享。图片角色为 `cover`、`header`、`toc`、`inline` 或 `full`。详见[简排说明](TYPESET.md)。
+执行使用 `runTask.options.typeset`。空对象按默认版式导出。`edits` 按输入路径关联 `book` 和 `images`。只指定图片时省略 `book`，由核心按需读取正文。封面、插图与目录背景只通过 `edits[].images` 传入。未配图的书保持无图。`fonts`、`rules`、版式和压缩参数按批共享。图片角色为 `cover`、`header`、`toc`、`inline` 或 `full`。详见[简排说明](TYPESET.md)。
