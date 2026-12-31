@@ -1015,16 +1015,19 @@ const masonryColumnsCount = computed(() => masonryBoardWidth.value >= 760 ? 2 : 
 
 const masonryColumns = computed<MasonryCardKey[][]>(() => {
   const taskPanels: MasonryCardKey[] = [];
+  if (["image_compress", "webp_to_img", "image_to_webp", "chinese_convert"].includes(activeTask.value ?? "")) {
+    taskPanels.push("task-config");
+  }
   if (isFontTargetTask(activeTask.value)) taskPanels.push("font-panel");
   if (activeTask.value === "edit_metadata") taskPanels.push("metadata-editor");
   if (activeTask.value === "typeset") {
     taskPanels.push("typeset-book", "typeset-settings");
   }
   if (masonryColumnsCount.value === 1) {
-    return [["task-config", "file-queue", ...taskPanels, "task-result", "task-log"]];
+    return [["file-queue", ...taskPanels, "task-result", "task-log"]];
   }
   return [
-    ["task-config", ...taskPanels, "task-log"],
+    [...taskPanels, "task-log"],
     ["file-queue", "task-result"],
   ];
 });
@@ -3229,26 +3232,11 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     :class="{ 'task-panel-menu-open': chineseDirectionMenuOpen }">
                     <div class="panel-head">
                       <div>
-                        <h2>输出与执行</h2>
+                        <h2>处理设置</h2>
                       </div>
                     </div>
 
                     <div class="settings-stack">
-                      <p v-if="isMobile" class="muted">结果仅暂存，请及时导出。处理完成后，点击结果文件导出到保存位置。</p>
-                      <div v-else class="field">
-                        <input :value="outputDir ? `输出目录：${outputDir}` : '输出目录：源文件同级目录'"
-                          :title="outputDir || '源文件同级目录'" readonly type="text" aria-label="输出目录" />
-                      </div>
-
-                      <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
-                        <button class="secondary-btn" type="button" @click="pickOutputDirectory">
-                          选择输出目录
-                        </button>
-                        <button class="secondary-btn" type="button" :disabled="!outputDir" @click="resetOutput">
-                          重置为默认
-                        </button>
-                      </div>
-
                       <div v-if="activeTask === 'image_compress'" class="font-advanced-options">
                         <SettingSlider label="JPEG 质量" v-model="newTaskSettings.jpegQuality"
                           :display-value="formatQualityValue(newTaskSettings.jpegQuality)"
@@ -3325,31 +3313,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         </div>
                       </div>
 
-                      <div v-if="isViewingRunningTask || isViewingFontLoad" class="task-progress">
-                        <div class="task-progress-head">
-                          <strong class="content-animated-value">{{ visibleProgressText }}</strong>
-                          <span class="content-animated-value">{{ formattedVisibleProgress }}%</span>
-                        </div>
-                        <div class="task-progress-track" role="progressbar" :aria-label="visibleProgressText"
-                          :aria-valuenow="visibleProgressValue">
-                          <div class="task-progress-fill" :style="{ width: `${visibleProgressValue}%` }" />
-                        </div>
-                        <p v-if="visibleProgressMessage" class="task-progress-message">
-                          <span class="content-animated-value">{{ visibleProgressMessage }}</span>
-                        </p>
-                      </div>
-
-                      <p v-if="activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr" class="muted">
-                        当前平台尚未接入 ONNX Runtime，字体 OCR 解密暂不可用。
-                      </p>
-                      <button class="primary-btn wide"
-                        :disabled="taskRunning || (activeTask === 'typeset' && studio.busy.value) || isViewingFontLoad || files.length === 0 || (activeTask === 'edit_metadata' && files.some(file => file.metadataStatus === 'loading' || file.metadataStatus === 'error')) || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
-                        type="button" @click="runSelectedTask">
-                        {{ taskRunning ? (isViewingRunningTask ? "处理中..." : "其他任务处理中...") : (isViewingFontLoad
-                          ? "正在读取字体..." : (activeTask === "decrypt_font" &&
-                            !platformCapabilities.supportsFontOcr
-                            ? "当前平台不可用" : "开始处理")) }}
-                      </button>
                     </div>
                   </article>
 
@@ -3362,6 +3325,56 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 </template>
               </div>
             </section>
+            <aside class="floating-task-actions" aria-label="输出与执行">
+              <div class="floating-task-main">
+                <button class="primary-btn floating-run-btn"
+                  :aria-label="taskRunning ? (isViewingRunningTask ? '正在处理' : '其他任务处理中') : (isViewingFontLoad ? '正在读取字体' : '开始处理')"
+                  :title="taskRunning ? (isViewingRunningTask ? '正在处理' : '其他任务处理中') : (isViewingFontLoad ? '正在读取字体' : '开始处理')"
+                  :disabled="taskRunning || (activeTask === 'typeset' && studio.busy.value) || isViewingFontLoad || files.length === 0 || (activeTask === 'edit_metadata' && files.some(file => file.metadataStatus === 'loading' || file.metadataStatus === 'error')) || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
+                  type="button" @click="runSelectedTask">
+                  <svg v-if="!taskRunning && !isViewingFontLoad" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m8 5 11 7-11 7V5Z" />
+                  </svg>
+                  <svg v-else class="floating-run-spinner" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3a9 9 0 1 0 9 9" />
+                  </svg>
+                </button>
+                <details class="floating-output-menu">
+                  <summary aria-label="输出设置" title="输出设置">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 18V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                      <path d="M12 9v7m-3-3 3 3 3-3" />
+                    </svg>
+                  </summary>
+                  <div class="floating-output-popover">
+                    <strong>输出设置</strong>
+                    <p v-if="isMobile" class="muted">结果暂存于应用内，完成后请导出。</p>
+                    <div v-else class="field floating-output-path">
+                      <label for="floating-output-directory">输出目录</label>
+                      <input id="floating-output-directory" :value="outputDir || '源文件同级目录'"
+                        :title="outputDir || '源文件同级目录'" readonly type="text" />
+                    </div>
+                    <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
+                      <button class="secondary-btn" type="button" @click="pickOutputDirectory">选择输出目录</button>
+                      <button class="secondary-btn" type="button" :disabled="!outputDir" @click="resetOutput">恢复默认</button>
+                    </div>
+                  </div>
+                </details>
+              </div>
+              <div v-if="isViewingRunningTask || isViewingFontLoad" class="task-progress">
+                <div class="task-progress-head">
+                  <strong>{{ visibleProgressText }}</strong><span>{{ formattedVisibleProgress }}%</span>
+                </div>
+                <div class="task-progress-track" role="progressbar" :aria-label="visibleProgressText"
+                  :aria-valuenow="visibleProgressValue">
+                  <div class="task-progress-fill" :style="{ width: `${visibleProgressValue}%` }" />
+                </div>
+                <p v-if="visibleProgressMessage" class="task-progress-message">{{ visibleProgressMessage }}</p>
+              </div>
+              <p v-if="activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr" class="floating-task-unavailable">
+                字体 OCR 解密当前不可用
+              </p>
+            </aside>
           </template>
 
           <section v-if="activeSection === 'engine'" class="settings-panel section-animated-panel">
