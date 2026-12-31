@@ -14,10 +14,10 @@
 一个面向 EPUB 批量处理的桌面与 Android 工具，采用 `Tauri 2 + Vue 3 + TypeScript + Rust`。桌面与 Android 共用同一套应用代码和 Rust 任务核心。开发、测试、构建和发布使用 Rust/Node 工具链。文件解密/加密功能处理的是 EPUB 内文件名与资源引用混淆，不提供 [DRM 内容解密](https://github.com/Satsuoni/DeDRM_tools)。
 
 <p align="center">
-  <a href="./assets/img/desktop.png"><img src="./assets/img/desktop.png" alt="桌面端浅色模式" width="36%"></a>
-    <a href="./assets/img/mobile.png"><img src="./assets/img/mobile.png" alt="Android 浅色模式" width="11.45%"></a>
-  <a href="./assets/img/desktop-dark.png"><img src="./assets/img/desktop-dark.png" alt="桌面端深色模式" width="36%"></a>
-  <a href="./assets/img/mobile-dark.png"><img src="./assets/img/mobile-dark.png" alt="Android 深色模式" width="11.45%"></a>
+  <a href="./assets/img/desktop.png"><img src="./assets/img/desktop.png" alt="桌面端功能概览（浅色模式）" width="36%"></a>
+  <a href="./assets/img/mobile.png"><img src="./assets/img/mobile.png" alt="Android 功能概览（浅色模式）" width="11.45%"></a>
+  <a href="./assets/img/desktop-dark.png"><img src="./assets/img/desktop-dark.png" alt="桌面端书籍简排（深色模式）" width="36%"></a>
+  <a href="./assets/img/mobile-dark.png"><img src="./assets/img/mobile-dark.png" alt="Android 书籍简排（深色模式）" width="11.45%"></a>
 </p>
 
 ## 支持的处理能力：
