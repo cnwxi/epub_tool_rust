@@ -169,7 +169,7 @@ npm run build:verify-ocr-model
 
 桌面安装包仍需在目标系统上做启动、任务执行、输出、日志和真实 EPUB 回归；代码签名、公证和商店发布未执行时必须明确说明。
 
-测试中的 `runtime/files/staging` 在宿主机执行 Android 使用的实际流暂存函数；不需要伪造 `cfg(mobile)`。核心集成回归位于 `epub_tool_core/tests/core_regression.rs`。Android 合并时的验证记录见 `assets/docs/ANDROID_MERGE_VALIDATION.md`。
+测试中的 `runtime/files/staging` 在宿主机执行 Android 使用的实际流暂存函数；不需要伪造 `cfg(mobile)`。核心集成回归位于 `epub_tool_core/tests/core_regression.rs`。Android 合并时的验证记录见 `assets/docs/archive/ANDROID_MERGE_VALIDATION.md`。
 
 ## Conventional Commits
 
