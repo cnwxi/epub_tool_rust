@@ -4,6 +4,7 @@
   /* Work surfaces and readable foregrounds */
   --surface-canvas: #eff3f4;
   --surface-nav: #e6edef;
+  --surface-header: #ffffff;
   --surface-panel: #ffffff;
   --surface-muted: #f4f7f8;
   --surface-hover: #eaf0f2;
@@ -36,7 +37,8 @@
   --chart-danger: var(--danger-soft);
 
   --shadow-subtle: 0 1px 2px rgb(24 44 54 / 0.05);
-  --shadow-raised: 0 8px 22px rgb(24 44 54 / 0.11);
+  --shadow-raised: 0 10px 28px rgb(24 44 54 / 0.14);
+  --shadow-sticky: 0 6px 18px rgb(24 44 54 / 0.08);
 }
 
 :root[data-theme="dark"] {
@@ -44,6 +46,7 @@
 
   --surface-canvas: #10181c;
   --surface-nav: #152329;
+  --surface-header: #152329;
   --surface-panel: #1b2a30;
   --surface-muted: #22353b;
   --surface-hover: #294047;
@@ -69,5 +72,6 @@
   --danger-soft: #523038;
 
   --shadow-subtle: 0 1px 2px rgb(0 0 0 / 0.28);
-  --shadow-raised: 0 12px 28px rgb(0 0 0 / 0.32);
+  --shadow-raised: 0 14px 32px rgb(0 0 0 / 0.4);
+  --shadow-sticky: 0 8px 22px rgb(0 0 0 / 0.32);
 }

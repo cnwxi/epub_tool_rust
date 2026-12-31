@@ -27,7 +27,11 @@ export type EngineState =
   | "ready"
   | "busy"
   | "unavailable";
-export type TaskOutputDirectoryMap = Record<TaskType, string>;
+export interface AndroidOutputDirectory {
+  uri: string;
+  name: string;
+}
+export type TaskOutputDirectoryMap = Record<TaskType, string | AndroidOutputDirectory>;
 
 export interface QueuedFile {
   path: string;
@@ -194,11 +198,6 @@ export interface UpdateCheckState {
   latestReleaseUrl: string;
   status: "idle" | "checking" | "available" | "latest" | "error";
   message: string;
-}
-
-export interface BatchExportReport {
-  exported: number;
-  failed: string[];
 }
 
 export interface TaskHistoryEntry {

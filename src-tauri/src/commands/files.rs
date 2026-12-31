@@ -146,78 +146,56 @@ fn detect_preview_image_mime(bytes: &[u8]) -> Option<&'static str> {
 }
 
 #[cfg(target_os = "android")]
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchExportReport {
-    exported: usize,
-    failed: Vec<String>,
+#[derive(Serialize)]
+pub struct OutputDirectory {
+    uri: String,
+    name: String,
 }
 
 #[cfg(target_os = "android")]
 #[tauri::command]
-pub async fn pick_export_directory(app: AppHandle) -> Result<Option<String>, String> {
-    use tauri_plugin_android_fs::AndroidFsExt;
+pub async fn pick_output_directory(app: AppHandle) -> Result<Option<OutputDirectory>, String> {
+    use tauri_plugin_android_fs::{AndroidFsExt, UriPermission};
 
     let api = app.android_fs_async();
-    let selected = api
+    let Some(uri) = api
         .picker()
         .pick_dir(None, false)
         .await
-        .map_err(|error| format!("选择导出目录失败: {error}"))?;
-    if let Some(uri) = &selected {
-        let _ = api.picker().persist_uri_permission(uri).await;
+        .map_err(|error| format!("选择输出目录失败：{error}"))?
+    else {
+        return Ok(None);
+    };
+    let name = api
+        .get_name(&uri)
+        .await
+        .map_err(|e| format!("读取目录名称失败：{e}"))?;
+    api.picker()
+        .persist_uri_permission(&uri)
+        .await
+        .map_err(|error| format!("无法保留输出目录的访问权限：{error}"))?;
+    if !api
+        .picker()
+        .check_persisted_uri_permission(&uri, UriPermission::ReadAndWrite)
+        .await
+        .map_err(|error| format!("检查目录权限失败：{error}"))?
+    {
+        return Err("请授予输出目录的读写权限。".into());
     }
-    selected
-        .map(|uri| {
-            uri.to_json_string()
-                .map_err(|error| format!("序列化导出目录失败: {error}"))
-        })
-        .transpose()
+    let uri = uri.document_top_tree_uri.ok_or("请选择可写入的文件夹。")?;
+    Ok(Some(OutputDirectory { uri, name }))
 }
 
 #[cfg(target_os = "android")]
 #[tauri::command]
-pub async fn export_results_to_directory(
-    app: AppHandle,
+pub async fn release_output_directory(
+    services: State<'_, RuntimeServices>,
     directory: String,
-    source_paths: Vec<String>,
-) -> Result<BatchExportReport, String> {
-    use std::io::Write;
-
-    use tauri_plugin_android_fs::{AndroidFsExt, FsUri};
-
-    let directory =
-        FsUri::from_json_str(&directory).map_err(|error| format!("无效的导出目录: {error}"))?;
-    let api = app.android_fs_async();
-    let mut exported = 0;
-    let mut failed = Vec::new();
-    for source in source_paths {
-        let file_name = std::path::Path::new(&source)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("output.epub")
-            .to_string();
-        let result = async {
-            let destination = api
-                .create_new_file(&directory, file_name.as_str(), Some("application/epub+zip"))
-                .await
-                .map_err(|error| error.to_string())?;
-            let mut input = fs::File::open(&source)
-                .map_err(|error| format!("读取缓存结果失败 {source}: {error}"))?;
-            let mut output = api
-                .open_file_writable(&destination)
-                .await
-                .map_err(|error| error.to_string())?;
-            std::io::copy(&mut input, &mut output).map_err(|error| error.to_string())?;
-            output.flush().map_err(|error| error.to_string())
-        }
-        .await;
-        match result {
-            Ok(()) => exported += 1,
-            Err(error) => failed.push(format!("{file_name}: {error}")),
-        }
-    }
-    Ok(BatchExportReport { exported, failed })
+) -> Result<(), String> {
+    let files = services.files();
+    tauri::async_runtime::spawn_blocking(move || files.release_output_directory(&directory))
+        .await
+        .map_err(|error| format!("释放输出目录权限失败：{error}"))?
 }
 
 #[cfg(any(target_os = "android", test))]
@@ -252,21 +230,6 @@ pub async fn stage_source_for_task(
     tauri::async_runtime::spawn_blocking(move || files.stage_source(&source_path, &extension))
         .await
         .map_err(|e| format!("暂存文件失败: {e}"))?
-}
-
-#[cfg(target_os = "android")]
-#[tauri::command]
-pub async fn export_output(
-    services: State<'_, RuntimeServices>,
-    source_path: String,
-    destination_path: String,
-) -> Result<(), String> {
-    let files = services.files();
-    tauri::async_runtime::spawn_blocking(move || {
-        files.export_output(&source_path, &destination_path)
-    })
-    .await
-    .map_err(|e| format!("导出文件失败: {e}"))?
 }
 
 #[tauri::command]

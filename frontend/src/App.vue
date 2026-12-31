@@ -13,10 +13,14 @@ import TypesetPanel from "./components/TypesetPanel.vue";
 import { useTypeset } from "./composables/useTypeset";
 import DropZone from "./components/DropZone.vue";
 import SettingSlider from "./components/SettingSlider.vue";
-import SideNav from "./components/SideNav.vue";
+import AppHeader from "./components/AppHeader.vue";
+import AppIcon from "./components/AppIcon.vue";
+import { sectionIconName } from "./icons";
 import TaskLogPanel from "./components/TaskLogPanel.vue";
 import TaskResultPanel from "./components/TaskResultPanel.vue";
-import { usePersistentState } from "./composables/usePersistentState";
+import { compareVersions, latestFallbackVersion, normalizeVersion } from "./composables/updateVersion";
+import { createPersistentState, usePersistentState } from "./composables/usePersistentState";
+import { changeAndroidOutputDirectory } from "./composables/outputDirectory";
 import { isMobileFrontendMode, useTaskBridge } from "./composables/useTaskBridge";
 import { normalizeTaskResult, TASK_TYPES } from "./types";
 import type {
@@ -39,8 +43,6 @@ import type {
   ThemeMode,
   UpdateCheckState,
 } from "./types";
-
-type MasonryCardKey = "task-config" | "font-panel" | "metadata-editor" | "typeset-book" | "typeset-settings" | "file-queue" | "task-log" | "task-result";
 
 type WireTaskType = NonNullable<NonNullable<TaskRequest["runTask"]>["taskType"]>;
 
@@ -92,7 +94,7 @@ const sectionItems: Array<{
     { key: "image_to_webp", label: "图片转 WebP", description: "转换 JPG、PNG、BMP 并同步引用" },
     { key: "edit_metadata", label: "元数据编辑", description: "逐本读取并编辑书籍信息，也可单独更换封面" },
     { key: "chinese_convert", label: "简繁转换", description: "简体与繁体文本双向转换" },
-    { key: "typeset", label: "书籍精排", description: "将 TXT 或 EPUB 排成新书" },
+    { key: "typeset", label: "书籍简排", description: "将 TXT 或 EPUB 排成新书" },
     { key: "settings", label: "设置", description: "更新、偏好与历史记录" },
     { key: "about", label: "关于", description: "统计、能力范围与路径" },
   ];
@@ -139,6 +141,17 @@ const overviewGroups = computed(() =>
       .map((taskType) => sectionItems.find((item) => item.key === taskType))
       .filter((item): item is (typeof sectionItems)[number] => Boolean(item)),
   })).filter((group) => group.items.length > 0),
+);
+const toolGroups = computed(() =>
+  overviewGroups.value.map((group) => ({
+    label: group.label,
+    description: group.description,
+    items: group.items.map((item) => ({
+      key: item.key,
+      label: item.label,
+      description: item.description,
+    })),
+  })),
 );
 
 const fontTargetTaskTypes: TaskType[] = ["encrypt_font", "decrypt_font"];
@@ -260,8 +273,6 @@ const defaultTaskAggregateStats: TaskAggregateStats = {
 const {
   collectEpubFiles,
   exportLog,
-  exportOutput,
-  exportResultsToDirectory,
   stageSourceForTask,
   takeOpenedSources,
   getLogPath,
@@ -270,7 +281,8 @@ const {
   isTauriRuntime,
   listFontTargetsBatch,
   openPath,
-  pickExportDirectory,
+  pickAndroidOutputDirectory,
+  releaseAndroidOutputDirectory,
   platformCapabilities,
   pruneCache,
   readImagePreview,
@@ -283,8 +295,7 @@ const {
 const isMobile = computed(() => {
   const capabilities = platformCapabilities.value;
   return (
-    capabilities.requiresOutputExport
-    || capabilities.platform === "android"
+    capabilities.platform === "android"
     || isMobileFrontendMode
   );
 });
@@ -381,6 +392,11 @@ const normalizeOutputDirectoryMap = (value: unknown): TaskOutputDirectoryMap => 
     ...Object.fromEntries(
       taskSections.map((taskType) => {
         const candidate = raw[taskType];
+        if (candidate && typeof candidate === "object"
+          && typeof candidate.uri === "string" && candidate.uri.startsWith("content://")
+          && typeof candidate.name === "string") {
+          return [taskType, { uri: candidate.uri, name: candidate.name }];
+        }
         return [taskType, typeof candidate === "string" ? candidate : ""];
       }),
     ),
@@ -400,6 +416,7 @@ const normalizeTaskHistory = (value: unknown): TaskHistoryEntry[] => {
         taskSections.includes((entry as Partial<TaskHistoryEntry>).taskType as TaskType),
     )
     .map((entry) => {
+      if (isMobile.value) return { ...entry, outputs: [], firstOutput: null };
       const outputs = Array.isArray(entry.outputs)
         ? entry.outputs.filter(
           (path): path is string => typeof path === "string" && path.length > 0,
@@ -457,10 +474,12 @@ const activeSection = usePersistentState<SectionKey>(
   "overview",
   normalizeSectionKey,
 );
-const outputDirs = usePersistentState<TaskOutputDirectoryMap>(
+const outputBusy = ref(true);
+const { state: outputDirs, commit: commitOutputDirs } = createPersistentState<TaskOutputDirectoryMap>(
   "epub-tool.output-dirs",
   createOutputDirectoryMap(),
   normalizeOutputDirectoryMap,
+  () => { outputBusy.value = false; },
 );
 const settings = usePersistentState<AppSettings>(
   "epub-tool.settings",
@@ -568,25 +587,12 @@ const taskResultByType = ref<Record<TaskType, TaskResult | null>>(
 );
 const progress = ref(0);
 const taskRunning = ref(false);
-const batchExporting = ref(false);
+const outputError = ref("");
 let cachePruneTimer = 0;
 const studio = useTypeset();
 watch(() => taskFilesByType.value.typeset.map(file => file.path), paths => studio.discardRemoved(paths));
 const retainedCachePaths = (): string[] => {
   const retained = new Set<string>();
-  for (const entry of taskHistory.value) {
-    for (const output of entry.outputs ?? []) {
-      retained.add(output);
-    }
-    if (entry.firstOutput) {
-      retained.add(entry.firstOutput);
-    }
-  }
-  for (const result of Object.values(taskResultByType.value)) {
-    for (const output of result?.outputs ?? []) {
-      retained.add(output);
-    }
-  }
   for (const queue of Object.values(taskFilesByType.value)) {
     for (const item of queue) {
       retained.add(item.path);
@@ -597,7 +603,6 @@ const retainedCachePaths = (): string[] => {
   }
   for (const font of studio.settings.fonts) retained.add(font.path);
   for (const path of studio.presets.fontPaths.value) retained.add(path);
-  for (const image of studio.legacyImages.value) retained.add(image.path);
   for (const images of studio.imagesByPath.values()) {
     for (const image of images) retained.add(image.path);
   }
@@ -707,211 +712,47 @@ const defaultPersistedStorePaths = [
   },
 ];
 
-const masonryBoardRef = ref<HTMLElement | null>(null);
-const masonryBoardWidth = ref(0);
 const workspaceRef = ref<HTMLElement | null>(null);
-const workspaceContentRef = ref<HTMLElement | null>(null);
-const sideNavShellRef = ref<HTMLElement | null>(null);
-const sideNavContentRef = ref<HTMLElement | null>(null);
-const workspaceScrollbarTrackRef = ref<HTMLElement | null>(null);
-const sideNavScrollbarTrackRef = ref<HTMLElement | null>(null);
+const outputMenuRef = ref<HTMLDetailsElement | null>(null);
 
-const workspaceScrollbarVisible = ref(false);
-const workspaceScrollbarThumbHeight = ref(0);
-const workspaceScrollbarThumbTop = ref(0);
-
-const sideNavScrollbarVisible = ref(false);
-const sideNavScrollbarThumbHeight = ref(0);
-const sideNavScrollbarThumbTop = ref(0);
-
-let masonryResizeObserver: ResizeObserver | null = null;
-let customScrollbarResizeObserver: ResizeObserver | null = null;
-let masonryMeasurementFrame = 0;
-let customScrollbarAnimationFrame = 0;
-const SCROLLBAR_AUTO_HIDE_DELAY = 500;
-let customScrollbarHideTimer: number | null = null;
-
-const clearScrollbarHideTimer = () => {
-  if (customScrollbarHideTimer !== null && typeof window !== "undefined") {
-    window.clearTimeout(customScrollbarHideTimer);
+const closeOutputMenu = () => {
+  if (outputMenuRef.value) {
+    outputMenuRef.value.open = false;
   }
-  customScrollbarHideTimer = null;
 };
 
-const scheduleScrollbarHide = () => {
-  if (typeof window === "undefined") {
+const selectSection = async (section: SectionKey) => {
+  closeOutputMenu();
+  if (activeSection.value === section) {
     return;
   }
-  clearScrollbarHideTimer();
-  customScrollbarHideTimer = window.setTimeout(() => {
-    customScrollbarHideTimer = null;
-    workspaceScrollbarVisible.value = false;
-    sideNavScrollbarVisible.value = false;
-  }, SCROLLBAR_AUTO_HIDE_DELAY);
-};
-const observeMasonryBoard = () => {
-  masonryResizeObserver?.disconnect();
-  if (masonryBoardRef.value) masonryResizeObserver?.observe(masonryBoardRef.value);
-  scheduleMasonryBoardMeasurement();
+  activeSection.value = section;
+  await nextTick();
+  workspaceRef.value?.scrollTo({ top: 0, behavior: "auto" });
 };
 
-const measureMasonryBoard = () => {
-  const width = masonryBoardRef.value?.clientWidth ?? 0;
-  if (masonryBoardWidth.value !== width) masonryBoardWidth.value = width;
-};
-
-const scheduleMasonryBoardMeasurement = () => {
-  if (typeof window === "undefined") {
-    measureMasonryBoard();
+const handleDocumentPointerDown = (event: PointerEvent) => {
+  if (!outputMenuRef.value?.open) {
     return;
   }
-  if (masonryMeasurementFrame) return;
-  masonryMeasurementFrame = window.requestAnimationFrame(() => {
-    masonryMeasurementFrame = 0;
-    measureMasonryBoard();
-  });
-};
-
-const clampScrollbarThumb = (value: number, min: number, max: number) =>
-  Math.min(Math.max(value, min), max);
-
-const updateCustomScrollbar = (
-  element: HTMLElement | null,
-  trackElement: HTMLElement | null,
-  thumbHeightRef: { value: number },
-  thumbTopRef: { value: number },
-  visibleRef: { value: boolean },
-  fromScroll = false,
-) => {
-  if (!element || typeof window === "undefined") {
-    if (thumbHeightRef.value !== 0) {
-      thumbHeightRef.value = 0;
-    }
-    if (thumbTopRef.value !== 0) {
-      thumbTopRef.value = 0;
-    }
-    if (visibleRef.value) {
-      visibleRef.value = false;
-    }
-    return;
-  }
-
-  const { scrollTop, scrollHeight, clientHeight } = element;
-  const trackHeight = trackElement?.clientHeight ?? 0;
-  const overflow = scrollHeight - clientHeight;
-
-  if (overflow <= 1 || clientHeight <= 0 || trackHeight <= 0) {
-    if (thumbHeightRef.value !== 0) {
-      thumbHeightRef.value = 0;
-    }
-    if (thumbTopRef.value !== 0) {
-      thumbTopRef.value = 0;
-    }
-    if (visibleRef.value) {
-      visibleRef.value = false;
-    }
-    return;
-  }
-
-  const rawThumbHeight = (clientHeight / scrollHeight) * trackHeight;
-  const thumbHeight = clampScrollbarThumb(rawThumbHeight, 36, trackHeight);
-  const maxThumbTravel = Math.max(trackHeight - thumbHeight, 0);
-  const scrollRatio = Math.min(Math.max(scrollTop / Math.max(overflow, 1), 0), 1);
-  const thumbTop = maxThumbTravel * scrollRatio;
-  if (thumbHeightRef.value !== thumbHeight) {
-    thumbHeightRef.value = thumbHeight;
-  }
-  if (thumbTopRef.value !== thumbTop) {
-    thumbTopRef.value = thumbTop;
-  }
-  if (fromScroll) {
-    visibleRef.value = true;
-    scheduleScrollbarHide();
+  const target = event.target;
+  if (target instanceof Node && !outputMenuRef.value.contains(target)) {
+    closeOutputMenu();
   }
 };
 
-const updateWorkspaceScrollbar = (fromScroll = false) => {
-  updateCustomScrollbar(
-    workspaceRef.value,
-    workspaceScrollbarTrackRef.value,
-    workspaceScrollbarThumbHeight,
-    workspaceScrollbarThumbTop,
-    workspaceScrollbarVisible,
-    fromScroll,
-  );
-};
-
-const updateSideNavScrollbar = (fromScroll = false) => {
-  updateCustomScrollbar(
-    sideNavShellRef.value,
-    sideNavScrollbarTrackRef.value,
-    sideNavScrollbarThumbHeight,
-    sideNavScrollbarThumbTop,
-    sideNavScrollbarVisible,
-    fromScroll,
-  );
-};
-
-const handleSideNavScroll = () => {
-  updateSideNavScrollbar(true);
-};
-
-const handleWorkspaceScroll = () => {
-  updateWorkspaceScrollbar(true);
-};
-
-const updateAllCustomScrollbars = () => {
-  updateWorkspaceScrollbar();
-  updateSideNavScrollbar();
-};
-
-const scheduleCustomScrollbarUpdate = () => {
-  if (typeof window === "undefined") {
-    updateAllCustomScrollbars();
-    return;
+const handleDocumentKeydown = (event: KeyboardEvent) => {
+  if (event.key === "Escape" && outputMenuRef.value?.open) {
+    closeOutputMenu();
   }
-  if (customScrollbarAnimationFrame) {
-    return;
-  }
-  customScrollbarAnimationFrame = window.requestAnimationFrame(() => {
-    customScrollbarAnimationFrame = 0;
-    updateAllCustomScrollbars();
-  });
 };
 
 settings.value = normalizeSettings(settings.value);
 fontDecryptSettings.value = normalizeFontDecryptSettings(fontDecryptSettings.value);
-outputDirs.value = {
-  ...createOutputDirectoryMap(),
-  ...(outputDirs.value ?? {}),
-};
 taskAggregateStats.value = {
   ...defaultTaskAggregateStats,
   ...(taskAggregateStats.value ?? {}),
 };
-
-if (typeof window !== "undefined") {
-  const legacyOutputDirKey = "epub-tool.output-dir";
-  const hasTaskSpecificOutputDir = taskSections.some((taskType) =>
-    Boolean(outputDirs.value[taskType]),
-  );
-
-  if (!hasTaskSpecificOutputDir) {
-    try {
-      const rawLegacyOutputDir = window.localStorage.getItem(legacyOutputDirKey);
-      if (rawLegacyOutputDir) {
-        const parsedLegacyOutputDir = JSON.parse(rawLegacyOutputDir);
-        if (typeof parsedLegacyOutputDir === "string" && parsedLegacyOutputDir.trim()) {
-          outputDirs.value = createTaskRecord(() => parsedLegacyOutputDir);
-        }
-      }
-    } catch {
-      // 忽略旧版单值配置解析失败，继续使用当前默认值。
-    }
-  }
-
-  window.localStorage.removeItem(legacyOutputDirKey);
-}
 
 const hasAggregateStats = Object.values(taskAggregateStats.value).some((value) => value > 0);
 if (!hasAggregateStats && taskHistory.value.length > 0) {
@@ -967,15 +808,29 @@ const isTaskSection = computed(() =>
 const activeTask = computed<TaskType | null>(() =>
   isTaskSection.value ? (activeSection.value as TaskType) : null,
 );
-const outputDir = computed<string>({
-  get: () => (activeTask.value ? outputDirs.value[activeTask.value] : ""),
-  set: (value) => {
-    if (!activeTask.value) {
-      return;
+const outputLocation = (task: TaskType) => {
+  const directory = outputDirs.value[task];
+  if (isMobile.value) return typeof directory === "object" ? directory.uri : "";
+  return typeof directory === "string" ? directory : "";
+};
+const outputLabel = (task: TaskType) => {
+  const directory = outputDirs.value[task];
+  if (!isMobile.value) return outputLocation(task) || "源文件同级目录";
+  if (typeof directory === "string") return "下载/EpubTool";
+  const storage = "content://com.android.externalstorage.documents/tree/";
+  if (directory.uri.startsWith(storage)) {
+    try {
+      const path = decodeURIComponent(directory.uri.slice(storage.length));
+      return path.replace(/^primary:/, "内部存储/");
+    } catch {
+      return directory.name;
     }
-    outputDirs.value[activeTask.value] = value;
-  },
-});
+  }
+  return directory.name;
+};
+const outputDir = computed(() => activeTask.value ? outputLocation(activeTask.value) : "");
+const outputDirLabel = computed(() => activeTask.value ? outputLabel(activeTask.value) : "");
+watch(activeTask, () => { outputError.value = ""; });
 const files = computed<QueuedFile[]>({
   get: () => (activeTask.value ? taskFilesByType.value[activeTask.value] : []),
   set: (value) => {
@@ -1011,24 +866,6 @@ const result = computed<TaskResult | null>({
     }
   },
 });
-const masonryColumnsCount = computed(() => masonryBoardWidth.value >= 760 ? 2 : 1);
-
-const masonryColumns = computed<MasonryCardKey[][]>(() => {
-  const taskPanels: MasonryCardKey[] = [];
-  if (isFontTargetTask(activeTask.value)) taskPanels.push("font-panel");
-  if (activeTask.value === "edit_metadata") taskPanels.push("metadata-editor");
-  if (activeTask.value === "typeset") {
-    taskPanels.push("typeset-book", "typeset-settings");
-  }
-  if (masonryColumnsCount.value === 1) {
-    return [["task-config", "file-queue", ...taskPanels, "task-result", "task-log"]];
-  }
-  return [
-    ["task-config", ...taskPanels, "task-log"],
-    ["file-queue", "task-result"],
-  ];
-});
-
 const activeTaskDescription = computed(() => {
   switch (activeTask.value) {
     case "reformat_epub":
@@ -1061,7 +898,7 @@ const outputDirectorySummary = computed(() =>
   taskSections.map((taskType) => ({
     taskType,
     label: formatTaskType(taskType),
-    path: outputDirs.value[taskType] || "源文件同级目录",
+    path: outputLabel(taskType),
   })),
 );
 const aboutStats = computed(() => taskAggregateStats.value);
@@ -1195,6 +1032,44 @@ const activeFontLoadState = computed<FontLoadState | null>(() =>
   activeTask.value ? fontLoadByTask.value[activeTask.value] : null,
 );
 
+const hasTaskConfig = computed(() =>
+  ["image_compress", "webp_to_img", "image_to_webp", "chinese_convert"].includes(activeTask.value ?? ""),
+);
+const canRunTask = computed(
+  () =>
+    !taskRunning.value
+    && !outputBusy.value
+    && !(activeTask.value === "typeset" && studio.busy.value)
+    && !isViewingFontLoad.value
+    && files.value.length > 0
+    && !(activeTask.value === "edit_metadata" && files.value.some((file) => file.metadataStatus === "loading" || file.metadataStatus === "error"))
+    && !(activeTask.value === "decrypt_font" && !platformCapabilities.value.supportsFontOcr),
+);
+const runButtonLabel = computed(() => {
+  if (taskRunning.value) {
+    return isViewingRunningTask.value ? "处理中…" : "其他任务处理中";
+  }
+  if (isViewingFontLoad.value) {
+    return "正在读取字体…";
+  }
+  return "开始处理";
+});
+const commandSummary = computed(() => {
+  if (isViewingRunningTask.value) {
+    return "正在处理当前队列";
+  }
+  if (taskRunning.value) {
+    return "其他任务处理中";
+  }
+  if (isViewingFontLoad.value) {
+    return "正在读取字体列表";
+  }
+  if (files.value.length === 0) {
+    return "先添加文件，再开始处理";
+  }
+  return `${files.value.length} 个文件 · ${taskStatus.value}`;
+});
+
 const activeTitle = computed(() => {
   switch (activeSection.value) {
     case "overview":
@@ -1220,7 +1095,7 @@ const activeTitle = computed(() => {
     case "chinese_convert":
       return "简繁转换";
     case "typeset":
-      return "书籍精排";
+      return "书籍简排";
     case "edit_metadata":
       return "元数据编辑";
     case "settings":
@@ -1396,33 +1271,6 @@ const toErrorMessage = (error: unknown, fallback: string): string => {
   return fallback;
 };
 
-const normalizeVersion = (value: string): string => value.trim().replace(/^v/i, "");
-
-const compareVersions = (left: string, right: string): number => {
-  const leftParts = normalizeVersion(left)
-    .split(/[^0-9]+/)
-    .filter(Boolean)
-    .map((item) => Number.parseInt(item, 10));
-  const rightParts = normalizeVersion(right)
-    .split(/[^0-9]+/)
-    .filter(Boolean)
-    .map((item) => Number.parseInt(item, 10));
-  const length = Math.max(leftParts.length, rightParts.length);
-
-  for (let index = 0; index < length; index += 1) {
-    const leftValue = leftParts[index] ?? 0;
-    const rightValue = rightParts[index] ?? 0;
-    if (leftValue > rightValue) {
-      return 1;
-    }
-    if (leftValue < rightValue) {
-      return -1;
-    }
-  }
-
-  return 0;
-};
-
 const getContainingDirectory = (path: string): string => {
   const normalized = path.replace(/[\\/]+$/, "");
   const lastForwardSlash = normalized.lastIndexOf("/");
@@ -1555,11 +1403,7 @@ const fetchFallbackRelease = async (): Promise<ReleaseLookup> => {
   const payload = (await response.json()) as {
     versions?: Array<{ version?: string }>;
   };
-  const versions = (payload.versions ?? [])
-    .map((entry) => normalizeVersion(entry.version ?? ""))
-    .filter((version) => /^\d+(?:\.\d+)*$/.test(version))
-    .sort(compareVersions);
-  const latest = versions[versions.length - 1];
+  const latest = latestFallbackVersion(payload.versions ?? []);
   if (!latest) {
     throw new Error("备用更新接口没有可用版本");
   }
@@ -1719,23 +1563,50 @@ const scanInputDirectory = async () => {
   }
 };
 
-const pickOutputDirectory = async () => {
-  if (!isTauriRuntime()) {
+const setOutputDirectory = async (task: TaskType, next: TaskOutputDirectoryMap[TaskType]) => {
+  if (!isMobile.value) {
+    outputDirs.value[task] = next;
     return;
   }
+  await changeAndroidOutputDirectory(
+    outputDirs.value, task, next, commitOutputDirs, releaseAndroidOutputDirectory,
+  );
+};
 
-  const selected = await open({
-    directory: true,
-    multiple: false,
-  });
+const chooseOutputDirectory = async (task: TaskType): Promise<boolean> => {
+  const selected = isMobile.value
+    ? await pickAndroidOutputDirectory()
+    : await open({ directory: true, multiple: false });
+  if (!selected) return false;
+  await setOutputDirectory(task, selected);
+  return true;
+};
 
-  if (typeof selected === "string") {
-    outputDir.value = selected;
+const pickOutputDirectory = async () => {
+  const task = activeTask.value;
+  if (!task || !isTauriRuntime() || outputBusy.value || taskRunning.value) return;
+  outputBusy.value = true;
+  outputError.value = "";
+  try {
+    await chooseOutputDirectory(task);
+  } catch (error) {
+    outputError.value = toErrorMessage(error, "无法选择输出目录");
+  } finally {
+    outputBusy.value = false;
   }
 };
 
-const resetOutput = () => {
-  outputDir.value = "";
+const resetOutput = async () => {
+  if (!activeTask.value || outputBusy.value || taskRunning.value) return;
+  outputBusy.value = true;
+  outputError.value = "";
+  try {
+    await setOutputDirectory(activeTask.value, "");
+  } catch (error) {
+    outputError.value = toErrorMessage(error, "无法恢复默认输出目录");
+  } finally {
+    outputBusy.value = false;
+  }
 };
 
 const releaseCoverPreview = (file: QueuedFile) => {
@@ -2006,9 +1877,8 @@ const buildRequest = (taskType: TaskType, requestId: string): TaskRequest => {
     requestId,
     runTask,
   };
-  if (!isMobile.value && outputDirs.value[taskType]) {
-    runTask.outputDir = outputDirs.value[taskType];
-  }
+  const directory = outputLocation(taskType);
+  if (directory) runTask.outputDir = directory;
 
   if (isFontTargetTask(taskType)) {
     runTask.options = {
@@ -2220,7 +2090,7 @@ const formatTaskType = (taskType: TaskType): string => {
     case "image_to_webp":
       return "图片转 WebP";
     case "typeset":
-      return "书籍精排";
+      return "书籍简排";
     case "edit_metadata":
       return "元数据编辑";
     case "chinese_convert":
@@ -2237,7 +2107,7 @@ const formatHistoryTime = (value: string): string =>
   }).format(new Date(value));
 
 const rememberTask = (taskType: TaskType, taskResult: TaskResult) => {
-  const outputs = [...taskResult.outputs];
+  const outputs = isMobile.value ? [] : [...taskResult.outputs];
   const entry: TaskHistoryEntry = {
     id: crypto.randomUUID(),
     createdAt: new Date().toISOString(),
@@ -2466,6 +2336,7 @@ const runSelectedTask = async () => {
     !taskType
     || taskFilesByType.value[taskType].length === 0
     || taskRunning.value
+    || outputBusy.value
   ) {
     return;
   }
@@ -2476,33 +2347,37 @@ const runSelectedTask = async () => {
     return;
   }
 
-  const configuredOutputDir = outputDirs.value[taskType];
-  if (!isMobile.value && configuredOutputDir && isTauriRuntime()) {
-    try {
+  const configuredOutputDir = outputLocation(taskType);
+  outputBusy.value = true;
+  outputError.value = "";
+  try {
+    if (configuredOutputDir) {
       await validateOutputDirectory(configuredOutputDir);
-    } catch (error) {
-      outputDirs.value[taskType] = "";
-      const reason = toErrorMessage(error, "输出目录不可用。");
-      const message = `输出目录不可用：${configuredOutputDir}；${reason} 已恢复为默认输出目录（源文件同级目录）。`;
-      taskLogsByType.value[taskType] = [
-        {
-          event: "task.validation.error",
-          taskId: "local",
-          status: "error",
-          progress: 0,
-          message,
-          totalFiles,
-          level: "error",
-        },
-      ];
-      taskStatus.value = "输出目录无效，详情已写入处理日志";
-      return;
     }
+  } catch (error) {
+    const reason = toErrorMessage(error, "输出目录不可用。");
+    if (!isMobile.value) outputDirs.value[taskType] = "";
+    const message = isMobile.value
+      ? `${reason} 请在输出设置中重新选择目录，或恢复默认。`
+      : `输出目录不可用：${configuredOutputDir}；${reason} 已恢复为默认输出目录（源文件同级目录）。`;
+    taskLogsByType.value[taskType] = [
+      { event: "task.validation.error", taskId: "local", status: "error", progress: 0, message, totalFiles, level: "error" },
+    ];
+    if (activeTask.value !== taskType) return;
+    outputError.value = message;
+    taskStatus.value = "输出目录无效，详情已写入处理日志";
+    if (isMobile.value && outputMenuRef.value) outputMenuRef.value.open = true;
+    return;
+  } finally {
+    outputBusy.value = false;
   }
+  if (activeTask.value !== taskType || !canRunTask.value) return;
 
   if (isFontTargetTask(taskType)) {
     taskStatus.value = "正在读取字体列表…";
+    const directory = outputLocation(taskType);
     await loadFontFamilies({ taskType });
+    if (activeTask.value !== taskType || !canRunTask.value || outputLocation(taskType) !== directory) return;
   }
 
   const context: TaskRunContext = {
@@ -2538,8 +2413,6 @@ const runSelectedTask = async () => {
     rememberTask(taskType, taskResult);
     maybeOpenFollowUpTargets(taskResult);
     taskStatus.value = taskResult.ok ? "任务完成" : "任务结束，但存在失败项";
-    await nextTick();
-    scheduleCustomScrollbarUpdate();
   } catch (error) {
     flushTaskEvents();
     const message = toErrorMessage(error, "执行过程中出现未知错误");
@@ -2596,59 +2469,12 @@ const exportTaskLog = async () => {
 };
 
 const openOutputFolder = async (path: string) => {
+  if (!platformCapabilities.value.supportsOpenPath) return;
   try {
-    if (!isMobile.value) {
-      await openPath(getContainingDirectory(path));
-      return;
-    }
-    const destination = await save({ defaultPath: path.split(/[\\/]/).pop() || "processed.epub", filters: [{ name: "EPUB", extensions: ["epub"] }] });
-    if (typeof destination === "string") {
-      await exportOutput(path, destination);
-      taskStatus.value = "处理结果已导出";
-    }
-  } catch (error) { taskStatus.value = toErrorMessage(error, "导出失败"); }
-};
-
-const exportOutputsToDirectory = async (outputs: string[]) => {
-  if (!isMobile.value || outputs.length === 0 || batchExporting.value) {
-    return;
-  }
-  batchExporting.value = true;
-  try {
-    const directory = await pickExportDirectory();
-    if (!directory) {
-      return;
-    }
-    const report = await exportResultsToDirectory(directory, outputs);
-    taskStatus.value = report.failed.length
-      ? `已导出 ${report.exported} 项，${report.failed.length} 项失败`
-      : `已导出 ${report.exported} 项结果`;
+    await openPath(getContainingDirectory(path));
   } catch (error) {
-    taskStatus.value = toErrorMessage(error, "批量导出失败");
-  } finally {
-    batchExporting.value = false;
+    taskStatus.value = toErrorMessage(error, "打开输出文件夹失败");
   }
-};
-
-const exportAllResults = () => {
-  const taskType = activeTask.value;
-  if (!taskType) {
-    return;
-  }
-  void exportOutputsToDirectory(taskResultByType.value[taskType]?.outputs ?? []);
-};
-
-const exportHistoryEntry = (entry: TaskHistoryEntry) => {
-  if (!isMobile.value) {
-    if (entry.firstOutput) {
-      void openOutputFolder(entry.firstOutput);
-    }
-    return;
-  }
-  const outputs = entry.outputs?.length
-    ? entry.outputs
-    : entry.firstOutput ? [entry.firstOutput] : [];
-  void exportOutputsToDirectory(outputs);
 };
 
 const toggleFontFamily = (filePath: string, family: string) => {
@@ -2697,54 +2523,12 @@ watch(activeSection, (section) => {
   }
 }, { flush: "post" });
 
-watch(masonryBoardRef, observeMasonryBoard, { flush: "post" });
-
-watch(() => workspaceRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
-watch(() => sideNavShellRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
-watch(() => workspaceContentRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
-watch(() => sideNavContentRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
-watch(() => workspaceScrollbarTrackRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
-watch(() => sideNavScrollbarTrackRef.value, async () => {
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
-}, { flush: "post" });
-
 watch(
   () => files.value.map((item) => item.path).join("|"),
   async () => {
     ensureSelectedFile();
     await nextTick();
-    scheduleCustomScrollbarUpdate();
   },
-);
-
-watch(
-  () => [logs.value.length, activeSection.value, activeTask.value],
-  async () => {
-    await nextTick();
-    scheduleCustomScrollbarUpdate();
-  },
-  { flush: "post" },
 );
 
 watch(
@@ -2779,11 +2563,12 @@ watch(
 
 let unlistenOpened: (() => void) | null = null;
 let unlistenDrop: (() => void) | null = null;
-let removeViewportResizeListener: (() => void) | null = null;
 
 onMounted(async () => {
   if (typeof window !== "undefined") {
     document.addEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
+    document.addEventListener("pointerdown", handleDocumentPointerDown);
+    document.addEventListener("keydown", handleDocumentKeydown);
 
     if (systemThemeMediaQuery) {
       syncSystemTheme();
@@ -2799,41 +2584,8 @@ onMounted(async () => {
         };
       }
     }
-
-    const handleViewportResize = () => {
-      scheduleMasonryBoardMeasurement();
-      scheduleCustomScrollbarUpdate();
-    };
-    window.addEventListener("resize", handleViewportResize);
-    removeViewportResizeListener = () => {
-      window.removeEventListener("resize", handleViewportResize);
-    };
-
-    if (typeof ResizeObserver !== "undefined") {
-      masonryResizeObserver = new ResizeObserver(scheduleMasonryBoardMeasurement);
-      customScrollbarResizeObserver = new ResizeObserver(() => {
-        scheduleCustomScrollbarUpdate();
-      });
-    }
   }
 
-  observeMasonryBoard();
-  sideNavShellRef.value?.addEventListener("scroll", handleSideNavScroll, { passive: true });
-  workspaceRef.value?.addEventListener("scroll", handleWorkspaceScroll, { passive: true });
-  if (customScrollbarResizeObserver) {
-    if (sideNavShellRef.value) {
-      customScrollbarResizeObserver.observe(sideNavShellRef.value);
-    }
-    if (sideNavContentRef.value) {
-      customScrollbarResizeObserver.observe(sideNavContentRef.value);
-    }
-    if (workspaceRef.value) {
-      customScrollbarResizeObserver.observe(workspaceRef.value);
-    }
-    if (workspaceContentRef.value) {
-      customScrollbarResizeObserver.observe(workspaceContentRef.value);
-    }
-  }
   aboutAnimatedStats.value = { ...aboutStats.value };
   if (isTauriRuntime()) {
     try {
@@ -2870,8 +2622,6 @@ onMounted(async () => {
   }
 
   if (!isTauriRuntime()) {
-    await nextTick();
-    scheduleCustomScrollbarUpdate();
     return;
   }
   if (isMobile.value) {
@@ -2902,8 +2652,6 @@ onMounted(async () => {
       dragActive.value = false;
     });
   }
-  await nextTick();
-  scheduleCustomScrollbarUpdate();
 });
 
 onBeforeUnmount(() => {
@@ -2915,32 +2663,18 @@ onBeforeUnmount(() => {
   if (aboutAnimationFrame && typeof window !== "undefined") {
     window.cancelAnimationFrame(aboutAnimationFrame);
   }
-  if (customScrollbarAnimationFrame && typeof window !== "undefined") {
-    window.cancelAnimationFrame(customScrollbarAnimationFrame);
-    customScrollbarAnimationFrame = 0;
-  }
   if (taskEventFlushFrame && typeof window !== "undefined") {
     window.cancelAnimationFrame(taskEventFlushFrame);
     taskEventFlushFrame = 0;
   }
   pendingTaskEvents.length = 0;
-  removeViewportResizeListener?.();
   removeSystemThemeListener?.();
   removeSystemThemeListener = null;
-  masonryResizeObserver?.disconnect();
-  masonryResizeObserver = null;
-  if (masonryMeasurementFrame && typeof window !== "undefined") {
-    window.cancelAnimationFrame(masonryMeasurementFrame);
-    masonryMeasurementFrame = 0;
-  }
   if (typeof document !== "undefined") {
     document.removeEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
+    document.removeEventListener("pointerdown", handleDocumentPointerDown);
+    document.removeEventListener("keydown", handleDocumentKeydown);
   }
-  sideNavShellRef.value?.removeEventListener("scroll", handleSideNavScroll);
-  workspaceRef.value?.removeEventListener("scroll", handleWorkspaceScroll);
-  clearScrollbarHideTimer();
-  customScrollbarResizeObserver?.disconnect();
-  customScrollbarResizeObserver = null;
   unlistenDrop?.();
   unlistenOpened?.();
 });
@@ -2951,25 +2685,12 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 <template>
   <div class="app-shell">
     <a class="skip-link" href="#main-content">跳转到主内容</a>
-    <div class="side-nav-frame">
-      <div ref="sideNavShellRef" class="side-nav-shell">
-        <div ref="sideNavContentRef">
-          <SideNav :active="activeSection" :items="availableSections" :engine-status="engineStatus"
-            :engine-status-label="engineStatusLabel" @select="activeSection = $event" />
-        </div>
-      </div>
-      <div ref="sideNavScrollbarTrackRef" class="custom-scrollbar custom-scrollbar-side"
-        :class="{ visible: sideNavScrollbarVisible }" aria-hidden="true">
-        <div class="custom-scrollbar-thumb" :style="{
-          height: `${sideNavScrollbarThumbHeight}px`,
-          transform: `translateY(${sideNavScrollbarThumbTop}px)`,
-        }" />
-      </div>
-    </div>
+    <AppHeader :active="activeSection" :items="availableSections" :groups="toolGroups"
+      @select="selectSection" />
 
     <div class="workspace-frame">
       <main id="main-content" ref="workspaceRef" class="workspace-shell" aria-labelledby="workspace-title" tabindex="0">
-        <div ref="workspaceContentRef" class="workspace">
+        <div class="workspace">
           <section v-if="updateNoticeVisible && updateStatus === 'available'"
             class="update-toast workspace-animated-block">
             <div class="update-toast-copy">
@@ -2987,10 +2708,10 @@ activeSection.value = normalizeSectionKey(activeSection.value);
             </div>
           </section>
 
-          <header class="workspace-header workspace-animated-header">
+          <header class="page-head workspace-animated-header">
             <div>
               <h1 id="workspace-title" class="content-animated-value">{{ activeTitle }}</h1>
-              <p class="muted content-animated-value">{{ activeDescription }}</p>
+              <p class="content-animated-value">{{ activeDescription }}</p>
             </div>
           </header>
 
@@ -3055,9 +2776,14 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </div>
               <div class="overview-card-grid">
                 <button v-for="item in group.items" :key="item.key" class="overview-task-card" type="button"
-                  @click="activeSection = item.key">
-                  <strong>{{ item.label }}</strong>
-                  <span>{{ item.description }}</span>
+                  @click="selectSection(item.key)">
+                  <span class="overview-task-icon" aria-hidden="true">
+                    <AppIcon :name="sectionIconName(item.key)" :size="17" />
+                  </span>
+                  <span class="overview-task-copy">
+                    <strong>{{ item.label }}</strong>
+                    <small>{{ item.description }}</small>
+                  </span>
                 </button>
               </div>
             </section>
@@ -3068,44 +2794,103 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               :file-count="files.length" @drag-state="dragActive = $event" @drop-files="handleDropZoneFiles"
               @pick-files="pickFiles" @scan-directory="scanInputDirectory" @clear="clearFiles" />
 
-            <section ref="masonryBoardRef" class="masonry-board"
-              :style="{ '--masonry-columns': String(masonryColumnsCount) }" aria-label="任务工作区">
-              <div v-for="(column, columnIndex) in masonryColumns" :key="`masonry-col-${columnIndex}`"
-                class="masonry-column">
-                <template v-for="card in column" :key="card">
-                  <article v-if="card === 'file-queue'" class="panel content-animated-block">
-                    <div class="panel-head">
-                      <div>
-                        <h2>文件队列</h2>
+            <section class="task-command-bar" aria-label="输出与执行">
+              <div class="task-command-status">
+                <span class="task-command-icon" aria-hidden="true">
+                  <AppIcon :name="sectionIconName(activeSection)" :size="18" />
+                </span>
+                <div class="task-command-copy">
+                  <strong class="content-animated-value">{{ activeTitle }}</strong>
+                  <p :title="commandSummary">{{ commandSummary }}</p>
+                </div>
+              </div>
+              <div class="task-command-actions">
+                <details ref="outputMenuRef" class="output-menu">
+                  <summary>
+                    <AppIcon name="folder" :size="16" />
+                    <span>输出设置</span>
+                  </summary>
+                  <div class="output-popover">
+                    <div>
+                      <div class="output-heading">
+                        <strong>输出设置</strong>
+                        <button class="ghost-btn output-close" type="button" aria-label="关闭输出设置"
+                          @click="closeOutputMenu">
+                          <AppIcon name="close" :size="18" />
+                        </button>
                       </div>
-                      <span class="queue-count">{{ files.length }} 个文件</span>
+                      <p class="muted">处理完成后自动保存；更换目录只影响当前任务。</p>
                     </div>
+                    <p v-if="outputError" role="alert" class="problem">{{ outputError }}</p>
+                    <div class="field output-path">
+                      <label for="floating-output-directory">输出目录</label>
+                      <input id="floating-output-directory" :value="outputDirLabel"
+                        :title="outputDirLabel" readonly type="text" />
+                    </div>
+                    <p v-if="isMobile" class="muted">默认目录会自动创建。Android 11 及以上不能直接选择存储根目录或「下载」目录，请选择或新建子文件夹。</p>
+                    <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
+                      <button class="secondary-btn" type="button" :disabled="outputBusy || taskRunning" @click="pickOutputDirectory">选择输出目录</button>
+                      <button class="secondary-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">恢复默认</button>
+                    </div>
+                  </div>
+                </details>
+                <button class="primary-btn command-run-btn" :disabled="!canRunTask" type="button"
+                  @click="runSelectedTask">
+                  <AppIcon v-if="!taskRunning && !isViewingFontLoad" name="play" :size="15" />
+                  <AppIcon v-else class="command-run-spinner" name="refresh" :size="15" />
+                  <span>{{ runButtonLabel }}</span>
+                </button>
+              </div>
+              <div v-if="isViewingRunningTask || isViewingFontLoad" class="task-progress">
+                <div class="task-progress-head">
+                  <strong>{{ visibleProgressText }}</strong><span>{{ formattedVisibleProgress }}%</span>
+                </div>
+                <div class="task-progress-track" role="progressbar" :aria-label="visibleProgressText"
+                  :aria-valuenow="visibleProgressValue">
+                  <div class="task-progress-fill" :style="{ width: `${visibleProgressValue}%` }" />
+                </div>
+                <p v-if="visibleProgressMessage" class="task-progress-message">{{ visibleProgressMessage }}</p>
+              </div>
+              <p v-if="activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr" class="task-command-note">
+                字体 OCR 解密当前不可用
+              </p>
+            </section>
 
-                    <div class="file-table">
-                      <div v-if="files.length === 0" class="empty-state">
-                        队列为空。添加文件后，文件会显示在这里。
-                      </div>
-                      <div v-for="file in files" :key="file.path" class="file-row"
-                        :class="{ active: file.path === selectedFilePath }">
-                        <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
-                          <span class="file-row-head">
-                            <strong>{{ file.name }}</strong>
-                            <span v-if="file.path === selectedFilePath" class="file-tag">当前</span>
-                            <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="file-tag">
-                              {{ studio.imagesByPath.get(file.path)?.length }} 张图片
-                            </span>
+            <div class="workbench" aria-label="任务工作区">
+              <div class="workbench-main">
+                <article class="panel content-animated-block">
+                  <div class="panel-head">
+                    <div>
+                      <h2>文件队列</h2>
+                    </div>
+                    <span class="queue-count">{{ files.length }} 个文件</span>
+                  </div>
+
+                  <div class="file-table">
+                    <div v-if="files.length === 0" class="empty-state">
+                      队列为空。添加文件后，文件会显示在这里。
+                    </div>
+                    <div v-for="file in files" :key="file.path" class="file-row"
+                      :class="{ active: file.path === selectedFilePath }">
+                      <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
+                        <span class="file-row-head">
+                          <strong>{{ file.name }}</strong>
+                          <span v-if="file.path === selectedFilePath" class="file-tag">当前</span>
+                          <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="file-tag">
+                            {{ studio.imagesByPath.get(file.path)?.length }} 张图片
                           </span>
-                          <span class="file-path">{{ file.path }}</span>
-                        </button>
-                        <button class="ghost-btn" type="button" :aria-label="`移除 ${file.name}`"
-                          @click.stop="removeFile(file.path)">
-                          移除
-                        </button>
-                      </div>
+                        </span>
+                        <span class="file-path">{{ file.path }}</span>
+                      </button>
+                      <button class="ghost-btn" type="button" :aria-label="`移除 ${file.name}`"
+                        @click.stop="removeFile(file.path)">
+                        移除
+                      </button>
                     </div>
-                  </article>
+                  </div>
+                </article>
 
-                  <article v-else-if="card === 'metadata-editor'" class="panel metadata-panel content-animated-block">
+                <article v-if="activeTask === 'edit_metadata'" class="panel metadata-panel content-animated-block">
                     <div class="panel-head">
                       <div>
                         <h2>书籍元数据</h2>
@@ -3145,14 +2930,14 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     </template>
                   </article>
 
-                  <TypesetBookPanel v-else-if="card === 'typeset-book'" :studio="studio" :path="selectedFile?.path"
+                  <TypesetBookPanel v-if="activeTask === 'typeset'" :studio="studio" :path="selectedFile?.path"
                     :mobile="isMobile" :running="taskRunning"
                     @restore="path => { queuePaths([path]); ensureSelectedFile(path); }" />
 
-                  <TypesetPanel v-else-if="card === 'typeset-settings'" :studio="studio" :mobile="isMobile"
+                  <TypesetPanel v-if="activeTask === 'typeset'" :studio="studio" :mobile="isMobile"
                     :running="taskRunning" />
 
-                  <section v-else-if="card === 'font-panel'"
+                  <section v-if="isFontTargetTask(activeTask)"
                     class="panel font-panel content-animated-block"
                     :class="{ 'font-panel-menu-open': ocrPolicyMenuOpen }">
                     <div class="panel-head">
@@ -3225,30 +3010,15 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     </div>
                   </section>
 
-                  <article v-else-if="card === 'task-config'" class="panel task-config content-animated-block"
+                  <article v-if="hasTaskConfig" class="panel task-config content-animated-block"
                     :class="{ 'task-panel-menu-open': chineseDirectionMenuOpen }">
                     <div class="panel-head">
                       <div>
-                        <h2>输出与执行</h2>
+                        <h2>处理设置</h2>
                       </div>
                     </div>
 
                     <div class="settings-stack">
-                      <p v-if="isMobile" class="muted">结果仅暂存，请及时导出。处理完成后，点击结果文件导出到保存位置。</p>
-                      <div v-else class="field">
-                        <input :value="outputDir ? `输出目录：${outputDir}` : '输出目录：源文件同级目录'"
-                          :title="outputDir || '源文件同级目录'" readonly type="text" aria-label="输出目录" />
-                      </div>
-
-                      <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
-                        <button class="secondary-btn" type="button" @click="pickOutputDirectory">
-                          选择输出目录
-                        </button>
-                        <button class="secondary-btn" type="button" :disabled="!outputDir" @click="resetOutput">
-                          重置为默认
-                        </button>
-                      </div>
-
                       <div v-if="activeTask === 'image_compress'" class="font-advanced-options">
                         <SettingSlider label="JPEG 质量" v-model="newTaskSettings.jpegQuality"
                           :display-value="formatQualityValue(newTaskSettings.jpegQuality)"
@@ -3325,43 +3095,19 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         </div>
                       </div>
 
-                      <div v-if="isViewingRunningTask || isViewingFontLoad" class="task-progress">
-                        <div class="task-progress-head">
-                          <strong class="content-animated-value">{{ visibleProgressText }}</strong>
-                          <span class="content-animated-value">{{ formattedVisibleProgress }}%</span>
-                        </div>
-                        <div class="task-progress-track" role="progressbar" :aria-label="visibleProgressText"
-                          :aria-valuenow="visibleProgressValue">
-                          <div class="task-progress-fill" :style="{ width: `${visibleProgressValue}%` }" />
-                        </div>
-                        <p v-if="visibleProgressMessage" class="task-progress-message">
-                          <span class="content-animated-value">{{ visibleProgressMessage }}</span>
-                        </p>
-                      </div>
-
-                      <p v-if="activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr" class="muted">
-                        当前平台尚未接入 ONNX Runtime，字体 OCR 解密暂不可用。
-                      </p>
-                      <button class="primary-btn wide"
-                        :disabled="taskRunning || (activeTask === 'typeset' && studio.busy.value) || isViewingFontLoad || files.length === 0 || (activeTask === 'edit_metadata' && files.some(file => file.metadataStatus === 'loading' || file.metadataStatus === 'error')) || (activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr)"
-                        type="button" @click="runSelectedTask">
-                        {{ taskRunning ? (isViewingRunningTask ? "处理中..." : "其他任务处理中...") : (isViewingFontLoad
-                          ? "正在读取字体..." : (activeTask === "decrypt_font" &&
-                            !platformCapabilities.supportsFontOcr
-                            ? "当前平台不可用" : "开始处理")) }}
-                      </button>
                     </div>
                   </article>
-
-                  <TaskResultPanel v-else-if="card === 'task-result'" :result="result" :is-mobile="isMobile"
-                    :exporting="batchExporting" @export-all="exportAllResults" @open-output="openOutputFolder" />
-
-                  <TaskLogPanel v-else-if="card === 'task-log'" :logs="logs"
-                    :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
-                    @export-log="exportTaskLog" @clear-log="clearLogs" />
-                </template>
               </div>
-            </section>
+
+              <aside class="workbench-side">
+                <TaskResultPanel :result="result" :is-mobile="isMobile"
+                  @open-output="openOutputFolder" />
+
+                <TaskLogPanel :logs="logs"
+                  :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
+                  @export-log="exportTaskLog" @clear-log="clearLogs" />
+              </aside>
+            </div>
           </template>
 
           <section v-if="activeSection === 'engine'" class="settings-panel section-animated-panel">
@@ -3400,7 +3146,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 <button class="ghost-btn settings-action-btn history-action-btn" type="button" @click="clearHistory">
                   清空历史
                 </button>
-                <p class="muted">展示本地已完成任务记录；仅保留最近 {{ historyLimit }} 条任务的结果缓存。</p>
+                <p class="muted">仅展示最近 {{ historyLimit }} 条任务记录。清空历史不会删除已保存的文件。</p>
               </div>
               <div class="history-list">
                 <div v-if="recentHistory.length === 0" class="empty-state">
@@ -3415,9 +3161,9 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       {{ entry.summary.success }}/{{ entry.summary.total }}
                     </p>
                   </div>
-                  <button v-if="entry.firstOutput || entry.outputs?.length" class="ghost-btn settings-action-btn history-action-btn" type="button"
-                    @click="exportHistoryEntry(entry)">
-                    {{ isMobile ? "导出结果" : "打开输出文件夹" }}
+                  <button v-if="!isMobile && entry.firstOutput" class="ghost-btn settings-action-btn history-action-btn" type="button"
+                    @click="openOutputFolder(entry.firstOutput)">
+                    打开输出文件夹
                   </button>
                 </div>
               </div>
@@ -3477,9 +3223,9 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   <strong>主题配色</strong>
                   <p>当前显示：{{ resolvedThemeLabel }}</p>
                 </div>
-                <div class="theme-segmented-control" role="group" aria-label="主题配色">
-                  <button v-for="option in themeModeOptions" :key="option.value" class="theme-option"
-                    :class="{ active: settings.theme === option.value }" :aria-pressed="settings.theme === option.value"
+                <div class="segmented-control theme-segmented-control" role="group" aria-label="主题配色">
+                  <button v-for="option in themeModeOptions" :key="option.value"
+                    :aria-pressed="settings.theme === option.value"
                     type="button" @click="settings.theme = option.value">
                     {{ option.label }}
                   </button>
@@ -3549,8 +3295,8 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 <span>文件导入、任务队列、处理日志与结果摘要</span>
               </article>
               <article class="about-summary-card">
-                <strong>{{ isMobile ? "结果导出" : "独立输出记忆" }}</strong>
-                <span>{{ isMobile ? "通过系统保存对话框导出处理结果" : "每个子功能分别保存默认输出目录" }}</span>
+                <strong>独立输出记忆</strong>
+                <span>每个子功能分别保存默认输出目录</span>
               </article>
             </section>
 
@@ -3571,11 +3317,11 @@ activeSection.value = normalizeSectionKey(activeSection.value);
             <article class="about-card section-animated-block">
               <div class="about-card-head">
                 <p class="eyebrow">输出规则</p>
-                <h2>{{ isMobile ? "保存处理结果" : "子功能输出目录" }}</h2>
+                <h2>子功能输出目录</h2>
               </div>
-              <p v-if="isMobile" class="muted">结果仅暂存，请及时导出；超出“历史记录条数”的缓存结果会自动清理。</p>
+              <p v-if="isMobile" class="muted">结果默认保存到「下载/EpubTool」。可在「输出设置」中为单个子功能更换目录。</p>
               <p v-else class="muted">每个子功能都会独立记住上一次输出位置，未设置时默认输出到源文件同级目录。</p>
-              <div v-if="!isMobile" class="about-path-grid">
+              <div class="about-path-grid">
                 <div v-for="item in outputDirectorySummary" :key="item.taskType" class="about-path-card">
                   <strong>{{ item.label }}</strong>
                   <p>{{ item.path }}</p>
@@ -3623,13 +3369,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
           </section>
         </div>
       </main>
-      <div ref="workspaceScrollbarTrackRef" class="custom-scrollbar custom-scrollbar-workspace"
-        :class="{ visible: workspaceScrollbarVisible }" aria-hidden="true">
-        <div class="custom-scrollbar-thumb" :style="{
-          height: `${workspaceScrollbarThumbHeight}px`,
-          transform: `translateY(${workspaceScrollbarThumbTop}px)`,
-        }" />
-      </div>
     </div>
   </div>
   <input ref="browserFileInput" :accept="activeTask === 'typeset' ? '.epub,.txt' : '.epub'" hidden multiple type="file" @change="handleBrowserFiles" />

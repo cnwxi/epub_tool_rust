@@ -129,8 +129,8 @@ message TypesetOptions {
   repeated BookEdit edits = 2;
   repeated StyleRule rules = 3;
   repeated Typeface fonts = 4;
-  // Legacy batch requests only. New clients use BookEdit.images.
-  repeated Artwork images = 5;
+  reserved 5;
+  reserved "images";
   string css = 6;
   string note_icon = 7;
   string note_css = 8;
@@ -168,6 +168,8 @@ message TypesetOptions {
   uint32 inline_width = 40;
   bool crop_full = 41;
   bool crop_header = 42;
+  bool initial_raised = 43;
+  double initial_indent = 44;
 }
 
 message ReadBookRequest {

@@ -6,12 +6,10 @@ import type { FileIssue, TaskResult } from "../types";
 const props = defineProps<{
   result: TaskResult | null;
   isMobile: boolean;
-  exporting?: boolean;
 }>();
 
 const emit = defineEmits<{
   (event: "open-output", path: string): void;
-  (event: "export-all"): void;
 }>();
 
 const summary = computed(() => props.result?.summary ?? { total: 0, success: 0, failed: 0, skipped: 0 });
@@ -65,29 +63,21 @@ const detailGroups = computed<DetailGroup[]>(() => {
         </div>
       </div>
 
-      <button v-if="isMobile && outputs.length > 0" class="secondary-btn wide task-action-btn" type="button"
-        :disabled="exporting" @click="emit('export-all')">
-        {{ exporting ? "导出中…" : "全部导出" }}
-      </button>
-
-      <p v-if="isMobile && outputs.length > 0" class="muted">
-        结果仅暂存，请及时导出；超出历史保留条数的缓存结果会自动清理。
-      </p>
-
       <div v-if="outputs.length > 0" class="result-detail-block">
         <div class="result-detail-head">
           <strong>成功</strong>
           <span class="content-animated-value">{{ outputs.length }} 项</span>
         </div>
         <div class="result-output-list">
-          <button v-for="output in outputs" :key="output" class="result-output-row success" type="button"
-            @click="emit('open-output', output)">
+          <component :is="isMobile ? 'div' : 'button'" v-for="output in outputs" :key="output"
+            class="result-output-row success" :type="isMobile ? undefined : 'button'"
+            @click="!isMobile && emit('open-output', output)">
             <div class="result-row-head">
               <strong>{{ displayName(output) }}</strong>
-              <span class="result-status-tag success">{{ isMobile ? "导出" : "成功" }}</span>
+              <span class="result-status-tag success">{{ isMobile ? "已保存" : "成功" }}</span>
             </div>
-            <span>{{ output }}</span>
-          </button>
+            <span v-if="!isMobile">{{ output }}</span>
+          </component>
         </div>
       </div>
 

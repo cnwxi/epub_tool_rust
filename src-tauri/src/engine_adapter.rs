@@ -110,7 +110,7 @@ impl TryFrom<wire::ChapterPreviewRequest> for core::ChapterPreviewRequest {
             index: value.index,
             chapter: value.chapter.ok_or("缺少预览章节")?.into(),
             language: value.language,
-            options: value.options.ok_or("缺少精排预览参数")?.into(),
+            options: value.options.ok_or("缺少简排预览参数")?.into(),
             artwork: value.artwork.into_iter().map(Into::into).collect(),
         })
     }
@@ -177,7 +177,6 @@ impl From<wire::TypesetOptions> for core::TypesetOptions {
             edits: value.edits.into_iter().map(Into::into).collect(),
             rules: value.rules.into_iter().map(Into::into).collect(),
             fonts: value.fonts.into_iter().map(Into::into).collect(),
-            images: value.images.into_iter().map(Into::into).collect(),
             css: value.css,
             note_icon: value.note_icon,
             note_css: value.note_css,
@@ -205,6 +204,8 @@ impl From<wire::TypesetOptions> for core::TypesetOptions {
             drop_size: value.drop_size,
             drop_slot: value.drop_slot,
             drop_color: value.drop_color,
+            initial_raised: value.initial_raised,
+            initial_indent: value.initial_indent,
             note_size: value.note_size,
             note_slot: value.note_slot,
             note_color: value.note_color,
@@ -535,6 +536,27 @@ mod tests {
         assert_eq!(value["summary"]["failed"], serde_json::json!(0));
         assert_eq!(value["summary"]["skipped"], serde_json::json!(0));
     }
+
+    #[test]
+    fn typeset_rejects_batch_artwork() {
+        let options = serde_json::json!({
+            "images": [{"role": "cover", "path": "shared.png"}]
+        });
+        assert!(serde_json::from_value::<wire::TypesetOptions>(options).is_err());
+    }
+
+    #[test]
+    fn typeset_maps_raised_initial_and_indent() {
+        let options: wire::TypesetOptions = serde_json::from_value(serde_json::json!({
+            "dropSize": 3.0, "initialRaised": true, "initialIndent": 1.5
+        }))
+        .unwrap();
+        let options = core::TypesetOptions::from(options);
+        assert!(options.initial_raised);
+        assert_eq!(options.initial_indent, 1.5);
+        assert_eq!(options.drop_size, 3.0);
+    }
+
     #[test]
     fn typeset_images_do_not_require_an_edited_book() {
         let wire: RunTaskRequest = serde_json::from_value(serde_json::json!({
@@ -548,7 +570,7 @@ mod tests {
         let TaskOptions::Typeset(options) = task_spec(&wire).unwrap().options else {
             panic!("expected typeset");
         };
-        assert!(options.images.is_empty());
+        assert_eq!(options.edits.len(), 1);
         assert_eq!(options.edits[0].path, "b.txt");
         assert!(options.edits[0].book.is_none());
         assert_eq!(options.edits[0].images[0].path, "b.png");

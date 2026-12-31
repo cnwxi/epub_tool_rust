@@ -84,7 +84,7 @@ Vue / generated TypeScript protobuf types
 - `src-tauri/src/runtime/`：全平台进程内运行时、平台能力、路径与核心资源配置。
 - `xtask/`：Android 构建与图标生成、OCR 模型校验、macOS ONNX Runtime 准备、桌面构建和发布维护工具。
 - `src-tauri/bundle-resources/`：OCR 模型与 OpenCC 运行资源。
-- `assets/docs/`：架构、协议、构建、发布和 UI 规范。
+- `assets/docs/`：按用途分类的架构、开发构建、功能说明和更新日志。
 
 ### 核心约束
 
@@ -119,7 +119,7 @@ Vue / generated TypeScript protobuf types
 ## Android 集成
 
 - 桌面和 Android 共用根目录 `frontend/`、`src-tauri/`、`proto/` 与 `xtask/`，不得维护第二个应用入口或 Android 子项目。
-- `npm run tauri:android:init` 初始化原生工程；`npm run tauri:android:dev` 开发，`npm run tauri:android:build -- aarch64 --apk --ci` 构建。工具链配置见 `assets/docs/LOCAL_DEVELOPMENT.md`。
+- `npm run tauri:android:init` 初始化原生工程；`npm run tauri:android:dev` 开发，`npm run tauri:android:build -- aarch64 --apk --ci` 构建。工具链配置见 `assets/docs/development/LOCAL_DEVELOPMENT.md`。
 - `PlatformFiles` 负责 Android URI 暂存与导出、桌面路径与目录操作；核心不接收 URI 或 Tauri 类型。
 - Android 启用 core 的 `font` feature，打包 `PP-OCRv6_small_rec_int8_onnx`；首次运行将模型与 OpenCC 资源解包到应用数据目录，OCR 会话优先尝试 NNAPI、其次 XNNPACK，失败时回退 CPU。界面根据能力隐藏目录扫描和路径打开入口。
 - Android 的 ONNX Runtime 使用项目依赖预发布 `deps-onnxruntime-android-1.24.3` 中官方 `onnxruntime-android:1.24.3` AAR 的四个 ABI `libonnxruntime.so`：`xtask` 只从该 prerelease 下载并校验到 `src-tauri/.android-runtime/`，`src-tauri/build.rs` 按 `TARGET` 输出链接参数并同步到 `jniLibs`；`mobile-build`/`mobile-dev` 会自动准备，也可运行 `npm run tauri:android:prepare`。Android 归档已校验 SHA-256 并发布在该 prerelease，更新时用 `gh release upload` 同步资产，构建链路不访问 Maven Central；不要恢复 `ort-sys` 的 Android 预编译下载（只覆盖 `aarch64-linux-android`）。`xtask` 还会为生成的 Gradle 工程注入 Google Maven Central 与阿里云镜像，避免 Maven Central 429 阻断 APK 组装。
@@ -135,12 +135,40 @@ Vue / generated TypeScript protobuf types
 - `app-state.json` 已被忽略；损坏时备份为 `.corrupt-{timestamp}` 后重置。
 - 文件加解密只处理 EPUB 内文件名与资源引用混淆，不处理 DRM。
 
+## 参数与设置迁移
+
+- 变更参数或设置格式时，必须在同一次变更中完成所有相关模块的迁移，同步更新测试和文档，并移除旧实现。
+- 设置读写和导入导出只支持当前格式。不得新增或保留兼容开关、旧字段别名、旧格式转换、回退读取等兼容逻辑。
+
 ## 功能扩展与文案
 
 - 新增任务时同步修改 proto 枚举/options、`engine_adapter`、`TaskType`、`task_for`、前端导航/配置、输出后缀、集成测试和文档。
 - 关于页使用动态任务数量与稳定能力概括，不写固定任务数量。
 - 任务专属参数放在对应任务页面；关于页只描述统一工作流、协议和扩展方式。
 - 不得重新引入解释器后端、生成代码或脚本依赖；开发、测试、构建、CI、打包与发布链路保持 Rust/Node 工具链。
+
+## 更新日志编写规则
+
+- 根据当前分支相对发布基线的实际行为变化整理，合并同一功能的多次修改。每个版本以 5～10 个重点为目标，不足 5 条不凑数；次要修复并入相关条目，避免逐提交罗列。优先写升级前必须采取的操作及不操作的后果，再写主要功能和修复。
+- 更新日志按年保存为 `assets/docs/changelog/CHANGELOGYY.md`，`YY` 取版本号第一段，例如 `26.12.31` 写入 `CHANGELOG26.md`。年度文件按发布时间倒序排列，同时供普通用户和开发者阅读。每个版本使用 Markdown 有序列表，从 `1. ` 开始连续编号，编号和空格放在粗体标记之外，每条先单独一行用粗体概括用户能感知的变化，再用下一行作为一段日常语言说明使用入口、操作或影响。界面名称与应用一致，代码标识符和实现细节放在下一行的 `*开发说明*` 中。
+- 仅移动端或仅桌面端的更新，在粗体标题开头分别加 `[移动端]` 或 `[桌面端]`。两端共用的更新不加标签。按实际适用平台判断，宽屏、窄屏和横屏本身不代表特定平台。
+- 每个条目分行书写：粗体标题单独一行并以 `<br>` 换行；用户说明作为一段另起一行，末尾使用 `<br>`；开发说明另起一行，缩进到与用户说明左侧对齐，条目之间空一行。以下示例分别展示移动端专属更新和两端共用的更新。
+
+```markdown
+1. **[移动端] 处理完一本就自动保存一本。**<br>
+   默认保存在「下载 → EpubTool」。即使某本书保存失败，也会继续处理下一本。Android 9 及以下首次保存时需授予存储权限。<br>
+   *开发说明*　平台通过 `TaskReporter::publish_output` 逐本保存，写入成功后才报告该书处理成功。
+
+2. **简排首字可以下沉，也可以上浮。**<br>
+   在「首字放大」中选择位置。<br>
+   *开发说明*　预览与导出共用 `initial_raised` 设置。
+```
+
+- 用户说明突出实际体验和操作结果；开发说明不必压成一句话，应写清改了什么、为什么这样改、关键标识符和影响范围，必要时补充迁移步骤、兼容性与验证结果，不要只重复用户说明或只留下泛泛概括。更完整的推导和设计资料可另见专项文档，但更新日志本身要能独立说明这项改动。
+- 涉及共享核心时，在应用日志的开发说明中写明调用方可感知的接口、参数、行为变化和必要的迁移步骤；不单独维护核心更新日志。
+- 最新年度文件顶部保留 `### 未发布` 和「暂无待发布更新。」占位；有待发布改动时把条目写在这里。发布前将「未发布」内容合入对应版本，版本标题单独一行，格式为 `### 26.12.31`，同日修订版沿用当天标题；发版后把「未发布」重置为占位，不写空编号。
+- 新一年度的第一个版本创建 `assets/docs/changelog/CHANGELOGYY.md`。如果「未发布」条目在上一年度文件中，此时只迁移这部分未发布条目；已经发布的版本区块不跨文件移动、不改写、不重复收录。
+- CI 根据版本号第一段直接读取 `assets/docs/changelog/CHANGELOGYY.md`，从对应版本标题提取到下一个 Markdown 标题。文件或版本缺失时终止发布，并核对提取结果完整且不含其他版本。
 
 ## 验证要求
 
@@ -164,7 +192,7 @@ npm run build:verify-ocr-model
 
 桌面安装包仍需在目标系统上做启动、任务执行、输出、日志和真实 EPUB 回归；代码签名、公证和商店发布未执行时必须明确说明。
 
-测试中的 `runtime/files/staging` 在宿主机执行 Android 使用的实际流暂存函数；不需要伪造 `cfg(mobile)`。核心集成回归位于 `epub_tool_core/tests/core_regression.rs`。Android 合并时的验证记录见 `assets/docs/ANDROID_MERGE_VALIDATION.md`。
+测试中的 `runtime/files/staging` 在宿主机执行 Android 使用的实际流暂存函数；不需要伪造 `cfg(mobile)`。核心集成回归位于 `epub_tool_core/tests/core_regression.rs`。Android 合并时的验证记录见 `assets/docs/archive/validation/ANDROID_MERGE_VALIDATION.md`。
 
 ## Conventional Commits
 
@@ -174,6 +202,7 @@ npm run build:verify-ocr-model
 
 ## Codex 执行规范
 
-- 开发新功能或修复问题时，必须新建分支。
+- 当前在 `main` 分支时，开发新功能或修复问题前必须新建开发分支。
+- 当前已在 `main` 以外的开发分支时，除非用户明确要求新建分支，否则在当前分支上修改并提交。
 - 未经用户明确要求，不得创建 PR 或合并到 main 分支。
 - 用户明确要求合并 PR 时，统一使用压缩合并（Squash and merge）。

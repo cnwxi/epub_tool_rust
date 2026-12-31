@@ -31,15 +31,10 @@ impl EpubTask for TypesetTask {
         log: &mut dyn FnMut(TaskUpdate),
     ) -> Result<TaskOutcome, String> {
         let TaskOptions::Typeset(o) = options else {
-            return Err("缺少精排参数".into());
+            return Err("缺少简排参数".into());
         };
         let edit = o.edit_for(input);
-        // Never fall back to shared images for an unillustrated book in a scoped batch.
-        let artwork = if o.images.is_empty() || o.edits.iter().any(|e| !e.images.is_empty()) {
-            edit.map_or(&[][..], |e| e.images.as_slice())
-        } else {
-            &o.images
-        };
+        let artwork = edit.map_or(&[][..], |e| e.images.as_slice());
         let loaded;
         let book = if let Some(b) = edit.and_then(|e| e.book.as_ref()) {
             if !input.is_file() {

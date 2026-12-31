@@ -14,10 +14,10 @@
 一个面向 EPUB 批量处理的桌面与 Android 工具，采用 `Tauri 2 + Vue 3 + TypeScript + Rust`。桌面与 Android 共用同一套应用代码和 Rust 任务核心。开发、测试、构建和发布使用 Rust/Node 工具链。文件解密/加密功能处理的是 EPUB 内文件名与资源引用混淆，不提供 [DRM 内容解密](https://github.com/Satsuoni/DeDRM_tools)。
 
 <p align="center">
-  <a href="./assets/img/desktop.png"><img src="./assets/img/desktop.png" alt="桌面端浅色模式" width="36%"></a>
-    <a href="./assets/img/mobile.png"><img src="./assets/img/mobile.png" alt="Android 浅色模式" width="11.45%"></a>
-  <a href="./assets/img/desktop-dark.png"><img src="./assets/img/desktop-dark.png" alt="桌面端深色模式" width="36%"></a>
-  <a href="./assets/img/mobile-dark.png"><img src="./assets/img/mobile-dark.png" alt="Android 深色模式" width="11.45%"></a>
+  <a href="./assets/img/desktop.png"><img src="./assets/img/desktop.png" alt="桌面端功能概览（浅色模式）" width="36%"></a>
+  <a href="./assets/img/mobile.png"><img src="./assets/img/mobile.png" alt="Android 功能概览（浅色模式）" width="11.45%"></a>
+  <a href="./assets/img/desktop-dark.png"><img src="./assets/img/desktop-dark.png" alt="桌面端书籍简排（深色模式）" width="36%"></a>
+  <a href="./assets/img/mobile-dark.png"><img src="./assets/img/mobile-dark.png" alt="Android 书籍简排（深色模式）" width="11.45%"></a>
 </p>
 
 ## 支持的处理能力：
@@ -32,7 +32,7 @@
 - `image_to_webp`：将 EPUB 内 JPG、PNG、BMP 转为 WebP，并同步更新清单和内容引用；旧版阅读器可能不支持 WebP
 - `edit_metadata`：逐本查看并编辑 EPUB `<metadata>` 中的全部条目，保留原顺序和属性；可选更换封面并同步更新封面资源引用
 - `chinese_convert`：使用 OpenCC 双向转换可见简体/繁体中文文本，保留资源路径、ID、CSS 与脚本内容
-- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；不保留原 EPUB 的样式和图片（详见[书籍精排](assets/docs/TYPESET.md)）
+- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；不保留原 EPUB 的样式和图片（详见[书籍简排](assets/docs/features/TYPESET.md)）
 
 ## 当前实现
 
@@ -77,7 +77,7 @@ brew upgrade --cask epub-tool-newui
 4. 根据任务配置专属参数：字体任务需选择每本书的目标字体 family；图片任务可调整质量；元数据编辑可逐本修改 OPF metadata 并可选更换封面；`chinese_convert` 可选择转换方向。
 5. 点击“开始执行”，在结果区查看摘要、失败原因、跳过原因，并按需打开输出目录或日志文件。
 
-Android 使用系统文件选择器导入 EPUB，在结果区点击“导出”保存到用户选择的位置；不支持目录扫描和直接打开路径，但支持字体扫描、字体加密与 OCR 字体解密。封面选择、图像转换、简繁转换与文件处理共用桌面任务管线。
+Android 使用系统文件选择器导入 EPUB。处理结果默认直接保存到「下载/EpubTool」，无需选择目录；Android 9 及以下首次保存时需授予存储权限。如需更换，可在「输出设置」中为单个任务选择其他文件夹，或随时恢复默认。清空历史不会删除已保存的书。Android 不支持目录扫描和直接打开路径，支持字体扫描、字体加密与 OCR 字体解密。封面选择、图像转换、简繁转换与文件处理共用桌面任务管线。
 
 ## 日志与输出
 
@@ -102,7 +102,7 @@ npm run tauri:android:dev
 npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 ```
 
-详见 [本地开发指南](./assets/docs/LOCAL_DEVELOPMENT.md)。其中包括 Android、Linux、macOS、Windows 的
+详见 [本地开发指南](./assets/docs/development/LOCAL_DEVELOPMENT.md)。其中包括 Android、Linux、macOS、Windows 的
 系统依赖，Node.js 与 Rust 环境配置、应用启动、Rust 测试、安装包构建、OCR 资源校验及
 `cargo metadata` 报错排查。
 
@@ -113,17 +113,19 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 - [`epub_tool_core/`](./epub_tool_core/)：同仓库的共享 Rust EPUB 核心 crate，应用通过 Cargo `path` 直接依赖
 - `xtask/`：Android 构建与图标生成、OCR 模型校验、macOS ONNX Runtime 准备、桌面构建和发布维护工具
 - `proto/`：Tauri IPC Protobuf wire contract
-- `assets/docs/`：架构、构建、协议与发布说明
+- `assets/docs/`：架构、开发构建、功能说明、更新日志与历史归档
 - `assets/img/`：README、前端与应用打包共用图像资源
 - `fixtures/`：本地测试样本与验证素材（默认不提交）
 
 ## 文档索引
 
 - [`assets/docs/README.md`](./assets/docs/README.md)：文档总览
-- [`assets/docs/ARCHITECTURE.md`](./assets/docs/ARCHITECTURE.md)：统一核心、字体流水线与平台边界
-- [`assets/docs/LOCAL_DEVELOPMENT.md`](./assets/docs/LOCAL_DEVELOPMENT.md)：本地开发环境、启动、打包与排查
-- [`assets/docs/TASK_PROTOCOL.md`](./assets/docs/TASK_PROTOCOL.md)：前端与 Rust 任务协议
-- [`assets/docs/BUILD_AND_BUNDLE.md`](./assets/docs/BUILD_AND_BUNDLE.md)：本地构建、打包与发布说明
+- [`assets/docs/architecture/ARCHITECTURE.md`](./assets/docs/architecture/ARCHITECTURE.md)：统一核心、字体流水线与平台边界
+- [`assets/docs/architecture/TASK_PROTOCOL.md`](./assets/docs/architecture/TASK_PROTOCOL.md)：前端与 Rust 任务协议
+- [`assets/docs/development/LOCAL_DEVELOPMENT.md`](./assets/docs/development/LOCAL_DEVELOPMENT.md)：本地开发环境、启动、打包与排查
+- [`assets/docs/development/BUILD_AND_BUNDLE.md`](./assets/docs/development/BUILD_AND_BUNDLE.md)：本地构建、打包与发布说明
+- [`assets/docs/development/UI_DESIGN_GUIDELINES.md`](./assets/docs/development/UI_DESIGN_GUIDELINES.md)：界面布局、配色、动效和验收要求
+- [`assets/docs/features/TYPESET.md`](./assets/docs/features/TYPESET.md)：书籍简排的编辑、版式与导出规则
 
 ## 常见排查
 
@@ -143,7 +145,7 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 
 ## 更新日志
 
-- [更新日志](./assets/docs/CHANGELOG.md)
+- [更新日志](./assets/docs/changelog/)
 
 ## 鸣谢
 
@@ -151,4 +153,4 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 - [lgernier](https://github.com/lgernierO)：提供本项目早期代码备份，并参与早期命令行整合、构建流程及 EPUB 处理脚本改进。
 - [fontObfuscator](https://github.com/solarhell/fontObfuscator)：为内嵌字体字形混淆与还原能力提供参考。
 - [epub-gadget](https://github.com/wangyyyqw/epub-gadget)：图片压缩、图片格式转换、更换封面和简繁转换等处理能力的复用来源。
-- [kasaki-book-typesetting](https://github.com/kasaki-7/kasaki-book-typesetting)：书籍精排功能的设计参考，未复用该项目的素材。
+- [kasaki-book-typesetting](https://github.com/kasaki-7/kasaki-book-typesetting)：书籍简排功能的设计参考，未复用该项目的素材。

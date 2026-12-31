@@ -28,11 +28,15 @@ pub trait PlatformFiles: Send + Sync {
     #[cfg(target_os = "android")]
     fn stage_source(&self, source: &str, extension: &str) -> Result<String, String>;
     #[cfg(target_os = "android")]
-    fn export_output(&self, source: &str, destination: &str) -> Result<(), String>;
+    fn prepare_output(&self, directory: Option<&str>) -> Result<AndroidOutput, String>;
+    #[cfg(target_os = "android")]
+    fn release_output_directory(&self, directory: &str) -> Result<(), String>;
 }
 #[cfg(target_os = "android")]
 #[path = "android_files.rs"]
 mod platform;
+#[cfg(target_os = "android")]
+pub use platform::AndroidOutput;
 #[cfg(not(target_os = "android"))]
 #[path = "desktop_files.rs"]
 mod platform;

@@ -124,6 +124,12 @@ impl From<&str> for EngineError {
 /// Receives typed task events in execution order.
 pub trait TaskReporter {
     fn report(&mut self, event: TaskEvent) -> Result<(), EngineError>;
+
+    /// Finalize a generated file before reporting success. Return the displayed
+    /// output path, or an error for this file only. Local files are already final.
+    fn publish_output(&mut self, path: &Path) -> Result<String, EngineError> {
+        Ok(path.to_string_lossy().into_owned())
+    }
 }
 
 impl<F> TaskReporter for F
@@ -146,10 +152,7 @@ pub fn run(
     config: EngineConfig,
     mut reporter: impl TaskReporter,
 ) -> Result<TaskResult, EngineError> {
-    backend::run(&spec, &config, &mut |event| {
-        reporter.report(event).map_err(|error| error.to_string())
-    })
-    .map_err(EngineError::from)
+    backend::run(&spec, &config, &mut reporter)
 }
 
 #[cfg(feature = "font")]

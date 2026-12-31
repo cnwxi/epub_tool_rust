@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { chapterRules, type Book, type useTypeset } from "../composables/useTypeset";
+import { chapterRules, type Artwork, type Book, type useTypeset } from "../composables/useTypeset";
 import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v2/engine_pb";
 import { restoreVolumeEdits, volumePaths, wireBook, wireChapter } from "../composables/typesetVolumes";
+import TypesetSection from "./TypesetSection.vue";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
 import TypesetChapterPreview from "./TypesetChapterPreview.vue";
+import TypesetCover from "./TypesetCover.vue";
 
 const props = defineProps<{
   studio: ReturnType<typeof useTypeset>;
@@ -16,14 +18,13 @@ const props = defineProps<{
 }>();
 const s = props.studio.settings;
 const emit = defineEmits<{ restore: [path: string] }>();
-const { drafts, profile, slot, busy, imagesByPath, legacyImages } = props.studio;
+const { drafts, profile, slot, busy, imagesByPath } = props.studio;
 const deleting = ref("");
 const splitOptions = [
   ...chapterRules.map((rule) => ({ label: rule.label, value: rule.pattern })),
   { label: "自定义正则", value: "custom" },
 ];
 const roles = {
-  cover: "封面",
   header: "章头图",
   inline: "正文插图",
   full: "全屏插图",
@@ -41,17 +42,17 @@ const placement = [
 ];
 
 const images = computed(() => props.path ? imagesByPath.get(props.path) ?? [] : []);
+const cover = computed(() => images.value.find(image => image.role === "cover"));
+const illustrations = computed(() => images.value.filter(image => image.role !== "cover"));
 const needsRestore = computed(() => props.path && drafts.state.paths.includes(props.path) && !props.studio.hasEdit(props.path));
+const canEditImages = computed(() => drafts.state.ready && !needsRestore.value);
 
-function removeImage(index: number) {
+function removeImage(image: Artwork) {
   if (!props.path) return;
+  const index = images.value.indexOf(image);
+  if (index < 0) return;
   if (images.value.length === 1) imagesByPath.delete(props.path);
   else images.value.splice(index, 1);
-}
-
-function importLegacy() {
-  if (!props.path || images.value.length) return;
-  imagesByPath.set(props.path, legacyImages.value.map(image => ({ ...image })));
 }
 
 const fontOptions = computed(() => s.fonts.map(({ slot }) => ({ label: slot, value: slot })));
@@ -69,10 +70,6 @@ const volumes = computed(() => book.value ? volumePaths(book.value) : []);
 const currentVolume = computed(() => volumes.value[index.value] ?? "");
 const previewOpen = ref(true);
 const editingChapter = ref(false);
-const previewArtwork = computed(() => {
-  if (images.value.length || props.studio.imagesByPath.size > 0) return images.value;
-  return legacyImages.value;
-});
 const previewRequest = computed<ChapterPreviewRequestJson | undefined>(() => {
   if (!chapter.value) return undefined;
   return {
@@ -80,7 +77,7 @@ const previewRequest = computed<ChapterPreviewRequestJson | undefined>(() => {
     chapter: wireChapter(chapter.value, currentVolume.value),
     language: book.value?.languages.find(language => language.trim()),
     options: props.studio.options([]),
-    artwork: previewArtwork.value,
+    artwork: images.value,
   };
 });
 const chapters = computed(
@@ -262,42 +259,75 @@ async function addIllustration() {
 
 <template>
   <section class="panel content-animated-block" aria-labelledby="typeset-book">
-    <div class="panel-head">
-      <h2 id="typeset-book">单本编辑</h2>
+    <div class="panel-head typeset-head">
+      <div>
+        <h2 id="typeset-book">单本编辑</h2>
+      </div>
       <span v-if="path && studio.hasEdit(path) && !drafts.state.error" class="queue-count" role="status">
         {{ drafts.state.pending ? "草稿保存中…" : path && drafts.state.paths.includes(path) ? "草稿已保存" : "草稿已删除" }}
       </span>
     </div>
-    <fieldset class="typeset-fields typeset-book settings-stack" :disabled="busy || running" aria-labelledby="typeset-book">
+    <fieldset class="typeset-fields typeset-book" :disabled="busy || running" aria-labelledby="typeset-book">
       <p v-if="error" class="problem" role="alert">{{ error }}</p>
       <p v-if="drafts.state.error" class="problem" role="alert">{{ drafts.state.error }}</p>
-      <div v-if="!path" class="empty-state">队列为空，暂无可编辑的书籍。</div>
+      <div v-if="!path" class="empty-state">添加 TXT 或 EPUB 后，可编辑章节、书籍信息和插图。</div>
       <template v-else>
         <div class="typeset-current">
           <span class="file-tag">当前</span>
           <strong>{{ filename(path) }}</strong>
         </div>
         <button v-if="studio.hasEdit(path) && drafts.state.error" class="secondary-btn" @click="drafts.save(path, book, index)">重试保存</button>
-        <div class="font-advanced-options">
-          <SettingSelect label="TXT 切章规则" v-model="studio.chapter.selected" :options="splitOptions" />
+        <TypesetSection
+          :key="path"
+          label="切章与整理" icon="queue"
+          :value="book ? book.chapters.length + ' 章' : '未读取'"
+        >
+          <h3 class="group-title">切章规则</h3>
+          <SettingSelect label="TXT 章节识别方式" v-model="studio.chapter.selected" :options="splitOptions" />
           <label v-if="studio.chapter.selected === 'custom'">
             自定义章节正则
             <input v-model="studio.chapter.custom" spellcheck="false" placeholder="例如 ^第[0-9]+篇，留空自动识别" />
           </label>
-          <p v-if="studio.books.size" class="muted">已读取的书籍需重新切章才能应用新规则，原分卷会被清除。</p>
-        </div>
-        <button v-if="needsRestore" class="secondary-btn" @click="manageDraft(path)">恢复本机草稿</button>
-        <button v-else-if="!book" class="secondary-btn" :disabled="!drafts.state.ready" @click="edit()">
-          读取并编辑章节
-        </button>
-        <details v-if="drafts.state.ready && !needsRestore" :key="path">
-          <summary>封面与插图（{{ images.length }} 张）</summary>
-          <div class="settings-stack">
-            <p class="muted">仅用于当前书籍。尺寸和默认插入位置在「批量设置」中调整。</p>
-            <div v-if="legacyImages.length && !images.length" class="settings-stack font-advanced-options">
-              <p class="muted">旧版保存了 {{ legacyImages.length }} 张共用图片，可导入本书后逐张调整。</p>
-              <button class="secondary-btn" @click="importLegacy">导入旧版图片到本书</button>
+          <button v-if="needsRestore" class="secondary-btn" @click="manageDraft(path)">恢复本机草稿</button>
+          <button v-else-if="!book" class="secondary-btn" :disabled="!drafts.state.ready" @click="edit()">
+            读取并编辑章节
+          </button>
+          <template v-else>
+            <h3 class="group-title">章节整理</h3>
+            <p class="muted">更改规则后，请重新切章。重新切章会清除原分卷。</p>
+            <div class="actions">
+              <button class="secondary-btn" @click="edit('split')">重新切章</button>
+              <button class="secondary-btn" @click="edit('merge')">合并相邻同名章</button>
+              <button class="secondary-btn" @click="edit('normalize')">规范数字标题</button>
             </div>
+          </template>
+        </TypesetSection>
+        <div v-if="book || canEditImages" class="typeset-menu-group">
+          <p class="typeset-menu-label">书籍信息</p>
+          <TypesetSection v-if="book" label="基本信息与简介" icon="metadata">
+            <div class="grid">
+              <label v-for="(label, key) in metadata" :key="key"
+                >{{ label }}<input v-model="book[key]"
+              /></label>
+            </div>
+            <label>简介<textarea v-model="book.description" rows="2" /></label>
+          </TypesetSection>
+          <TypesetCover
+            v-if="canEditImages" :key="path" :cover="cover"
+            @choose="addImage('cover')" @remove="removeImage"
+          />
+          <TypesetSection v-if="book" label="书前与书后说明" icon="file">
+            <label>书前说明<textarea v-model="book.frontMatter" rows="4" /></label>
+            <label>书后说明<textarea v-model="book.backMatter" rows="4" /></label>
+          </TypesetSection>
+        </div>
+        <div v-if="book || canEditImages" class="typeset-menu-group">
+          <p class="typeset-menu-label">章节与正文</p>
+          <TypesetSection
+            label="插图与背景" icon="image" :value="illustrations.length + ' 张'"
+            v-if="canEditImages" :key="path"
+          >
+            <p class="muted">图片尺寸和默认插入位置可在「批量设置」中调整。</p>
             <div class="actions">
               <button
                 class="secondary-btn"
@@ -305,19 +335,19 @@ async function addIllustration() {
                 :key="role"
                 @click="addImage(role)"
               >
-                {{ role === 'cover' && images.some(img => img.role === 'cover') ? '更换封面' : '＋' + label }}
+                ＋{{ label }}
               </button>
             </div>
             <div
-              class="item font-advanced-options"
-              v-for="(img, i) in images"
+              class="typeset-card"
+              v-for="(img, i) in illustrations"
               :key="i"
             >
-              <strong
-                >{{ roles[img.role as keyof typeof roles] }} ·
-                {{ filename(img.path) }}</strong
-              >
-              <template v-if="!['cover', 'toc'].includes(img.role)">
+              <div class="typeset-card-head">
+                <strong>{{ roles[img.role as keyof typeof roles] }} · {{ filename(img.path) }}</strong>
+                <button class="ghost-btn" @click="removeImage(img)">移除</button>
+              </div>
+              <div v-if="img.role !== 'toc'" class="grid">
                 <label
                   >指定章节<input
                     v-model="img.chapters"
@@ -360,88 +390,69 @@ async function addIllustration() {
                       type="number"
                       min="0"
                   /></label>
-              </template>
-            </template>
-              <button class="ghost-btn" @click="removeImage(i)">移除</button>
+                </template>
+              </div>
             </div>
-            <p v-if="!s.tocPageSize && images.some(img => img.role === 'toc')" class="muted">
+            <p v-if="!s.tocPageSize && illustrations.some(img => img.role === 'toc')" class="muted">
               在「批量设置」中开启独立目录页后，目录背景才会导出。
             </p>
-          </div>
-        </details>
-        <template v-if="book">
-          <details>
-            <summary>书籍信息与简介</summary>
-            <div class="settings-stack">
+          </TypesetSection>
+          <TypesetSection
+            v-if="book"
+            label="章节编辑与预览" icon="typeset" :value="book.chapters.length + ' 章'"
+            open @toggle="previewOpen = ($event.currentTarget as HTMLDetailsElement).open"
+          >
+            <h3 class="group-title">分卷与章节</h3>
+            <SettingToggle :model-value="book.autoVolume ?? true" @update:model-value="book.autoVolume = $event">
+              自动继承分卷
+            </SettingToggle>
+            <p class="muted">{{ book.autoVolume ? "每卷首章填写卷名，后续章节留空即可继承。" : "逐章填写卷名，留空的章节显示在目录顶层。" }}</p>
+            <SettingSelect
+              label="当前章节"
+              v-model="index"
+              :options="chapters"
+            />
+            <template v-if="chapter">
               <div class="grid">
-                <label v-for="(label, key) in metadata" :key="key"
-                  >{{ label }}<input v-model="book[key]"
-                /></label>
-              </div>
-              <label>简介<textarea v-model="book.description" rows="2" /></label>
-            </div>
-          </details>
-          <details>
-            <summary>书前与书后说明</summary>
-            <div class="settings-stack">
-              <label>书前说明<textarea v-model="book.frontMatter" rows="4" /></label>
-              <label>书后说明<textarea v-model="book.backMatter" rows="4" /></label>
-            </div>
-          </details>
-          <details open @toggle="previewOpen = ($event.currentTarget as HTMLDetailsElement).open">
-            <summary>章节编辑与预览（共 {{ book.chapters.length }} 章）</summary>
-            <div class="settings-stack">
-              <SettingToggle :model-value="book.autoVolume ?? true" @update:model-value="book.autoVolume = $event">
-                自动继承分卷
-              </SettingToggle>
-              <p class="muted">{{ book.autoVolume ? "每卷首章填写卷名，后续章节留空即可继承。" : "逐章填写卷名，留空的章节显示在目录顶层。" }}</p>
-              <SettingSelect
-                label="当前章节"
-                v-model="index"
-                :options="chapters"
-              />
-              <template v-if="chapter">
-                <div class="grid">
-                  <label
-                    >分卷<input
-                      v-model="chapter.volume"
-                      @input="chapter.endVolume = false"
-                      :placeholder="currentVolume ? '继承自上文 · ' + currentVolume : '上部 › 第一卷'" /></label
-                  ><label>章名<input v-model="chapter.title" /></label>
-                </div>
-                <template v-if="book.autoVolume && !chapter.volume.trim()">
-                  <p v-if="currentVolume" class="muted">本章继承「{{ currentVolume }}」</p>
-                  <SettingToggle v-if="currentVolume || chapter.endVolume"
-                    :model-value="!!chapter.endVolume" @update:model-value="chapter.endVolume = $event">
-                    从本章起结束分卷
-                  </SettingToggle>
-                </template>
-                <div class="actions" aria-label="章节显示方式">
-                  <button type="button" class="secondary-btn" :aria-pressed="!editingChapter" @click="editingChapter = false">精排预览</button>
-                  <button type="button" class="secondary-btn" :aria-pressed="editingChapter" @click="editingChapter = true">编辑正文</button>
-                </div>
-                <TypesetChapterPreview
-                  v-if="!editingChapter && previewOpen && previewRequest"
-                  :key="JSON.stringify([path, index])"
-                  :request="previewRequest"
-                  :paused="running || busy"
-                />
-                <template v-if="editingChapter">
                 <label
-                  >正文<textarea
-                    ref="editor"
-                    v-model="chapter.text"
-                    rows="10"
-                    @select="
-                      selection =
-                        editor?.value.slice(
-                          editor.selectionStart,
-                          editor.selectionEnd,
-                        ) || ''
-                    "
-                    @input="selection = ''"
-                  />
-                </label>
+                  >分卷<input
+                    v-model="chapter.volume"
+                    @input="chapter.endVolume = false"
+                    :placeholder="currentVolume ? '继承自上文 · ' + currentVolume : '上部 › 第一卷'" /></label
+                ><label>章名<input v-model="chapter.title" /></label>
+              </div>
+              <template v-if="book.autoVolume && !chapter.volume.trim()">
+                <p v-if="currentVolume" class="muted">本章继承「{{ currentVolume }}」</p>
+                <SettingToggle v-if="currentVolume || chapter.endVolume"
+                  :model-value="!!chapter.endVolume" @update:model-value="chapter.endVolume = $event">
+                  从本章起结束分卷
+                </SettingToggle>
+              </template>
+              <h3 class="group-title">正文</h3>
+              <div class="segmented-control typeset-modes" role="group" aria-label="章节显示方式">
+                <button type="button" :aria-pressed="!editingChapter" @click="editingChapter = false">简排预览</button>
+                <button type="button" :aria-pressed="editingChapter" @click="editingChapter = true">编辑正文</button>
+              </div>
+              <TypesetChapterPreview
+                v-if="!editingChapter && previewOpen && previewRequest"
+                :key="JSON.stringify([path, index])"
+                :request="previewRequest"
+                :paused="running || busy"
+              />
+              <template v-if="editingChapter">
+                <textarea aria-label="正文"
+                  ref="editor"
+                  v-model="chapter.text"
+                  rows="10"
+                  @select="
+                    selection =
+                      editor?.value.slice(
+                        editor.selectionStart,
+                        editor.selectionEnd,
+                      ) || ''
+                  "
+                  @input="selection = ''"
+                />
                 <p class="muted" v-pre>
                   每行一段。使用 {{注:内容}} 添加脚注。选中一段文字可换字体或插图。
                 </p>
@@ -460,86 +471,72 @@ async function addIllustration() {
                     {{ s.inlineBefore ? "选段前插图" : "选段后插图" }}
                   </button>
                 </div>
-                </template>
-                <div class="actions">
-                  <button class="secondary-btn" @click="insert">插入章</button
-                  ><button
-                    class="secondary-btn"
-                    :disabled="!index"
-                    @click="remove(true)"
-                  >
-                    并入上一章</button
-                  ><button
-                    class="ghost-btn"
-                    :disabled="book.chapters.length === 1"
-                    @click="remove()"
-                  >
-                    删除本章
-                  </button>
-                </div>
               </template>
-            </div>
-          </details>
-          <details>
-            <summary>章节整理</summary>
-            <div class="settings-stack">
-              <p class="muted">重新切章将使用当前切章规则，并清除原分卷。</p>
+              <h3 class="group-title">章节操作</h3>
               <div class="actions">
-                <button class="secondary-btn" @click="edit('split')">重新切章</button>
-                <button class="secondary-btn" @click="edit('merge')">合并相邻同名章</button>
-                <button class="secondary-btn" @click="edit('normalize')">规范数字标题</button>
-              </div>
-            </div>
-          </details>
-          <details>
-            <summary>全文替换与广告清理</summary>
-            <div class="settings-stack">
-              <label>查找<input v-model="find" /></label
-              ><label
-                >替换为<input v-model="replacement" placeholder="留空删除"
-              /></label>
-              <SettingToggle v-model="regex">使用正则表达式</SettingToggle>
-              <div class="actions">
-                <button class="secondary-btn" @click="edit('scan')">
-                  扫描正文</button
-                ><button class="secondary-btn" @click="edit('replace')">
-                  替换全书及章名
+                <button class="secondary-btn" @click="insert">插入章</button
+                ><button
+                  class="secondary-btn"
+                  :disabled="!index"
+                  @click="remove(true)"
+                >
+                  并入上一章</button
+                ><button
+                  class="ghost-btn"
+                  :disabled="book.chapters.length === 1"
+                  @click="remove()"
+                >
+                  删除本章
                 </button>
               </div>
-              <details>
-                <summary>广告规则 · {{ profile.ads.length }}</summary>
-                <div class="settings-stack">
-                  <p class="muted">规则保存在本机，扫描和清理仅作用于当前书籍。</p>
-                  <div class="item font-advanced-options" v-for="(rule, i) in profile.ads" :key="i">
-                    <label>规则名称<input v-model="rule.name" /></label>
-                    <label>广告正则<input v-model="rule.pattern" spellcheck="false" /></label>
-                    <div class="actions">
-                      <SettingToggle v-model="rule.enabled">启用</SettingToggle>
-                      <button class="ghost-btn" @click="profile.ads.splice(i, 1)">移除</button>
-                    </div>
-                  </div>
-                  <div class="actions">
-                    <button class="secondary-btn" @click="profile.ads.push({ name: '自定义', pattern: '', enabled: true })">新增规则</button>
-                    <button class="secondary-btn" :disabled="!adPattern" @click="edit('scan', true)">扫描广告</button>
-                  </div>
-                </div>
-              </details>
-              <textarea
-                v-if="scan"
-                :value="scan"
-                rows="5"
-                aria-label="匹配结果"
-                readonly
-              />
-              <button v-if="scannedAds" class="secondary-btn" @click="edit('clean_ads', true)">删除匹配的正文行</button>
+            </template>
+          </TypesetSection>
+          <TypesetSection v-if="book" label="全文替换与广告清理" icon="search">
+            <h3 class="group-title">查找与替换</h3>
+            <label>查找<input v-model="find" /></label
+            ><label
+              >替换为<input v-model="replacement" placeholder="留空删除"
+            /></label>
+            <SettingToggle v-model="regex">使用正则表达式</SettingToggle>
+            <div class="actions">
+              <button class="secondary-btn" @click="edit('scan')">
+                扫描正文</button
+              ><button class="secondary-btn" @click="edit('replace')">
+                替换全书及章名
+              </button>
             </div>
-          </details>
-        </template>
+            <TypesetSection :level="2" label="广告规则" :value="profile.ads.length + ' 条'">
+              <p class="muted">规则保存在本机，扫描和清理仅作用于当前书籍。</p>
+              <div class="typeset-card" v-for="(rule, i) in profile.ads" :key="i">
+                <div class="typeset-card-head">
+                  <SettingToggle v-model="rule.enabled">启用广告规则 {{ i + 1 }}</SettingToggle>
+                  <button class="ghost-btn" @click="profile.ads.splice(i, 1)">移除</button>
+                </div>
+                <div class="grid">
+                  <label>规则名称<input v-model="rule.name" /></label>
+                  <label>广告正则<input v-model="rule.pattern" spellcheck="false" /></label>
+                </div>
+              </div>
+              <div class="actions">
+                <button class="secondary-btn" @click="profile.ads.push({ name: '自定义', pattern: '', enabled: true })">新增规则</button>
+                <button class="secondary-btn" :disabled="!adPattern" @click="edit('scan', true)">扫描广告</button>
+              </div>
+            </TypesetSection>
+            <textarea
+              v-if="scan"
+              :value="scan"
+              rows="5"
+              aria-label="匹配结果"
+              readonly
+            />
+            <button v-if="scannedAds" class="secondary-btn" @click="edit('clean_ads', true)">删除匹配的正文行</button>
+          </TypesetSection>
+        </div>
       </template>
-      <details v-if="drafts.state.paths.length">
-        <summary>本机草稿 · {{ drafts.state.paths.length }}</summary>
-        <div class="settings-stack">
-          <div v-for="saved in drafts.state.paths" :key="saved" class="settings-stack">
+      <div v-if="drafts.state.paths.length" class="typeset-menu-group">
+        <p class="typeset-menu-label">本机记录</p>
+        <TypesetSection label="本机草稿" icon="folder" :value="drafts.state.paths.length + ' 本'">
+          <div v-for="saved in drafts.state.paths" :key="saved" class="typeset-card draft-card">
             <span class="file-path">{{ saved }}</span>
             <div class="actions">
               <button class="secondary-btn" :disabled="studio.hasEdit(saved)" @click="manageDraft(saved)">
@@ -552,8 +549,8 @@ async function addIllustration() {
               </template>
             </div>
           </div>
-        </div>
-      </details>
+        </TypesetSection>
+      </div>
     </fieldset>
   </section>
 </template>
@@ -561,16 +558,26 @@ async function addIllustration() {
 <style scoped>
 .typeset-current {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: var(--layout-gap-2);
   min-width: 0;
+  padding: var(--layout-gap-2) var(--layout-pad-md);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--layout-radius-md);
+  background: var(--surface-muted);
+}
+
+.typeset-current strong {
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.draft-card .file-path {
+  font-size: 12px;
 }
 
 .file-tag {
   flex: none;
-}
-
-.typeset-book > details + details {
-  margin-top: calc(-1 * var(--layout-gap-3));
 }
 </style>

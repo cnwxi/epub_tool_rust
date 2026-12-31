@@ -80,11 +80,9 @@ pub fn run() {
             commands::files::validate_output_directory,
             commands::files::export_log,
             #[cfg(target_os = "android")]
-            commands::files::export_results_to_directory,
+            commands::files::pick_output_directory,
             #[cfg(target_os = "android")]
-            commands::files::export_output,
-            #[cfg(target_os = "android")]
-            commands::files::pick_export_directory,
+            commands::files::release_output_directory,
             #[cfg(target_os = "android")]
             commands::files::stage_source_for_task,
             #[cfg(target_os = "android")]

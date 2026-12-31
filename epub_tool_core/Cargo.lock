@@ -761,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "epub_tool_core"
-version = "26.12.30"
+version = "26.12.31-1"
 dependencies = [
  "ab_glyph",
  "allsorts",
@@ -792,6 +792,7 @@ dependencies = [
  "serde_json",
  "sha1",
  "stylo",
+ "stylo_static_prefs",
  "ttf-parser",
  "webp",
  "woff",

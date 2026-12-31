@@ -19,13 +19,11 @@ fn retries_reuse_unillustrated_pages_and_rebuild_image_references() {
         ],
         ..Default::default()
     };
-    let options = TypesetOptions {
-        images: vec![Artwork {
-            chapters: "2".into(),
-            ..image("inline")
-        }],
-        ..Default::default()
-    };
+    let options = TypesetOptions::default();
+    let artwork = [Artwork {
+        chapters: "2".into(),
+        ..image("inline")
+    }];
     let mut first = EpubWorkspace::empty(None);
     let mut retry = EpubWorkspace::empty(None);
     let fonts = fonts::Fonts::default();
@@ -33,7 +31,7 @@ fn retries_reuse_unillustrated_pages_and_rebuild_image_references() {
         &mut first,
         &book,
         &options,
-        &options.images,
+        &artwork,
         |_| Some(0),
         &fonts,
         None,
@@ -44,7 +42,7 @@ fn retries_reuse_unillustrated_pages_and_rebuild_image_references() {
         &mut retry,
         &book,
         &options,
-        &options.images,
+        &artwork,
         |_| Some(1),
         &fonts,
         Some(&first),
@@ -76,29 +74,27 @@ fn mixed_trial_copies_selected_images_without_reopening_sources() {
         }],
         ..Default::default()
     };
-    let mut options = TypesetOptions {
-        images: vec![image("cover"), image("inline")],
-        ..Default::default()
-    };
+    let options = TypesetOptions::default();
+    let mut artwork = [image("cover"), image("inline")];
     let mut first = EpubWorkspace::empty(None);
     let fonts = fonts::Fonts::default();
     build(
         &mut first,
         &book,
         &options,
-        &options.images,
+        &artwork,
         |_| Some(0),
         &fonts,
         None,
     )
     .unwrap();
     let mut mixed = EpubWorkspace::empty(None);
-    options.images[0].path.clear();
+    artwork[0].path.clear();
     build(
         &mut mixed,
         &book,
         &options,
-        &options.images,
+        &artwork,
         |i| (i == 1).then_some(2),
         &fonts,
         Some(&first),
@@ -120,10 +116,7 @@ fn mixed_trial_copies_selected_images_without_reopening_sources() {
 #[test]
 fn retries_stream_assets_and_spool_large_pages() {
     use crate::backend::epub::workspace::MemberStorage;
-    let mut ws = export(TypesetOptions {
-        images: vec![image("header")],
-        ..Default::default()
-    });
+    let mut ws = export(TypesetOptions::default(), &[image("header")]);
     let size = 3 * 1024 * 1024 + 17;
     ws.stage_asset("test.ttf".into(), &mut std::io::repeat(42), size)
         .unwrap();
@@ -147,7 +140,7 @@ fn retries_stream_assets_and_spool_large_pages() {
     assert!(data.iter().all(|b| *b == 42));
 }
 
-fn export(o: TypesetOptions) -> EpubWorkspace {
+fn export(o: TypesetOptions, artwork: &[Artwork]) -> EpubWorkspace {
     let mut ws = EpubWorkspace::empty(None);
     let book = Book {
         title: "甲 & 乙".into(),
@@ -170,7 +163,7 @@ fn export(o: TypesetOptions) -> EpubWorkspace {
         &mut ws,
         &book,
         &o,
-        &o.images,
+        artwork,
         |_| Some(0),
         &fonts::Fonts::default(),
         None,
@@ -199,16 +192,18 @@ fn xml(ws: &EpubWorkspace, name: &str) -> String {
 
 #[test]
 fn only_header_positions_affect_the_mask_and_rotation_reuses_it() {
-    let make = |images| {
-        export(TypesetOptions {
+    let make = |images: &[Artwork]| {
+        export(
+            TypesetOptions {
+                edge: "晕染".into(),
+                header_rotation: 1,
+                ..Default::default()
+            },
             images,
-            edge: "晕染".into(),
-            header_rotation: 1,
-            ..Default::default()
-        })
+        )
     };
-    let first = make(vec![image("header"), image("header")]);
-    let second = make(vec![
+    let first = make(&[image("header"), image("header")]);
+    let second = make(&[
         image("cover"),
         image("header"),
         image("inline"),
@@ -231,32 +226,33 @@ fn default_omits_directory_pages_and_never_opens_unused_backgrounds() {
         path: "missing-background.png".into(),
         ..Default::default()
     };
-    let ws = export(TypesetOptions {
-        images: vec![missing.clone()],
-        ..Default::default()
-    });
+    let ws = export(TypesetOptions::default(), std::slice::from_ref(&missing));
     assert!(!ws.contains_member("toc1.xhtml"));
     assert!(!xml(&ws, "book.opf").contains("img0"));
     assert!(xml(&ws, "nav.xhtml").contains(r#"<a href="c1.xhtml">卷 &amp; 一</a><ol>"#));
     assert!(xml(&ws, "toc.ncx").contains("c6.xhtml"));
-    let enabled = export(TypesetOptions {
-        toc_page_size: 2,
-        toc_background_interval: 3,
-        images: vec![image("toc"), missing],
-        ..Default::default()
-    });
+    let enabled = export(
+        TypesetOptions {
+            toc_page_size: 2,
+            toc_background_interval: 3,
+            ..Default::default()
+        },
+        &[image("toc"), missing],
+    );
     assert!(xml(&enabled, "toc3.xhtml").contains("img0.png"));
     assert!(!xml(&enabled, "book.opf").contains("img1"));
 }
 
 #[test]
 fn navigation_is_complete_while_spine_toc_is_paginated() {
-    let ws = export(TypesetOptions {
-        toc_page_size: 2,
-        toc_background_interval: 2,
-        images: vec![image("toc"), image("toc")],
-        ..Default::default()
-    });
+    let ws = export(
+        TypesetOptions {
+            toc_page_size: 2,
+            toc_background_interval: 2,
+            ..Default::default()
+        },
+        &[image("toc"), image("toc")],
+    );
     let opf = xml(&ws, "book.opf");
     assert!(opf.contains(r#"<spine toc="toc.ncx">"#));
     assert!(opf.contains(r#"media-type="application/x-dtbncx+xml""#));
@@ -295,15 +291,15 @@ fn placement_overrides_can_surround_one_chapter_and_paragraph() {
         placement: placement.into(),
         ..image(role)
     };
-    let ws = export(TypesetOptions {
-        images: vec![
+    let ws = export(
+        TypesetOptions::default(),
+        &[
             placed("full", "after"),
             placed("full", "before"),
             placed("inline", "after"),
             placed("inline", "before"),
         ],
-        ..Default::default()
-    });
+    );
     let opf = xml(&ws, "book.opf");
     assert!(opf.contains(r#"<itemref idref="plate1-0.xhtml"/><itemref idref="c1.xhtml"/><itemref idref="plate1-1.xhtml"/>"#));
     assert!(xml(&ws, "plate1-0.xhtml").contains("img1.png"));
@@ -320,10 +316,13 @@ fn plates_rotate_on_eligible_chapters_and_inline_images_follow_position() {
             every: 2,
             ..image("full")
         };
-        let ws = export(TypesetOptions {
-            full_page_after: after,
-            inline_before: !after,
-            images: vec![
+        let ws = export(
+            TypesetOptions {
+                full_page_after: after,
+                inline_before: !after,
+                ..Default::default()
+            },
+            &[
                 plate.clone(),
                 plate,
                 Artwork {
@@ -331,8 +330,7 @@ fn plates_rotate_on_eligible_chapters_and_inline_images_follow_position() {
                     ..image("inline")
                 },
             ],
-            ..Default::default()
-        });
+        );
         let opf = xml(&ws, "book.opf");
         assert!(!opf.contains("toc1.xhtml"));
         assert!(!opf.contains("plate1-") && !opf.contains("plate2-1"));
@@ -366,21 +364,23 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
     let options = TypesetOptions {
         note_icon: "书".into(),
         drop_size: 3.,
+        initial_raised: true,
+        initial_indent: 1.5,
         css: "p{line-height:2}".into(),
         header_rotation: 1,
-        images: vec![
-            image("header"),
-            image("header"),
-            plate.clone(),
-            plate,
-            Artwork {
-                paragraph: 2,
-                ..image("inline")
-            },
-            image("cover"),
-        ],
         ..Default::default()
     };
+    let mut artwork = vec![
+        image("header"),
+        image("header"),
+        plate.clone(),
+        plate,
+        Artwork {
+            paragraph: 2,
+            ..image("inline")
+        },
+        image("cover"),
+    ];
     let book = Book {
         title: "测试".into(),
         languages: vec!["zh-Hant".into()],
@@ -392,14 +392,13 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
         &mut ws,
         &book,
         &options,
-        &options.images,
+        &artwork,
         |_| Some(0),
         &fonts::Fonts::default(),
         None,
     )
     .unwrap();
 
-    let mut artwork = options.images.clone();
     // Preview must not read the cover or other chapters.
     artwork.last_mut().unwrap().path.clear();
     let preview = preview_chapter(
@@ -431,6 +430,13 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
     );
     assert!(preview.html.contains("&lt;第四章&gt;"));
     assert!(preview.html.contains(r#"class="initial""#));
+    assert!(preview.css.contains("p.opening{text-indent:1.5em}"));
+    assert!(preview
+        .css
+        .contains(".initial{vertical-align:text-bottom;line-height:1}"));
+    assert!(!preview.css.contains("p.opening:before"));
+    assert!(!preview.css.contains("p.opening:after"));
+    assert!(!preview.css.contains(".initial{float:"));
     let names: Vec<_> = preview
         .assets
         .iter()
@@ -460,16 +466,14 @@ fn selection_prefers_the_matching_paragraph_then_falls_back_to_first_hit() {
         placement: "after".into(),
         ..image("inline")
     };
-    let options = TypesetOptions {
-        images: vec![anchored(2), anchored(3), anchored(99)],
-        ..Default::default()
-    };
+    let options = TypesetOptions::default();
+    let artwork = [anchored(2), anchored(3), anchored(99)];
     let mut ws = EpubWorkspace::empty(None);
     build(
         &mut ws,
         &book,
         &options,
-        &options.images,
+        &artwork,
         |_| Some(0),
         &fonts::Fonts::default(),
         None,
@@ -497,13 +501,14 @@ fn drop_cap_skips_dividers_and_note_only_paragraphs() {
     };
     let options = TypesetOptions {
         drop_size: 3.,
+        initial_indent: 2.,
         ..Default::default()
     };
     build(
         &mut ws,
         &book,
         &options,
-        &options.images,
+        &[],
         |_| Some(0),
         &fonts::Fonts::default(),
         None,
@@ -512,6 +517,34 @@ fn drop_cap_skips_dividers_and_note_only_paragraphs() {
     let page = xml(&ws, "c1.xhtml");
     assert!(page.contains("-----") && page.contains("— — —"));
     assert!(page.contains(r##"href="#note1""##));
-    assert!(page.contains(r#"<span class="initial">此</span>開卷"#));
+    assert!(page.contains(
+        r#"<p class="opening"><span class="initial">此</span>開卷第一回也</p><p class="">下文</p>"#
+    ));
     assert_eq!(page.matches("class=\"initial\"").count(), 1);
+    let css = String::from_utf8(ws.read_member("book.css").unwrap()).unwrap();
+    assert!(css.contains(".initial{float:left;line-height:1}"));
+    assert!(css.contains(r#"p.opening:before{content:"";float:left;width:2em;height:1em}"#));
+}
+
+#[test]
+fn short_opening_contains_drop_cap_without_clearing_left_artwork() {
+    let ws = export(
+        TypesetOptions {
+            drop_size: 3.,
+            ..Default::default()
+        },
+        &[Artwork {
+            placement: "before".into(),
+            align: "left".into(),
+            paragraph: 1,
+            ..image("inline")
+        }],
+    );
+    let page = xml(&ws, "c1.xhtml");
+    assert!(page.contains(
+        r#"float:left"/></div><p class="opening"><span class="initial">开</span>头</p><p class="">正文</p>"#
+    ));
+    let css = String::from_utf8(ws.read_member("book.css").unwrap()).unwrap();
+    assert!(css.contains("p.opening{display:flow-root;text-indent:0}"));
+    assert!(!css.contains("clear:left"));
 }

@@ -564,16 +564,24 @@ jobs:
           fi
 
           changelog_version="${ASSET_VERSION%%-*}"
+          changelog_year="${changelog_version%%.*}"
+          changelog_file="assets/docs/changelog/CHANGELOG${changelog_year}.md"
+
+          if [ ! -f "$changelog_file" ]; then
+            echo "未找到版本 $changelog_version 对应的更新日志文件 $changelog_file" >&2
+            exit 1
+          fi
+
           release_notes="$(
             awk -v heading="### $changelog_version" '
               $0 == heading { capture = 1; next }
-              capture && substr($0, 1, 3) == "###" { exit }
+              capture && /^#+ / { exit }
               capture { print }
-            ' assets/docs/CHANGELOG.md
+            ' "$changelog_file"
           )"
 
           if [ -z "$release_notes" ]; then
-            echo "CHANGELOG 中未找到版本 $changelog_version 的更新日志" >&2
+            echo "更新日志 $changelog_file 中未找到版本 $changelog_version" >&2
             exit 1
           fi
 

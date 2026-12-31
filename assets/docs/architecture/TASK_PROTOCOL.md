@@ -39,6 +39,8 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 `EngineRequest.operation` 支持 `runTask`、`readBook`、`chapterPreview` 和 `scanFonts`。`protocolVersion` 必须是 `PROTOCOL_VERSION_V2`；`requestId` 必须在每个事件与终止响应中回显。
 
+桌面端的 `runTask.outputDir` 是可选的本地目录。Android 端省略该字段时保存到 `Download/EpubTool`，传值时必须是用户已授权的 SAF 目录树 URI。平台层将该字段替换为批次临时目录，再交给 `engine_adapter`。每本书写入目标目录成功后，`task.file.finished.outputPath` 和 `TaskResult.outputs` 返回系统实际保存的文件名。保存失败计入该书的 `errors`，批次继续处理后续文件。
+
 任务枚举：
 
 - `TASK_TYPE_REFORMAT_EPUB`
@@ -110,10 +112,10 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 协议/参数错误使用结构化 `EngineError`；任务处理错误按输入文件进入 `TaskResult.errors`。适配层当前使用的错误类别包括 `INVALID_ARGUMENT`、`IO_ERROR`、`DEPENDENCY_ERROR` 和 `INTERNAL`。
 
-## 书籍精排
+## 书籍简排
 
 `read_book` 命令接收 `readBook`，返回 `book`。首次读取提供本地 `path` 和可选切章正则 `pattern`。后续操作传入当前 `book`，通过 `action` 选择 `split`、`merge`、`normalize`、`scan` 或 `replace`。扫描结果只含匹配行。
 
 `preview_chapter` 命令接收当前章节、序号、语言、书籍配图和完整批量 `TypesetOptions`，返回与导出共用排版规则的章节 HTML、CSS 及所用插图和脚注图标。字体文件随选中字体槽内嵌，单次预览的图片与字体响应总量限制为 12 MiB，超额资产报告为省略项。前端使用带空 sandbox 与严格资源策略的独立 iframe 展示预览。
 
-执行使用 `runTask.options.typeset`。空对象按默认版式导出。`edits` 按输入路径关联 `book` 和 `images`。只指定图片时省略 `book`，由核心按需读取正文。任一条编辑包含图片时，未配图的书保持无图，顶层 `images` 仅兼容没有逐本图片的旧请求。`fonts`、`rules`、版式和压缩参数按批共享。图片角色为 `cover`、`header`、`toc`、`inline` 或 `full`。详见[精排说明](TYPESET.md)。
+执行使用 `runTask.options.typeset`。空对象按默认版式导出。`edits` 按输入路径关联 `book` 和 `images`。只指定图片时省略 `book`，由核心按需读取正文。封面、插图与目录背景只通过 `edits[].images` 传入。未配图的书保持无图。`fonts`、`rules`、版式和压缩参数按批共享。图片角色为 `cover`、`header`、`toc`、`inline` 或 `full`。详见[简排说明](../features/TYPESET.md)。

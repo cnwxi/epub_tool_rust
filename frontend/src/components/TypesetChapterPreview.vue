@@ -88,10 +88,10 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <section class="chapter-preview settings-stack" aria-label="精排实时预览" :aria-busy="pending">
-    <div class="actions" aria-label="预览宽度">
-      <button type="button" class="secondary-btn" :aria-pressed="!narrow" @click="narrow = false">宽屏</button>
-      <button type="button" class="secondary-btn" :aria-pressed="narrow" @click="narrow = true">窄屏</button>
+  <section class="chapter-preview settings-stack" aria-label="简排实时预览" :aria-busy="pending">
+    <div class="segmented-control typeset-modes" role="group" aria-label="预览宽度">
+      <button type="button" :aria-pressed="!narrow" @click="narrow = false">宽屏</button>
+      <button type="button" :aria-pressed="narrow" @click="narrow = true">窄屏</button>
     </div>
     <p class="muted">预览当前章与相关插图。阅读器分页、字体回退和目标体积压缩效果可能不同。</p>
     <p v-if="pending" class="muted" role="status">正在更新预览…</p>
@@ -104,7 +104,7 @@ onScopeDispose(() => {
       :srcdoc="documentHtml"
       class="chapter-preview-page"
       :class="{ narrow }"
-      title="当前章节精排效果"
+      title="当前章节简排效果"
       sandbox=""
       referrerpolicy="no-referrer"
     />
@@ -124,8 +124,5 @@ onScopeDispose(() => {
 }
 .chapter-preview-page.narrow {
   max-width: 360px;
-}
-.chapter-preview button[aria-pressed="true"] {
-  box-shadow: inset 0 -2px currentColor;
 }
 </style>

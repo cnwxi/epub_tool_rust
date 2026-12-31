@@ -1,4 +1,5 @@
 import { wireBook } from "./typesetVolumes";
+import { initialLayout, type InitialPosition } from "./typesetLayout";
 import { computed, reactive, ref, watch } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useTaskBridge } from "./useTaskBridge";
@@ -17,25 +18,6 @@ export type Book = Required<Omit<BookJson, "chapters">> & {
   chapters: (Required<ChapterJson> & { endVolume?: boolean })[];
 };
 export type Artwork = Required<ArtworkJson>;
-type Profile = {
-  fonts: Required<TypefaceJson>[];
-  rules: (Required<StyleRuleJson> & {disabled?: boolean})[];
-  noteIcon: string;
-  noteCss: string;
-};
-const key = "typeset.profile.v1";
-
-function loadProfile(): Profile {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) || "null");
-    if (Array.isArray(saved?.fonts) && Array.isArray(saved.rules)) return {
-      fonts: saved.fonts, rules: saved.rules, noteIcon: saved.noteIcon ?? "", noteCss: saved.noteCss ?? "",
-    };
-  } catch {
-    /* A damaged profile should not prevent startup. */
-  }
-  return { fonts: [], rules: [], noteIcon: "", noteCss: "" };
-}
 
 const number = "[零〇一二三四五六七八九十百千万两0-9０-９]+";
 export const chapterRules = [
@@ -66,7 +48,6 @@ export function useTypeset() {
   const chapter = reactive({ selected: "", custom: "" });
   const books = reactive(new Map<string, Book>());
   const imagesByPath = reactive(new Map<string, Artwork[]>());
-  const legacyImages = ref<Artwork[]>([]);
   const drafts = useTypesetDrafts(books, imagesByPath);
   function hasEdit(path: string) {
     return books.has(path) || imagesByPath.has(path);
@@ -81,7 +62,10 @@ export function useTypeset() {
     ],
   });
   const settings = reactive({
-    ...loadProfile(),
+    fonts: [] as Required<TypefaceJson>[],
+    rules: [] as (Required<StyleRuleJson> & { disabled?: boolean })[],
+    noteIcon: "",
+    noteCss: "",
     get pattern() {
       return chapter.selected === "custom" ? chapter.custom : chapter.selected;
     },
@@ -129,9 +113,11 @@ export function useTypeset() {
     bottom: 3,
     left: 3,
     spacing: 0.5,
-    line: 1.75,
+    line: 1.5,
     indent: 2,
     drop: false,
+    initialPosition: "dropped" as InitialPosition,
+    dropKeepIndent: false,
   });
   const busy = ref(false);
   const slot = ref("body");
@@ -173,19 +159,20 @@ export function useTypeset() {
   }
 
   const profileKey = "typeset.profile.v2";
+  function saveProfile() {
+    try {
+      localStorage.setItem(profileKey, JSON.stringify({ settings, chapter, ads: profile.ads }));
+      profile.error = "";
+    } catch {
+      profile.error = "无法保存简排配置，请检查本机存储空间。";
+    }
+  }
   try {
     const saved = JSON.parse(localStorage.getItem(profileKey) || "null");
-    if (saved) {
-      const oldImages = saved.legacyImages ?? saved.settings?.images;
-      if (Array.isArray(oldImages)) {
-        legacyImages.value = oldImages.filter(image => typeof image?.path === "string")
-          .map(image => ({ placement: "", ...image }));
-      }
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
       for (const [name, value] of Object.entries(settings)) {
         const stored = saved.settings?.[name];
         if (name === "pattern") continue;
-        // Older profiles persisted 20 even if the option was never touched.
-        if (name === "tocPageSize" && stored === 20 && !saved.tocDefaultOff) continue;
         if (Array.isArray(value)
           ? Array.isArray(stored) && stored.every(item => item && typeof item === "object")
           : typeof value === typeof stored) {
@@ -199,22 +186,17 @@ export function useTypeset() {
       if (Array.isArray(saved.ads) && saved.ads.every((rule: typeof profile.ads[number]) =>
         typeof rule?.name === "string" && typeof rule.pattern === "string" && typeof rule.enabled === "boolean",
       )) profile.ads = saved.ads;
+
+      // Drop obsolete fields even if the user never edits the loaded profile.
+      if (Object.keys(saved).some(key => !["settings", "chapter", "ads"].includes(key))
+        || Object.keys(saved.settings ?? {}).some(key => !Object.prototype.hasOwnProperty.call(settings, key))) {
+        saveProfile();
+      }
     }
   } catch {
-    profile.error = "读取精排配置失败，已使用默认设置。";
+    profile.error = "读取简排配置失败，已使用默认设置。";
   }
-  watch(
-    [settings, chapter, legacyImages, () => profile.ads],
-    () => {
-      try {
-        localStorage.setItem(profileKey, JSON.stringify({ settings, chapter, ads: profile.ads, legacyImages: legacyImages.value, tocDefaultOff: true }));
-        profile.error = "";
-      } catch {
-        profile.error = "无法保存精排配置，请检查本机存储空间。";
-      }
-    },
-    { deep: true },
-  );
+  watch([settings, chapter, () => profile.ads], saveProfile, { deep: true });
   type PresetSettings = Omit<typeof settings, "pattern">;
   type Preset = { name: string; settings: Partial<PresetSettings> };
   const presetKey = "typeset.presets.v1";
@@ -227,7 +209,7 @@ export function useTypeset() {
       typeof item?.name === "string" && item.name.trim() && item.settings && typeof item.settings === "object",
     );
   } catch {
-    presetError.value = "无法读取本机精排预设。";
+    presetError.value = "无法读取本机简排预设。";
   }
   const fontPaths = computed(() => entries.value.flatMap(preset =>
     Array.isArray(preset.settings.fonts)
@@ -241,7 +223,7 @@ export function useTypeset() {
       presetError.value = "";
       return true;
     } catch {
-      presetError.value = "无法保存精排预设，请检查本机存储空间。";
+      presetError.value = "无法保存简排预设，请检查本机存储空间。";
       return false;
     }
   }
@@ -278,12 +260,15 @@ export function useTypeset() {
     return storePresets(entries.value.filter(item => item.name !== name));
   }
   function options(paths: string[]): TypesetOptionsJson {
-    const { top, right, bottom, left, spacing, line, indent, drop, titleSize, titleBold, noteBold, noteItalic, ...wire } =
-      settings;
-    const layout = `body{margin:${top}% ${right}% ${bottom}% ${left}%;line-height:${line}}p{text-indent:${indent}em;margin:${spacing}em 0}`;
+    const {
+      top, right, bottom, left, spacing, line, indent, drop, dropSize, initialPosition,
+      dropKeepIndent, titleSize, titleBold, noteBold, noteItalic, ...wire
+    } = settings;
+    const layout = `body{margin:${top}% ${right}% ${bottom}% ${left}%;line-height:${line}}`
+      + `p{text-indent:${indent}em;margin:${spacing}em 0}`;
     return {
       ...wire,
-      dropSize: drop ? wire.dropSize : 0,
+      ...initialLayout(drop ? dropSize : 0, initialPosition, dropKeepIndent ? indent : 0),
       rules: wire.rules.filter(r => !r.disabled).map(({disabled, ...rule}) => rule),
       noteCss: `font-weight:${noteBold ? "bold" : "normal"};font-style:${noteItalic ? "italic" : "normal"};` + wire.noteCss,
       css: layout + `h1{font-size:${titleSize || 1.5}em;font-weight:${titleBold ? "bold" : "normal"}}` + wire.css,
@@ -302,5 +287,5 @@ export function useTypeset() {
       }
   }
   const presets = { entries, fontPaths, error: presetError, save: savePreset, apply: applyPreset, remove: removePreset };
-  return { books, imagesByPath, legacyImages, hasEdit, settings, chapter, busy, slot, addAsset, options, discardRemoved, drafts, profile, presets };
+  return { books, imagesByPath, hasEdit, settings, chapter, busy, slot, addAsset, options, discardRemoved, drafts, profile, presets };
 }

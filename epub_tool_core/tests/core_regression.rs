@@ -1,6 +1,6 @@
 use epub_tool_core::{
     run, supports, ChineseConversionDirection, EditMetadataOptions, EngineConfig, EngineError,
-    ImageTaskOptions, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskType,
+    ImageTaskOptions, TaskEvent, TaskOptions, TaskReporter, TaskResult, TaskSpec, TaskType,
 };
 use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
 use std::{
@@ -41,6 +41,73 @@ impl Drop for TestDirectory {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn output_publication_controls_file_events_and_batch_results() {
+    struct Publisher<'a> {
+        events: &'a mut Vec<TaskEvent>,
+    }
+
+    impl TaskReporter for Publisher<'_> {
+        fn report(&mut self, event: TaskEvent) -> Result<(), EngineError> {
+            self.events.push(event);
+            Ok(())
+        }
+
+        fn publish_output(&mut self, path: &Path) -> Result<String, EngineError> {
+            assert!(archive_members(path).contains(&"mimetype".to_string()));
+            match path.file_name().unwrap().to_str().unwrap() {
+                "first_reformat_epub.epub" => Err("目录写入失败".into()),
+                "second_reformat_epub.epub" => Ok("second_reformat_epub (1).epub".into()),
+                _ => panic!("unexpected publication of {}", path.display()),
+            }
+        }
+    }
+
+    let directory = TestDirectory::new("publish-output");
+    let inputs = ["first.epub", "second.epub", "skip_reformat_epub.epub"]
+        .map(|name| directory.path().join(name));
+    for input in &inputs {
+        write_test_epub(input);
+    }
+    let spec = TaskSpec {
+        task_id: "publish".into(),
+        task_type: TaskType::ReformatEpub,
+        input_files: inputs.to_vec(),
+        output_dir: Some(directory.path().join("staging")),
+        options: TaskOptions::Empty,
+    };
+    let mut events = Vec::new();
+    let result = run(
+        spec,
+        EngineConfig::new(directory.path().join("publish.log")),
+        Publisher {
+            events: &mut events,
+        },
+    )
+    .unwrap();
+    assert_event_contract(&events, "publish");
+    assert_eq!(events.last().unwrap().result.as_ref(), Some(&result));
+    let finished: Vec<_> = events
+        .iter()
+        .filter(|event| event.event == "task.file.finished")
+        .collect();
+    assert_eq!(finished.len(), 3);
+    assert_eq!(finished[0].status, "error");
+    assert_eq!(finished[0].message, "目录写入失败");
+    assert_eq!(finished[1].status, "success");
+    assert_eq!(
+        finished[1].output_path.as_deref(),
+        Some("second_reformat_epub (1).epub")
+    );
+    assert_eq!(finished[2].status, "skip");
+    assert_eq!(result.status, "partial");
+    assert_eq!(result.summary.success, 1);
+    assert_eq!(result.summary.failed, 1);
+    assert_eq!(result.summary.skipped, 1);
+    assert_eq!(result.errors[0].input_file, inputs[0].to_string_lossy());
+    assert_eq!(result.outputs, ["second_reformat_epub (1).epub"]);
 }
 
 #[test]
@@ -800,18 +867,22 @@ fn typeset_selects_per_image_by_compressed_zip_size() {
     noise.save(&photo).unwrap();
     let options = TypesetOptions {
         target_kb: 1,
-        images: vec![
-            Artwork {
-                role: "cover".into(),
-                path: cover.display().to_string(),
-                ..Default::default()
-            },
-            Artwork {
-                role: "inline".into(),
-                path: photo.display().to_string(),
-                ..Default::default()
-            },
-        ],
+        edits: vec![BookEdit {
+            path: input.display().to_string(),
+            book: None,
+            images: vec![
+                Artwork {
+                    role: "cover".into(),
+                    path: cover.display().to_string(),
+                    ..Default::default()
+                },
+                Artwork {
+                    role: "inline".into(),
+                    path: photo.display().to_string(),
+                    ..Default::default()
+                },
+            ],
+        }],
         ..Default::default()
     };
     let (result, events) = run_task(
@@ -856,10 +927,14 @@ fn typeset_stops_at_unchanged_compression_settings() {
         quality: 55,
         colors: 64,
         target_kb: 1,
-        images: vec![Artwork {
-            role: "cover".into(),
-            path: img.display().to_string(),
-            ..Default::default()
+        edits: vec![BookEdit {
+            path: input.display().to_string(),
+            book: None,
+            images: vec![Artwork {
+                role: "cover".into(),
+                path: img.display().to_string(),
+                ..Default::default()
+            }],
         }],
         ..Default::default()
     };
@@ -889,10 +964,14 @@ fn typeset_exports_smallest_trial_with_intact_resources() {
     fs::write(&cover, fixture_png(300, 240)).unwrap();
     let options = TypesetOptions {
         target_kb: 1,
-        images: vec![Artwork {
-            role: "cover".into(),
-            path: cover.display().to_string(),
-            ..Default::default()
+        edits: vec![BookEdit {
+            path: input.display().to_string(),
+            book: None,
+            images: vec![Artwork {
+                role: "cover".into(),
+                path: cover.display().to_string(),
+                ..Default::default()
+            }],
         }],
         ..Default::default()
     };
@@ -1044,11 +1123,6 @@ fn typeset_batch_keeps_artwork_with_its_source() {
     };
     let options = TypesetOptions {
         edits: vec![edit(1, 40), edit(0, 80)],
-        images: vec![Artwork {
-            role: "cover".into(),
-            path: "unused-legacy-cover.png".into(),
-            ..Default::default()
-        }],
         css: "p{line-height:1.8}".into(),
         target_kb: 1,
         ..Default::default()
@@ -1342,7 +1416,7 @@ fn typeset_checks_batch_collisions_on_the_output_volume() {
     if insensitive {
         assert_eq!(result.outputs.len(), 1);
         assert_eq!(result.errors.len(), 1);
-        assert!(result.errors[0].message.contains("同名精排输出"));
+        assert!(result.errors[0].message.contains("同名简排输出"));
     } else {
         assert!(result.ok, "{:?}", result.errors);
         assert_eq!(result.outputs.len(), 2);
@@ -1612,10 +1686,14 @@ fn typeset_assigns_glyphs_and_reuses_subsets() {
                     ..Default::default()
                 },
             ],
-            images: vec![Artwork {
-                role: "cover".into(),
-                path: img.display().to_string(),
-                ..Default::default()
+            edits: vec![BookEdit {
+                path: input.display().to_string(),
+                book: None,
+                images: vec![Artwork {
+                    role: "cover".into(),
+                    path: img.display().to_string(),
+                    ..Default::default()
+                }],
             }],
             woff2,
             target_kb: 1,

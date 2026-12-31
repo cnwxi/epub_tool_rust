@@ -1,7 +1,7 @@
 //! Best-effort cleanup for app-owned caches.
 //!
-//! Android keeps imported EPUBs and generated results in the application cache
-//! directory until the user exports them. Desktop keeps only transient
+//! Android stages inputs and per-batch outputs in the application cache.
+//! Published books live in user-selected directories. Desktop keeps transient
 //! workspace spool directories in the system temporary directory. Cleanup is
 //! deliberately limited to those app-owned locations: exported files, source
 //! EPUBs and desktop output files are never touched.
@@ -153,20 +153,22 @@ mod tests {
     }
 
     #[test]
-    fn keeps_retained_results_and_removes_unused_imports() {
+    fn keeps_queued_inputs_and_removes_old_results_and_unused_imports() {
         let root = scratch("staging");
-        let kept = root.join("import-a/book_reformat_epub.epub");
+        let kept = root.join("import-a/book.epub");
+        let old_result = root.join("import-a/book_reformat_epub.epub");
         let dropped = root.join("import-b/book.epub");
         let cover = root.join("import-b/cover.png");
-        for path in [&kept, &dropped, &cover] {
+        for path in [&kept, &old_result, &dropped, &cover] {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, b"data").unwrap();
         }
 
         let retained = BTreeSet::from([kept.clone()]);
-        assert_eq!(remove_unretained(&root, &retained), 2);
+        assert_eq!(remove_unretained(&root, &retained), 3);
 
         assert!(kept.is_file());
+        assert!(!old_result.exists());
         assert!(!dropped.exists());
         assert!(!cover.exists());
         assert!(kept.parent().unwrap().is_dir());
