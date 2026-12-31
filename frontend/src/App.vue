@@ -2742,7 +2742,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
   <div class="app-shell">
     <a class="skip-link" href="#main-content">跳转到主内容</a>
     <AppHeader :active="activeSection" :items="availableSections" :groups="toolGroups"
-      :engine-status="engineStatus" :engine-status-label="engineStatusLabel" @select="selectSection" />
+      @select="selectSection" />
 
     <div class="workspace-frame">
       <main id="main-content" ref="workspaceRef" class="workspace-shell" aria-labelledby="workspace-title" tabindex="0">

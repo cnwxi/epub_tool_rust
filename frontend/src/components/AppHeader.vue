@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 import AppIcon from "./AppIcon.vue";
 import { sectionIconName } from "../icons";
-import type { EngineStatus, SectionKey, TaskType } from "../types";
+import type { SectionKey, TaskType } from "../types";
 import { isTaskType } from "../types";
 
 type NavItem = { key: SectionKey; label: string; description: string };
@@ -13,8 +13,6 @@ const props = defineProps<{
   active: SectionKey;
   items: NavItem[];
   groups: NavGroup[];
-  engineStatus: EngineStatus;
-  engineStatusLabel: string;
 }>();
 
 const emit = defineEmits<{
@@ -37,9 +35,6 @@ const activeTaskLabel = computed(() => {
   if (!isTaskType(props.active)) return "";
   return props.items.find((item) => item.key === props.active)?.label ?? "";
 });
-const engineStateLabel = computed(() =>
-  props.engineStatusLabel.replace(/^处理引擎/, "") || props.engineStatusLabel,
-);
 
 const selectSection = (section: SectionKey) => {
   toolsMenuOpen.value = false;
@@ -152,11 +147,6 @@ watch(
       </nav>
 
       <div class="header-actions">
-        <button class="engine-pill" :class="`state-${engineStatus.state}`" type="button"
-          :title="`${engineStatusLabel}：${engineStatus.message}`" @click="selectSection('engine')">
-          <span class="engine-pill-dot" aria-hidden="true"></span>
-          <span class="engine-pill-label">{{ engineStateLabel }}</span>
-        </button>
         <button class="header-icon-button" :class="{ active: active === 'settings' }" type="button"
           aria-label="设置" title="设置" :aria-current="active === 'settings' ? 'page' : undefined"
           @click="selectSection('settings')">

@@ -376,54 +376,6 @@ button:focus:not(:focus-visible) {
   flex: 0 0 auto;
 }
 
-.engine-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 12px;
-  margin-right: 4px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--surface-muted);
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-.engine-pill:hover {
-  background: var(--surface-hover);
-  color: var(--text-primary);
-}
-
-.engine-pill-dot {
-  width: 8px;
-  height: 8px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: var(--border-control);
-}
-
-.engine-pill.state-ready .engine-pill-dot {
-  background: var(--success);
-}
-
-.engine-pill.state-busy .engine-pill-dot,
-.engine-pill.state-starting .engine-pill-dot {
-  background: var(--warning);
-}
-
-.engine-pill.state-starting .engine-pill-dot {
-  animation: engine-status-pulse 1.2s ease-in-out infinite;
-}
-
-.engine-pill.state-unavailable .engine-pill-dot {
-  background: var(--danger);
-}
-
 .header-icon-button {
   display: grid;
   width: 36px;
@@ -455,13 +407,6 @@ button:focus:not(:focus-visible) {
 
 .mobile-nav-panel {
   display: none;
-}
-
-@keyframes engine-status-pulse {
-  50% {
-    opacity: 0.35;
-    transform: scale(0.78);
-  }
 }
 
 /* --------------------------------------------------------------------------
@@ -2928,20 +2873,6 @@ button.result-output-row:hover {
     display: none;
   }
 
-  .engine-pill {
-    height: 34px;
-    padding: 0 10px;
-  }
-
-  .engine-pill-label {
-    display: none;
-  }
-
-  .engine-pill::after {
-    content: "引擎";
-    font-size: 12px;
-  }
-
   .mobile-menu-button {
     display: grid;
   }
@@ -3123,10 +3054,6 @@ button.result-output-row:hover {
     gap: 2px;
   }
 
-  .engine-pill {
-    margin-right: 2px;
-  }
-
   .output-menu {
     position: static;
   }
@@ -3250,9 +3177,5 @@ button.result-output-row:hover {
     transition-delay: 0ms !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-
-  .engine-pill.state-starting .engine-pill-dot {
-    animation: none !important;
   }
 }
