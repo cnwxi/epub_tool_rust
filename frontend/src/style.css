@@ -1877,10 +1877,6 @@ button.result-output-row:hover {
   align-items: flex-start;
 }
 
-.typeset-head .eyebrow {
-  margin-bottom: 4px;
-}
-
 .typeset-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1980,26 +1976,8 @@ button.result-output-row:hover {
   min-width: 0;
 }
 
-.typeset-fields .typeset-modes {
-  display: grid;
+.typeset-modes {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--layout-radius-md);
-  background: var(--surface-track);
-}
-
-.typeset-modes .secondary-btn {
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-secondary);
-}
-
-.typeset-modes .secondary-btn[aria-pressed="true"] {
-  border-color: var(--accent-border);
-  background: var(--surface-panel);
-  box-shadow: var(--shadow-subtle);
-  color: var(--accent-dark);
 }
 
 .typeset-fields .actions > :is(.secondary-btn, .setting-select) {
@@ -2040,7 +2018,7 @@ button.result-output-row:hover {
 }
 
 @media (max-width: 900px), (pointer: coarse) {
-  .typeset-fields :is(label > input, .secondary-btn, .ghost-btn, .toggle-option) {
+  .typeset-fields :is(label > input, .secondary-btn, .ghost-btn, .toggle-option, .typeset-modes > button) {
     min-height: 44px;
   }
 }
@@ -2572,9 +2550,12 @@ button.result-output-row:hover {
 }
 
 .theme-segmented-control {
-  display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   min-width: 260px;
+}
+
+.segmented-control {
+  display: grid;
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--border-subtle);
@@ -2582,7 +2563,7 @@ button.result-output-row:hover {
   background: var(--surface-panel);
 }
 
-.theme-option {
+.segmented-control > button {
   min-height: 34px;
   padding: 6px 12px;
   border: 1px solid transparent;
@@ -2597,12 +2578,17 @@ button.result-output-row:hover {
   transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
-.theme-option:hover {
+.segmented-control > button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.segmented-control > button[aria-pressed="false"]:enabled:hover {
   background: var(--surface-hover);
   color: var(--text-primary);
 }
 
-.theme-option.active {
+.segmented-control > button[aria-pressed="true"] {
   border-color: var(--accent-border);
   background: var(--accent-soft);
   color: var(--accent-dark);
@@ -3160,7 +3146,7 @@ button.result-output-row:hover {
   .font-select-trigger,
   .font-select-option,
   .file-select,
-  .theme-option,
+  .segmented-control > button,
   .toggle-option,
   .task-command-actions > * {
     min-height: var(--touch-target-min);

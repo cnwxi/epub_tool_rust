@@ -279,25 +279,27 @@ async function addIllustration() {
         <button v-if="studio.hasEdit(path) && drafts.state.error" class="secondary-btn" @click="drafts.save(path, book, index)">重试保存</button>
         <div class="typeset-menu-group">
           <p class="typeset-menu-label">切章与整理</p>
-          <div class="font-advanced-options">
-            <SettingSelect label="TXT 切章规则" v-model="studio.chapter.selected" :options="splitOptions" />
+          <div class="settings-stack">
+            <h3 class="group-title">切章规则</h3>
+            <SettingSelect label="TXT 章节识别方式" v-model="studio.chapter.selected" :options="splitOptions" />
             <label v-if="studio.chapter.selected === 'custom'">
               自定义章节正则
               <input v-model="studio.chapter.custom" spellcheck="false" placeholder="例如 ^第[0-9]+篇，留空自动识别" />
             </label>
-            <p v-if="book" class="muted">更改规则后，在下方「章节整理」中重新切章。重新切章会清除原分卷。</p>
+            <button v-if="needsRestore" class="secondary-btn" @click="manageDraft(path)">恢复本机草稿</button>
+            <button v-else-if="!book" class="secondary-btn" :disabled="!drafts.state.ready" @click="edit()">
+              读取并编辑章节
+            </button>
+            <template v-else>
+              <h3 class="group-title">章节整理</h3>
+              <p class="muted">更改规则后，请重新切章。重新切章会清除原分卷。</p>
+              <div class="actions">
+                <button class="secondary-btn" @click="edit('split')">重新切章</button>
+                <button class="secondary-btn" @click="edit('merge')">合并相邻同名章</button>
+                <button class="secondary-btn" @click="edit('normalize')">规范数字标题</button>
+              </div>
+            </template>
           </div>
-          <button v-if="needsRestore" class="secondary-btn" @click="manageDraft(path)">恢复本机草稿</button>
-          <button v-else-if="!book" class="secondary-btn" :disabled="!drafts.state.ready" @click="edit()">
-            读取并编辑章节
-          </button>
-          <TypesetSection v-if="book" label="章节整理" icon="queue">
-            <div class="actions">
-              <button class="secondary-btn" @click="edit('split')">重新切章</button>
-              <button class="secondary-btn" @click="edit('merge')">合并相邻同名章</button>
-              <button class="secondary-btn" @click="edit('normalize')">规范数字标题</button>
-            </div>
-          </TypesetSection>
         </div>
         <div v-if="book || canEditImages" class="typeset-menu-group">
           <p class="typeset-menu-label">书籍信息</p>
@@ -426,9 +428,9 @@ async function addIllustration() {
                 </SettingToggle>
               </template>
               <h3 class="group-title">正文</h3>
-              <div class="actions typeset-modes" role="group" aria-label="章节显示方式">
-                <button type="button" class="secondary-btn" :aria-pressed="!editingChapter" @click="editingChapter = false">简排预览</button>
-                <button type="button" class="secondary-btn" :aria-pressed="editingChapter" @click="editingChapter = true">编辑正文</button>
+              <div class="segmented-control typeset-modes" role="group" aria-label="章节显示方式">
+                <button type="button" :aria-pressed="!editingChapter" @click="editingChapter = false">简排预览</button>
+                <button type="button" :aria-pressed="editingChapter" @click="editingChapter = true">编辑正文</button>
               </div>
               <TypesetChapterPreview
                 v-if="!editingChapter && previewOpen && previewRequest"

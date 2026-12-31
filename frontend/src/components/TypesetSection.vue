@@ -89,6 +89,7 @@ withDefaults(defineProps<{
   padding: var(--layout-gap-2) var(--layout-pad-md);
   border-radius: var(--inner-radius);
   font-size: 14px;
+  transition: background-color 140ms ease;
 }
 
 .section-icon {
@@ -144,6 +145,10 @@ withDefaults(defineProps<{
 }
 
 @media (hover: hover) {
+  .typeset-section--l1 > .section-head:hover {
+    background-color: var(--surface-hover);
+  }
+
   .typeset-section--l1 > .section-head:hover .section-icon {
     background: var(--accent-soft);
   }

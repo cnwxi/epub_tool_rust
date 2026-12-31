@@ -13,14 +13,16 @@ const preview = ref("");
 const failed = ref(false);
 
 watch(() => expanded.value && props.cover, async (cover, _, onCleanup) => {
-  preview.value = "";
   failed.value = false;
   if (!cover) return;
 
   let cancelled = false;
   onCleanup(() => {
     cancelled = true;
-    if (preview.value) URL.revokeObjectURL(preview.value);
+    if (preview.value) {
+      URL.revokeObjectURL(preview.value);
+      preview.value = "";
+    }
   });
   try {
     const { bytes, mimeType } = await readImagePreview(cover.path);
@@ -29,7 +31,7 @@ watch(() => expanded.value && props.cover, async (cover, _, onCleanup) => {
   } catch {
     if (!cancelled) failed.value = true;
   }
-});
+}, { flush: "sync" });
 </script>
 
 <template>

@@ -3239,9 +3239,9 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   <strong>主题配色</strong>
                   <p>当前显示：{{ resolvedThemeLabel }}</p>
                 </div>
-                <div class="theme-segmented-control" role="group" aria-label="主题配色">
-                  <button v-for="option in themeModeOptions" :key="option.value" class="theme-option"
-                    :class="{ active: settings.theme === option.value }" :aria-pressed="settings.theme === option.value"
+                <div class="segmented-control theme-segmented-control" role="group" aria-label="主题配色">
+                  <button v-for="option in themeModeOptions" :key="option.value"
+                    :aria-pressed="settings.theme === option.value"
                     type="button" @click="settings.theme = option.value">
                     {{ option.label }}
                   </button>
