@@ -168,6 +168,8 @@ message TypesetOptions {
   uint32 inline_width = 40;
   bool crop_full = 41;
   bool crop_header = 42;
+  bool initial_raised = 43;
+  double initial_indent = 44;
 }
 
 message ReadBookRequest {

@@ -364,6 +364,8 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
     let options = TypesetOptions {
         note_icon: "书".into(),
         drop_size: 3.,
+        initial_raised: true,
+        initial_indent: 1.5,
         css: "p{line-height:2}".into(),
         header_rotation: 1,
         ..Default::default()
@@ -428,6 +430,13 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
     );
     assert!(preview.html.contains("&lt;第四章&gt;"));
     assert!(preview.html.contains(r#"class="initial""#));
+    assert!(preview.css.contains("p.opening{text-indent:1.5em}"));
+    assert!(preview
+        .css
+        .contains(".initial{vertical-align:text-bottom;line-height:1}"));
+    assert!(!preview.css.contains("p.opening:before"));
+    assert!(!preview.css.contains("p.opening:after"));
+    assert!(!preview.css.contains(".initial{float:"));
     let names: Vec<_> = preview
         .assets
         .iter()
@@ -492,6 +501,7 @@ fn drop_cap_skips_dividers_and_note_only_paragraphs() {
     };
     let options = TypesetOptions {
         drop_size: 3.,
+        initial_indent: 2.,
         ..Default::default()
     };
     build(
@@ -512,5 +522,7 @@ fn drop_cap_skips_dividers_and_note_only_paragraphs() {
     ));
     assert_eq!(page.matches("class=\"initial\"").count(), 1);
     let css = String::from_utf8(ws.read_member("book.css").unwrap()).unwrap();
+    assert!(css.contains("p.opening{text-indent:0}.initial{float:left;line-height:1}"));
+    assert!(css.contains(r#"p.opening:before{content:"";float:left;width:2em;height:1em}"#));
     assert!(css.contains(r#"p.opening:after{content:"";display:block;clear:left}"#));
 }

@@ -1,7 +1,10 @@
-export function paragraphCss(indent: number, spacing: number, keepDropIndent: boolean) {
-  const paragraphs = `p{text-indent:${indent}em;margin:${spacing}em 0}`;
-  if (!keepDropIndent || !(indent > 0)) return paragraphs;
+export type InitialPosition = "dropped" | "raised";
 
-  // Reserve space before the floated initial in paragraph ems, even inside a styled span.
-  return paragraphs + `p.opening:before{content:"";float:left;width:${indent}em;height:1em}`;
+export function initialLayout(size: number, position: InitialPosition, indent: number) {
+  const enabled = size > 0;
+  return {
+    dropSize: enabled ? size : 0,
+    initialRaised: enabled && position === "raised",
+    initialIndent: enabled && indent > 0 ? indent : 0,
+  };
 }

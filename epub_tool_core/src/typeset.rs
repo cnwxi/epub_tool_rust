@@ -106,6 +106,8 @@ pub struct TypesetOptions {
     pub drop_size: f64,
     pub drop_slot: String,
     pub drop_color: String,
+    pub initial_raised: bool,
+    pub initial_indent: f64,
     pub note_size: f64,
     pub note_slot: String,
     pub note_color: String,

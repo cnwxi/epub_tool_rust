@@ -43,6 +43,10 @@ const names = (values: string[]) =>
   values.map((value) => ({ value, label: value }));
 const fontOptions = computed(() => names(s.fonts.map((f) => f.slot)));
 const optionalFonts = computed(() => [{value:"", label:"跟随正文"}, ...fontOptions.value]);
+const initialPositions = [
+  { value: "dropped", label: "下沉" },
+  { value: "raised", label: "上浮" },
+];
 const slots = computed(() =>
   names([
     ...new Set(["body", "title", "toc", "dlg", ...s.fonts.map((f) => f.slot)]),
@@ -143,12 +147,13 @@ async function addFont() {
           <h3 class="group-title">章标题与首字</h3>
           <div class="layout-toggles">
             <SettingToggle v-model="s.titleBold">章标题加粗</SettingToggle>
-            <SettingToggle v-model="s.drop">首字下沉</SettingToggle>
+            <SettingToggle v-model="s.drop">首字放大</SettingToggle>
             <SettingToggle v-if="s.drop" v-model="s.dropKeepIndent">保留首行缩进</SettingToggle>
           </div>
-          <div class="grid" v-if="s.drop">
-            <SettingSelect label="首字字体" v-model="s.dropSlot" :options="optionalFonts"/>
+          <div class="grid layout-fields" v-if="s.drop">
+            <SettingSelect label="首字位置" v-model="s.initialPosition" :options="initialPositions" />
             <label>首字字号 em<input type="number" min="1" step="0.1" v-model.number="s.dropSize"/></label>
+            <SettingSelect label="首字字体" v-model="s.dropSlot" :options="optionalFonts"/>
             <label>首字颜色<input v-model="s.dropColor" placeholder="跟随正文"/></label>
           </div>
           <h3 class="group-title">自定义 CSS</h3>

@@ -6,7 +6,7 @@ pub struct Typography {
     rules: Vec<(Regex, bool)>,
     markers: Regex,
     icon: bool,
-    drop_initial: bool,
+    enlarge_initial: bool,
 }
 impl Typography {
     pub fn new(o: &TypesetOptions, faces: &str, pkg: &mut Package) -> Result<Self, String> {
@@ -45,9 +45,21 @@ impl Typography {
         }
         css += &format!(".note,.ref{{{}}}", o.note_css);
         if o.drop_size > 0. {
-            css += "p.opening{text-indent:0}.initial{float:left;line-height:1}";
-            // Keep the float inside the opening paragraph even when it fits on one line.
-            css += r#"p.opening:after{content:"";display:block;clear:left}"#;
+            let indent = o.initial_indent.max(0.);
+            if o.initial_raised {
+                css += &format!("p.opening{{text-indent:{indent}em}}");
+                css += ".initial{vertical-align:text-bottom;line-height:1}";
+            } else {
+                css += "p.opening{text-indent:0}.initial{float:left;line-height:1}";
+                if indent > 0. {
+                    // Measure the spacer in paragraph ems, independent of the initial's size.
+                    css += &format!(
+                        r#"p.opening:before{{content:"";float:left;width:{indent}em;height:1em}}"#
+                    );
+                }
+                // Keep the float inside short opening paragraphs.
+                css += r#"p.opening:after{content:"";display:block;clear:left}"#;
+            }
         }
         let mut rules = vec![];
         for (i, r) in o.rules.iter().enumerate() {
@@ -90,7 +102,7 @@ impl Typography {
         Ok(Self {
             rules,
             icon,
-            drop_initial: o.drop_size > 0.,
+            enlarge_initial: o.drop_size > 0.,
             markers: Regex::new(r"\{\{(?:注[:：]([^}]+)|font:([\w-]+)\|([^}]+))\}\}").unwrap(),
         })
     }
@@ -151,7 +163,7 @@ impl Typography {
             .collect::<Vec<_>>()
             .join(" ");
         if *opening
-            && self.drop_initial
+            && self.enlarge_initial
             && !text.chars().all(|c| {
                 c.is_whitespace() || matches!(c, '-' | '—' | '=' | '*' | '─' | '━' | '＿' | '_')
             })

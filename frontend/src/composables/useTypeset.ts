@@ -1,5 +1,5 @@
 import { wireBook } from "./typesetVolumes";
-import { paragraphCss } from "./typesetLayout";
+import { initialLayout, type InitialPosition } from "./typesetLayout";
 import { computed, reactive, ref, watch } from "vue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useTaskBridge } from "./useTaskBridge";
@@ -116,6 +116,7 @@ export function useTypeset() {
     line: 1.5,
     indent: 2,
     drop: false,
+    initialPosition: "dropped" as InitialPosition,
     dropKeepIndent: false,
   });
   const busy = ref(false);
@@ -256,14 +257,15 @@ export function useTypeset() {
     return storePresets(entries.value.filter(item => item.name !== name));
   }
   function options(paths: string[]): TypesetOptionsJson {
-    const { top, right, bottom, left, spacing, line, indent, drop, dropKeepIndent, titleSize, titleBold, noteBold, noteItalic, ...wire } =
-      settings;
-    const dropSize = drop ? wire.dropSize : 0;
+    const {
+      top, right, bottom, left, spacing, line, indent, drop, dropSize, initialPosition,
+      dropKeepIndent, titleSize, titleBold, noteBold, noteItalic, ...wire
+    } = settings;
     const layout = `body{margin:${top}% ${right}% ${bottom}% ${left}%;line-height:${line}}`
-      + paragraphCss(indent, spacing, dropSize > 0 && dropKeepIndent);
+      + `p{text-indent:${indent}em;margin:${spacing}em 0}`;
     return {
       ...wire,
-      dropSize,
+      ...initialLayout(drop ? dropSize : 0, initialPosition, dropKeepIndent ? indent : 0),
       rules: wire.rules.filter(r => !r.disabled).map(({disabled, ...rule}) => rule),
       noteCss: `font-weight:${noteBold ? "bold" : "normal"};font-style:${noteItalic ? "italic" : "normal"};` + wire.noteCss,
       css: layout + `h1{font-size:${titleSize || 1.5}em;font-weight:${titleBold ? "bold" : "normal"}}` + wire.css,

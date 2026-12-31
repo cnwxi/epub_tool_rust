@@ -204,6 +204,8 @@ impl From<wire::TypesetOptions> for core::TypesetOptions {
             drop_size: value.drop_size,
             drop_slot: value.drop_slot,
             drop_color: value.drop_color,
+            initial_raised: value.initial_raised,
+            initial_indent: value.initial_indent,
             note_size: value.note_size,
             note_slot: value.note_slot,
             note_color: value.note_color,
@@ -541,6 +543,18 @@ mod tests {
             "images": [{"role": "cover", "path": "shared.png"}]
         });
         assert!(serde_json::from_value::<wire::TypesetOptions>(options).is_err());
+    }
+
+    #[test]
+    fn typeset_maps_raised_initial_and_indent() {
+        let options: wire::TypesetOptions = serde_json::from_value(serde_json::json!({
+            "dropSize": 3.0, "initialRaised": true, "initialIndent": 1.5
+        }))
+        .unwrap();
+        let options = core::TypesetOptions::from(options);
+        assert!(options.initial_raised);
+        assert_eq!(options.initial_indent, 1.5);
+        assert_eq!(options.drop_size, 3.0);
     }
 
     #[test]
