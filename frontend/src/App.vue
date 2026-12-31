@@ -18,6 +18,7 @@ import AppIcon from "./components/AppIcon.vue";
 import { sectionIconName } from "./icons";
 import TaskLogPanel from "./components/TaskLogPanel.vue";
 import TaskResultPanel from "./components/TaskResultPanel.vue";
+import { compareVersions, latestFallbackVersion, normalizeVersion } from "./composables/updateVersion";
 import { usePersistentState } from "./composables/usePersistentState";
 import { isMobileFrontendMode, useTaskBridge } from "./composables/useTaskBridge";
 import { normalizeTaskResult, TASK_TYPES } from "./types";
@@ -1292,33 +1293,6 @@ const toErrorMessage = (error: unknown, fallback: string): string => {
   return fallback;
 };
 
-const normalizeVersion = (value: string): string => value.trim().replace(/^v/i, "");
-
-const compareVersions = (left: string, right: string): number => {
-  const leftParts = normalizeVersion(left)
-    .split(/[^0-9]+/)
-    .filter(Boolean)
-    .map((item) => Number.parseInt(item, 10));
-  const rightParts = normalizeVersion(right)
-    .split(/[^0-9]+/)
-    .filter(Boolean)
-    .map((item) => Number.parseInt(item, 10));
-  const length = Math.max(leftParts.length, rightParts.length);
-
-  for (let index = 0; index < length; index += 1) {
-    const leftValue = leftParts[index] ?? 0;
-    const rightValue = rightParts[index] ?? 0;
-    if (leftValue > rightValue) {
-      return 1;
-    }
-    if (leftValue < rightValue) {
-      return -1;
-    }
-  }
-
-  return 0;
-};
-
 const getContainingDirectory = (path: string): string => {
   const normalized = path.replace(/[\\/]+$/, "");
   const lastForwardSlash = normalized.lastIndexOf("/");
@@ -1451,11 +1425,7 @@ const fetchFallbackRelease = async (): Promise<ReleaseLookup> => {
   const payload = (await response.json()) as {
     versions?: Array<{ version?: string }>;
   };
-  const versions = (payload.versions ?? [])
-    .map((entry) => normalizeVersion(entry.version ?? ""))
-    .filter((version) => /^\d+(?:\.\d+)*$/.test(version))
-    .sort(compareVersions);
-  const latest = versions[versions.length - 1];
+  const latest = latestFallbackVersion(payload.versions ?? []);
   if (!latest) {
     throw new Error("备用更新接口没有可用版本");
   }
