@@ -146,6 +146,9 @@ const icons: Record<string, IconDefinition> = {
   refresh: {
     paths: ["M20 12a8 8 0 1 1-2.3-5.7", "M20 4v5h-5"],
   },
+  "external-link": {
+    paths: ["M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5", "M13 4h7v7", "M20 4 10 14"],
+  },
   trash: {
     paths: ["M5 7h14", "M9 7V4h6v3", "M7 7l1 13h8l1-13", "M10 11v5", "M14 11v5"],
   },

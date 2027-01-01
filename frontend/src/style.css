@@ -2261,44 +2261,41 @@ textarea {
   margin-left: auto;
 }
 
-.settings-update {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 14px;
-  padding-block: 12px;
-  border-block: 1px solid var(--border-subtle);
+.settings-update .problem {
+  grid-column: 1 / -1;
 }
 
-.release-link {
-  justify-self: end;
-  gap: 4px;
-  padding-inline: 0;
-  border: 0;
-  color: var(--accent-dark);
-}
-
-.release-link:hover:not(:disabled) {
-  background: transparent;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.settings-version {
-  display: flex;
+.settings-version .settings-block-head {
+  justify-content: flex-start;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  font-size: 13px;
+  gap: 6px 8px;
+}
+
+.settings-version dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 8px 0 0;
   color: var(--text-secondary);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
-.settings-version [role="status"]:empty {
-  display: none;
+.settings-version dd {
+  margin: 0;
+  color: var(--text-primary);
 }
 
-.settings-version strong,
+.settings-version .new-version {
+  color: var(--accent-dark);
+  font-weight: 600;
+}
+
+.update-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .settings-row strong {
   color: var(--text-primary);
   font-size: 13.5px;
@@ -2706,14 +2703,18 @@ textarea {
   .overview-metric strong {
     font-size: clamp(16px, 5vw, 21px);
   }
-
-  .settings-version {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 640px) {
+  .update-actions {
+    flex-direction: column;
+  }
+
+  .update-actions > button {
+    gap: 5px;
+    padding-inline: 8px;
+  }
+
   .brand-copy span {
     display: none;
   }
@@ -2791,15 +2792,6 @@ textarea {
   .about-list > div {
     grid-template-columns: 6em minmax(0, 1fr);
     gap: 8px;
-  }
-
-  .settings-update {
-    grid-template-columns: minmax(0, 1fr);
-    padding-bottom: 0;
-  }
-
-  .release-link {
-    justify-self: start;
   }
 }
 

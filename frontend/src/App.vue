@@ -2808,28 +2808,38 @@ activeSection.value = normalizeSectionKey(activeSection.value);
           </section>
 
           <section v-if="activeSection === 'settings'" class="settings-panel section-animated-panel">
-            <section class="settings-block section-animated-block">
-              <div class="settings-block-head">
-                <h2>版本更新</h2>
-                <button class="secondary-btn" :disabled="updateStatus === 'checking'" type="button"
-                  @click="checkForUpdates()">
-                  {{ updateStatus === "checking" ? "检查中…" : "检查更新" }}
-                </button>
-              </div>
-              <div class="settings-update">
-                <div class="settings-version">
-                  <strong>当前版本 v{{ currentVersion }}</strong>
-                  <span role="status" :class="{ problem: updateStatus === 'error' }">
-                    <template v-if="updateStatus === 'available'">最新版本 v{{ latestVersion }}</template>
-                    <template v-else-if="updateStatus === 'latest'">已是最新版本</template>
-                    <template v-else-if="updateStatus === 'error'">{{ updateMessage }}</template>
-                  </span>
-                  <span v-if="updateCheckedAt">上次检查 {{ formatUpdateTime(updateCheckedAt) }}</span>
+            <section class="settings-block preferences section-animated-block" aria-labelledby="update-heading">
+              <div class="settings-row settings-update">
+                <div class="settings-version" aria-live="polite" aria-atomic="true">
+                  <div class="settings-block-head">
+                    <h2 id="update-heading">版本更新</h2>
+                    <span v-if="updateStatus === 'latest'" class="status-tag success">已是最新版本</span>
+                  </div>
+                  <dl>
+                    <dt>当前版本</dt>
+                    <dd>v{{ currentVersion }}</dd>
+                    <template v-if="updateStatus === 'available'">
+                      <dt>最新版本</dt>
+                      <dd class="new-version">v{{ latestVersion }}</dd>
+                    </template>
+                    <template v-if="updateCheckedAt">
+                      <dt>上次检查</dt>
+                      <dd><time :datetime="updateCheckedAt">{{ formatUpdateTime(updateCheckedAt) }}</time></dd>
+                    </template>
+                  </dl>
                 </div>
-                <button class="ghost-btn release-link" type="button" @click="openLatestReleasePage">
-                  {{ updateStatus === "available" ? "下载新版本" : "GitHub Releases" }}
-                  <span aria-hidden="true">↗</span>
-                </button>
+                <div class="update-actions">
+                  <button class="secondary-btn" :disabled="updateStatus === 'checking'" type="button"
+                    @click="checkForUpdates()">
+                    {{ updateStatus === "checking" ? "检查中…" : "检查更新" }}
+                  </button>
+                  <button :class="updateStatus === 'available' ? 'primary-btn' : 'ghost-btn'"
+                    type="button" title="在 GitHub 打开发布页" @click="openLatestReleasePage">
+                    {{ updateStatus === "available" ? "下载新版" : "发布说明" }}
+                    <AppIcon name="external-link" :size="14" />
+                  </button>
+                </div>
+                <p v-if="updateStatus === 'error'" class="problem" role="alert">{{ updateMessage }}</p>
               </div>
               <SettingToggle v-model="settings.autoCheckUpdates">启动时自动检查更新</SettingToggle>
             </section>
