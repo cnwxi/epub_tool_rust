@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import appLogo from "../../../assets/img/icon.svg";
 import AppIcon from "./AppIcon.vue";
 import { sectionIconName } from "../icons";
-import type { SectionKey, TaskType } from "../types";
+import type { SectionKey } from "../types";
 import { isTaskType } from "../types";
 
 type NavItem = { key: SectionKey; label: string; description: string };
@@ -37,15 +37,14 @@ const activeTaskLabel = computed(() => {
   return props.items.find((item) => item.key === props.active)?.label ?? "";
 });
 
-const selectSection = (section: SectionKey) => {
-  toolsMenuOpen.value = false;
-  mobileMenuOpen.value = false;
-  emit("select", section);
-};
-
 const closeMenus = () => {
   toolsMenuOpen.value = false;
   mobileMenuOpen.value = false;
+};
+
+const selectSection = (section: SectionKey) => {
+  closeMenus();
+  emit("select", section);
 };
 
 const handlePointerDown = (event: PointerEvent) => {
@@ -81,13 +80,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("keydown", handleKeydown);
 });
 
-watch(
-  () => props.active,
-  () => {
-    toolsMenuOpen.value = false;
-    mobileMenuOpen.value = false;
-  },
-);
+watch(() => props.active, closeMenus);
 </script>
 
 <template>

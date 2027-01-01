@@ -25,14 +25,23 @@ import { compareVersions, fetchLatestVersion, normalizeVersion } from "./composa
 import { createPersistentState, usePersistentState } from "./composables/usePersistentState";
 import { changeAndroidOutputDirectory } from "./composables/outputDirectory";
 import { isMobileFrontendMode, useTaskBridge } from "./composables/useTaskBridge";
-import { normalizeTaskResult, TASK_TYPES, type MetadataBook } from "./types";
+import {
+  defaultFontDecryptSettings,
+  defaultSettings,
+  FRONTEND_MAX_OCR_CONFIDENCE,
+  FRONTEND_MIN_OCR_CONFIDENCE,
+  normalizeFontDecryptSettings,
+  normalizeMinOcrConfidence,
+  normalizeSettings,
+} from "./composables/settings";
+import { sectionItems, overviewTaskGroups, formatTaskType } from "./composables/navigation";
+import { isTaskType, normalizeTaskResult, TASK_TYPES, type MetadataBook } from "./types";
 import type {
   AppSettings,
   FontDecryptSettings,
   FontLoadStatus,
   NewTaskSettings,
   FontTargetResult,
-  OcrCharPolicy,
   EngineStatus,
   QueuedFile,
   SectionKey,
@@ -44,6 +53,7 @@ import type {
   TaskResult,
   TaskType,
   ThemeMode,
+  OcrCharPolicy,
   UpdateCheckState,
 } from "./types";
 
@@ -80,77 +90,17 @@ const wireTaskTypeByTask: Record<TaskType, WireTaskType> = {
   edit_metadata: "TASK_TYPE_EDIT_METADATA",
 };
 
-const sectionItems: Array<{
-  key: SectionKey;
-  label: string;
-  description: string;
-}> = [
-    { key: "overview", label: "功能概览", description: "按类别选择 EPUB 处理工具" },
-    { key: "engine", label: "处理引擎", description: "查看 Rust 处理引擎状态" },
-    { key: "reformat_epub", label: "文件重构", description: "整理目录、OPF 清单与引用" },
-    { key: "decrypt_epub", label: "文件解密", description: "还原文件名混淆" },
-    { key: "encrypt_epub", label: "文件加密", description: "生成文件名混淆版" },
-    { key: "decrypt_font", label: "字体解密", description: "OCR 反混淆字体字形" },
-    { key: "encrypt_font", label: "字体加密", description: "混淆内嵌字体字形" },
-    { key: "image_compress", label: "图片压缩", description: "仅保留体积更小的图片" },
-    { key: "webp_to_img", label: "WebP 转图片", description: "按透明度选用 JPEG 或 PNG" },
-    { key: "image_to_webp", label: "图片转 WebP", description: "转换 JPG、PNG 和 BMP" },
-    { key: "edit_metadata", label: "元数据编辑", description: "编辑书籍信息与封面" },
-    { key: "chinese_convert", label: "简繁转换", description: "仅转换可见中文文本" },
-    { key: "typeset", label: "书籍简排", description: "将 TXT 或 EPUB 重排为 EPUB 3" },
-    { key: "settings", label: "设置", description: "更新、偏好与历史记录" },
-    { key: "about", label: "关于", description: "版本、处理能力与路径" },
-  ];
-const taskSections: readonly TaskType[] = TASK_TYPES;
-const legacySectionMap: Record<string, SectionKey> = {
-  batch: "reformat_epub",
-  font: "encrypt_font",
-  image: "webp_to_img",
-  settings: "settings",
-  about: "about",
-};
-
-const overviewTaskGroups: Array<{
-  label: string;
-  taskTypes: TaskType[];
-}> = [
-    {
-      label: "文件处理",
-      taskTypes: ["reformat_epub", "decrypt_epub", "encrypt_epub"],
-    },
-    {
-      label: "字体处理",
-      taskTypes: ["decrypt_font", "encrypt_font"],
-    },
-    {
-      label: "资源处理",
-      taskTypes: ["image_compress", "webp_to_img", "image_to_webp", "edit_metadata"],
-    },
-    {
-      label: "文本处理",
-      taskTypes: ["chinese_convert", "typeset"],
-    },
-  ];
 const overviewGroups = computed(() =>
   overviewTaskGroups.map((group) => ({
     ...group,
-    items: group.taskTypes
-      .filter((task) => supportsTask(task))
-      .map((taskType) => sectionItems.find((item) => item.key === taskType))
+    items: group.taskTypes.filter(supportsTask)
+      .map(taskType => sectionItems.find(item => item.key === taskType))
       .filter((item): item is (typeof sectionItems)[number] => Boolean(item)),
-  })).filter((group) => group.items.length > 0),
+  })).filter(group => group.items.length > 0),
 );
-const fontTargetTaskTypes: TaskType[] = ["encrypt_font", "decrypt_font"];
-const isFontTargetTask = (value: SectionKey | TaskType | null): value is TaskType =>
-  fontTargetTaskTypes.includes(value as TaskType);
+const isFontTargetTask = (value: SectionKey | null): value is TaskType =>
+  value === "encrypt_font" || value === "decrypt_font";
 
-const defaultSettings: AppSettings = {
-  autoOpenOutputFolder: false,
-  autoOpenLogFile: false,
-  autoCheckUpdates: true,
-  keepHistoryCount: 10,
-  theme: "light",
-};
 const themeModeOptions: Array<{ value: ThemeMode; label: string }> = [
   { value: "light", label: "浅色" },
   { value: "dark", label: "深色" },
@@ -161,18 +111,10 @@ const ocrCharPolicyOptions: Array<{
   label: string;
   description: string;
 }> = [
-    {
-      value: "strict",
-      label: "严格模式（默认）",
-      description: "适合本工具生成的字体混淆",
-    },
-    {
-      value: "compatible",
-      label: "兼容外部混淆",
-      description: "放宽目标字体命中的字符筛选",
-    },
-  ];
-const ocrCharPolicies = ocrCharPolicyOptions.map((option) => option.value);
+  { value: "strict", label: "严格模式（默认）", description: "适合本工具生成的字体混淆" },
+  { value: "compatible", label: "兼容外部混淆", description: "放宽目标字体命中的字符筛选" },
+];
+const FRONTEND_OCR_CONFIDENCE_STEP = 0.05;
 const chineseDirectionOptions: Array<{
   value: NewTaskSettings["chineseDirection"];
   label: string;
@@ -181,13 +123,6 @@ const chineseDirectionOptions: Array<{
     { value: "s2t", label: "简体 → 繁体", description: "将可见简体中文转换为繁体" },
     { value: "t2s", label: "繁体 → 简体", description: "将可见繁体中文转换为简体" },
   ];
-const FRONTEND_MIN_OCR_CONFIDENCE = 0;
-const FRONTEND_MAX_OCR_CONFIDENCE = 1;
-const FRONTEND_OCR_CONFIDENCE_STEP = 0.05;
-const defaultFontDecryptSettings: FontDecryptSettings = {
-  ocrCharPolicy: "strict",
-  minOcrConfidence: 0.8,
-};
 const defaultNewTaskSettings: NewTaskSettings = {
   jpegQuality: 80,
   webpQuality: 80,
@@ -220,20 +155,8 @@ const normalizeNewTaskSettings = (value: unknown): NewTaskSettings => {
   };
 };
 
-const createTaskRecord = <T,>(factory: () => T): Record<TaskType, T> => ({
-  reformat_epub: factory(),
-  decrypt_epub: factory(),
-  encrypt_epub: factory(),
-  encrypt_font: factory(),
-  decrypt_font: factory(),
-  webp_to_img: factory(),
-  image_compress: factory(),
-  image_to_webp: factory(),
-  chinese_convert: factory(),
-  typeset: factory(),
-  edit_metadata: factory(),
-});
-const createOutputDirectoryMap = (): TaskOutputDirectoryMap => createTaskRecord(() => "");
+const createTaskRecord = <T,>(factory: (task: TaskType) => T): Record<TaskType, T> =>
+  Object.fromEntries(TASK_TYPES.map(task => [task, factory(task)])) as Record<TaskType, T>;
 
 const CURRENT_FALLBACK_VERSION = __APP_VERSION__;
 const APP_IDENTIFIER = "com.cnwxi.epubtool.newui";
@@ -281,106 +204,24 @@ const isMobile = computed(() => {
   );
 });
 function supportsTask(task: SectionKey) {
-  return !["encrypt_font", "decrypt_font"].includes(task) || platformCapabilities.value.supportsFontOcr;
+  return !isFontTargetTask(task) || platformCapabilities.value.supportsFontOcr;
 }
 const availableSections = computed(() => sectionItems.filter((item) => supportsTask(item.key)));
-const availableTaskCount = computed(() => taskSections.filter(supportsTask).length);
-
-const normalizeSectionKey = (value: unknown): SectionKey => {
-  if (typeof value !== "string") {
-    return "overview";
-  }
-
-  const normalized = legacySectionMap[value] ?? value;
-  if (sectionItems.some((item) => item.key === normalized)) {
-    return normalized as SectionKey;
-  }
-
-  return "overview";
-};
-
-const normalizeSettings = (value: unknown): AppSettings => {
-  const raw =
-    value && typeof value === "object"
-      ? (value as Partial<AppSettings> & {
-        autoOpenFirstOutput?: boolean;
-        autoCheckUpdate?: boolean;
-      })
-      : {};
-
-  return {
-    autoOpenOutputFolder:
-      typeof raw.autoOpenOutputFolder === "boolean"
-        ? raw.autoOpenOutputFolder
-        : typeof raw.autoOpenFirstOutput === "boolean"
-          ? raw.autoOpenFirstOutput
-          : defaultSettings.autoOpenOutputFolder,
-    autoOpenLogFile:
-      typeof raw.autoOpenLogFile === "boolean"
-        ? raw.autoOpenLogFile
-        : defaultSettings.autoOpenLogFile,
-    autoCheckUpdates:
-      typeof raw.autoCheckUpdates === "boolean"
-        ? raw.autoCheckUpdates
-        : typeof raw.autoCheckUpdate === "boolean"
-          ? raw.autoCheckUpdate
-          : defaultSettings.autoCheckUpdates,
-    keepHistoryCount:
-      typeof raw.keepHistoryCount === "number"
-        ? raw.keepHistoryCount
-        : defaultSettings.keepHistoryCount,
-    theme:
-      raw.theme === "light" || raw.theme === "dark" || raw.theme === "system"
-        ? raw.theme
-        : defaultSettings.theme,
-  };
-};
-
-const normalizeOcrCharPolicy = (value: unknown): OcrCharPolicy =>
-  ocrCharPolicies.includes(value as OcrCharPolicy)
-    ? (value as OcrCharPolicy)
-    : defaultFontDecryptSettings.ocrCharPolicy;
-
-const normalizeMinOcrConfidence = (value: unknown): number => {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) {
-    return defaultFontDecryptSettings.minOcrConfidence;
-  }
-  return Math.max(FRONTEND_MIN_OCR_CONFIDENCE, Math.min(FRONTEND_MAX_OCR_CONFIDENCE, numeric));
-};
-
-const normalizeFontDecryptSettings = (value: unknown): FontDecryptSettings => {
-  const raw =
-    value && typeof value === "object"
-      ? (value as Partial<FontDecryptSettings> & {
-        ocr_char_policy?: unknown;
-        min_ocr_confidence?: unknown;
-      })
-      : {};
-
-  return {
-    ocrCharPolicy: normalizeOcrCharPolicy(raw.ocrCharPolicy ?? raw.ocr_char_policy),
-    minOcrConfidence: normalizeMinOcrConfidence(
-      raw.minOcrConfidence ?? raw.min_ocr_confidence,
-    ),
-  };
-};
+const availableTaskCount = computed(() => TASK_TYPES.filter(supportsTask).length);
 
 const normalizeOutputDirectoryMap = (value: unknown): TaskOutputDirectoryMap => {
   const raw = value && typeof value === "object" ? (value as Partial<TaskOutputDirectoryMap>) : {};
   return {
-    ...createOutputDirectoryMap(),
-    ...Object.fromEntries(
-      taskSections.map((taskType) => {
-        const candidate = raw[taskType];
-        if (candidate && typeof candidate === "object"
-          && typeof candidate.uri === "string" && candidate.uri.startsWith("content://")
-          && typeof candidate.name === "string") {
-          return [taskType, { uri: candidate.uri, name: candidate.name }];
-        }
-        return [taskType, typeof candidate === "string" ? candidate : ""];
-      }),
-    ),
+    ...createTaskRecord(() => ""),
+    ...Object.fromEntries(TASK_TYPES.map(task => {
+      const candidate = raw[task];
+      if (candidate && typeof candidate === "object"
+        && typeof candidate.uri === "string" && candidate.uri.startsWith("content://")
+        && typeof candidate.name === "string") {
+        return [task, { uri: candidate.uri, name: candidate.name }];
+      }
+      return [task, typeof candidate === "string" ? candidate : ""];
+    })),
   };
 };
 
@@ -394,7 +235,7 @@ const normalizeTaskHistory = (value: unknown): TaskHistoryEntry[] => {
       (entry): entry is TaskHistoryEntry =>
         Boolean(entry) &&
         typeof entry === "object" &&
-        taskSections.includes((entry as Partial<TaskHistoryEntry>).taskType as TaskType),
+        TASK_TYPES.includes((entry as Partial<TaskHistoryEntry>).taskType as TaskType),
     )
     .map((entry) => {
       if (isMobile.value) return { ...entry, outputs: [], firstOutput: null };
@@ -449,12 +290,12 @@ const normalizeUpdateCheckState = (value: unknown): UpdateCheckState => {
 const activeSection = usePersistentState<SectionKey>(
   "epub-tool.active-section",
   "overview",
-  normalizeSectionKey,
+  (value) => sectionItems.find(item => item.key === value)?.key ?? "overview",
 );
 const outputBusy = ref(true);
 const { state: outputDirs, commit: commitOutputDirs } = createPersistentState<TaskOutputDirectoryMap>(
   "epub-tool.output-dirs",
-  createOutputDirectoryMap(),
+  createTaskRecord(() => ""),
   normalizeOutputDirectoryMap,
   () => { outputBusy.value = false; },
 );
@@ -709,13 +550,6 @@ const handleDocumentKeydown = (event: KeyboardEvent) => {
   }
 };
 
-settings.value = normalizeSettings(settings.value);
-fontDecryptSettings.value = normalizeFontDecryptSettings(fontDecryptSettings.value);
-taskAggregateStats.value = {
-  ...defaultTaskAggregateStats,
-  ...(taskAggregateStats.value ?? {}),
-};
-
 const hasAggregateStats = Object.values(taskAggregateStats.value).some((value) => value > 0);
 if (!hasAggregateStats && taskHistory.value.length > 0) {
   taskAggregateStats.value = taskHistory.value.reduce<TaskAggregateStats>(
@@ -764,12 +598,8 @@ const selectedFileFontMessage = computed(() => {
 
   return "";
 });
-const isTaskSection = computed(() =>
-  taskSections.includes(activeSection.value as TaskType),
-);
-const activeTask = computed<TaskType | null>(() =>
-  isTaskSection.value ? (activeSection.value as TaskType) : null,
-);
+const activeTask = computed(() => isTaskType(activeSection.value) ? activeSection.value : null);
+const isTaskSection = computed(() => activeTask.value !== null);
 const outputLocation = (task: TaskType) => {
   const directory = outputDirs.value[task];
   if (isMobile.value) return typeof directory === "object" ? directory.uri : "";
@@ -830,7 +660,7 @@ const result = computed<TaskResult | null>({
   },
 });
 const customOutputDirectories = computed(() =>
-  taskSections.filter((task) => supportsTask(task) && outputLocation(task)).map((taskType) => ({
+  TASK_TYPES.filter((task) => supportsTask(task) && outputLocation(task)).map((taskType) => ({
     taskType,
     label: formatTaskType(taskType),
     path: outputLabel(taskType),
@@ -1777,33 +1607,6 @@ const selectOcrPolicy = (value: OcrCharPolicy) => {
   });
 };
 
-const formatTaskType = (taskType: TaskType): string => {
-  switch (taskType) {
-    case "reformat_epub":
-      return "文件重构";
-    case "decrypt_epub":
-      return "文件解密";
-    case "encrypt_epub":
-      return "文件加密";
-    case "encrypt_font":
-      return "字体加密";
-    case "decrypt_font":
-      return "字体解密";
-    case "webp_to_img":
-      return "WebP 转图片";
-    case "image_compress":
-      return "图片压缩";
-    case "image_to_webp":
-      return "图片转 WebP";
-    case "typeset":
-      return "书籍简排";
-    case "edit_metadata":
-      return "元数据编辑";
-    case "chinese_convert":
-      return "简繁转换";
-  }
-};
-
 const formatHistoryTime = (value: string): string =>
   new Intl.DateTimeFormat("zh-CN", {
     month: "2-digit",
@@ -2204,14 +2007,8 @@ watch(() => [activeSection.value, isMobile.value, platformCapabilities.value.sup
 }, { immediate: true });
 
 watch(activeSection, (section) => {
-  const normalizedSection = normalizeSectionKey(section);
-  if (section !== normalizedSection) {
-    activeSection.value = normalizedSection;
-    return;
-  }
-
-  if (isFontTargetTask(normalizedSection)) {
-    const taskType = normalizedSection;
+  if (isFontTargetTask(section)) {
+    const taskType = section;
     const pendingFilePaths = taskFilesByType.value[taskType]
       .filter((item) => item.fontLoadStatus !== "loaded")
       .map((item) => item.path);
@@ -2362,8 +2159,6 @@ onBeforeUnmount(() => {
   unlistenDrop?.();
   unlistenOpened?.();
 });
-
-activeSection.value = normalizeSectionKey(activeSection.value);
 </script>
 
 <template>

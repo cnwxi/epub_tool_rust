@@ -3,7 +3,6 @@
 
   /* Work surfaces and readable foregrounds */
   --surface-canvas: #eff3f4;
-  --surface-nav: #e6edef;
   --surface-header: #ffffff;
   --surface-panel: #ffffff;
   --surface-muted: #f4f7f8;
@@ -49,7 +48,6 @@
   color-scheme: dark;
 
   --surface-canvas: #10181c;
-  --surface-nav: #152329;
   --surface-header: #152329;
   --surface-panel: #1b2a30;
   --surface-muted: #22353b;

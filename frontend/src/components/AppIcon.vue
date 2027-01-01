@@ -50,17 +50,8 @@ const icons: Record<string, IconDefinition> = {
   folder: {
     paths: ["M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"],
   },
-  upload: {
-    paths: ["M12 15V4", "m8 8 4-4 4 4", "M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"],
-  },
   queue: {
     paths: ["M8 6h12", "M8 12h12", "M8 18h12", "M4 6h.01", "M4 12h.01", "M4 18h.01"],
-  },
-  result: {
-    paths: ["M4 19V5", "M4 19h16", "m8 15 3-4 3 3 4-6"],
-  },
-  log: {
-    paths: ["M4 5h16v14H4z", "m8 10 2.5 2L8 14", "M13 14h3"],
   },
   reformat: {
     paths: ["M4 4h6v6H4z", "M14 14h6v6h-6z", "M7 10v4a2 2 0 0 0 2 2h5"],
@@ -137,20 +128,11 @@ const icons: Record<string, IconDefinition> = {
   close: {
     paths: ["m6 6 12 12", "M18 6 6 18"],
   },
-  check: {
-    paths: ["m5 12 4 4 10-10"],
-  },
-  alert: {
-    paths: ["M12 4 3 20h18L12 4Z", "M12 10v4", "M12 17h.01"],
-  },
   refresh: {
     paths: ["M20 12a8 8 0 1 1-2.3-5.7", "M20 4v5h-5"],
   },
   "external-link": {
     paths: ["M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5", "M13 4h7v7", "M20 4 10 14"],
-  },
-  trash: {
-    paths: ["M5 7h14", "M9 7V4h6v3", "M7 7l1 13h8l1-13", "M10 11v5", "M14 11v5"],
   },
   plus: {
     paths: ["M12 5v14", "M5 12h14"],

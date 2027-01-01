@@ -1,7 +1,7 @@
-import type { SectionKey } from "./types";
+import type { SectionKey, TaskType } from "./types";
 import { isTaskType } from "./types";
 
-const taskIconNames: Record<string, string> = {
+const taskIconNames: Record<TaskType, string> = {
   reformat_epub: "reformat",
   decrypt_epub: "decrypt",
   encrypt_epub: "encrypt",
@@ -15,20 +15,5 @@ const taskIconNames: Record<string, string> = {
   typeset: "typeset",
 };
 
-export const sectionIconName = (section: SectionKey): string => {
-  if (isTaskType(section)) {
-    return taskIconNames[section] ?? "tools";
-  }
-  switch (section) {
-    case "overview":
-      return "overview";
-    case "engine":
-      return "engine";
-    case "settings":
-      return "settings";
-    case "about":
-      return "about";
-    default:
-      return "tools";
-  }
-};
+export const sectionIconName = (section: SectionKey): string =>
+  isTaskType(section) ? taskIconNames[section] : section;
