@@ -126,6 +126,7 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 - [`assets/docs/development/BUILD_AND_BUNDLE.md`](./assets/docs/development/BUILD_AND_BUNDLE.md)：本地构建、打包与发布说明
 - [`assets/docs/development/UI_DESIGN_GUIDELINES.md`](./assets/docs/development/UI_DESIGN_GUIDELINES.md)：界面布局、配色、动效和验收要求
 - [`assets/docs/features/TYPESET.md`](./assets/docs/features/TYPESET.md)：书籍简排的编辑、版式与导出规则
+- [书籍简排默认 CSS 模板](./assets/docs/features/typeset-default.css) · [自定义追加 CSS 教程](./assets/docs/features/TYPESET_CSS.md)
 
 ## 常见排查
 
