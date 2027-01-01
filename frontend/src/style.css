@@ -1541,6 +1541,20 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .metadata-panel {
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.metadata-cover-row .metadata-cover-empty { padding: 4px; }
+
+.metadata-cover-row strong {
+  font-size: 13.5px;
+}
+
+.metadata-cover-row .metadata-cover-preview {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  width: 84px;
+  height: auto;
+  aspect-ratio: 7 / 10;
 }
 
 .metadata-cover-row {
@@ -1602,6 +1616,12 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   gap: 6px;
   min-width: 0;
   flex: 1 1 220px;
+}
+
+@container (max-width: 360px) {
+  .metadata-cover-row { gap: var(--layout-gap-2); padding: var(--layout-pad-sm); }
+  .metadata-cover-row .metadata-cover-actions { flex-basis: 132px; }
+  .metadata-cover-row .metadata-cover-preview { width: min(72px, 32cqi); }
 }
 
 .metadata-cover-actions p {
@@ -2013,7 +2033,7 @@ button.result-output-row:hover {
   font-weight: 600;
 }
 
-.typeset-fields :is(label > input, textarea) {
+.typeset-fields :is(label > input, .entry > input, textarea) {
   width: 100%;
   min-width: 0;
   min-height: 38px;
@@ -2033,7 +2053,7 @@ button.result-output-row:hover {
 }
 
 @media (max-width: 900px), (pointer: coarse) {
-  .typeset-fields :is(label > input, .secondary-btn, .ghost-btn, .toggle-option, .typeset-modes > button) {
+  .typeset-fields :is(label > input, .entry > input, .secondary-btn, .ghost-btn, .toggle-option, .typeset-modes > button) {
     min-height: 44px;
   }
 }
@@ -3153,11 +3173,6 @@ button.result-output-row:hover {
 @media (max-width: 480px) {
   .settings-block-actions {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .metadata-cover-previews {
-    width: 100%;
-    justify-content: center;
   }
 }
 

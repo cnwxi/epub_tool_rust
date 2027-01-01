@@ -2,10 +2,12 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import SettingToggle from "./SettingToggle.vue";
+import SettingSelect from "./SettingSelect.vue";
+import TypesetSection from "./TypesetSection.vue";
 import { formatOpfXml } from "../composables/formatOpfXml";
 import type { MetadataBook, QueuedFile } from "../types";
 
-const props = defineProps<{ file: QueuedFile; running: boolean }>();
+const props = defineProps<{ file: QueuedFile }>();
 const labels: Record<string, string> = {
   "dc:title": "书名", "dc:creator": "作者", "dc:contributor": "贡献者",
   "dc:rights": "版权声明", "dc:publisher": "出版社", "dc:date": "出版日期",
@@ -19,10 +21,9 @@ const labels: Record<string, string> = {
   "rendition:spread": "跨页方式", role: "角色", cover: "封面引用", link: "关联资源",
 };
 const suggestedFields = Object.entries(labels).filter(([key]) => !["role", "cover", "link"].includes(key));
-const suggested = ref("dc:rights");
+const suggested = ref("dc:title");
 const roles = new Map([["aut", "作者"], ["trl", "译者"], ["edt", "编辑"], ["ill", "插画师"]]);
 const metadata = computed(() => props.file.metadata);
-
 
 const primaryIndex = computed(() => {
   const root = new DOMParser().parseFromString(metadata.value.opfXml, "application/xml").documentElement;
@@ -82,100 +83,154 @@ watch(() => [metadata.value.metadataEntries, metadata.value.duokanEnabled,
   metadata.value.duokanBookId] as const, () => {
   if (metadata.value.source === "fields") void sync("fields");
 }, { deep: true });
-function add(key: string) {
-  metadata.value.metadataEntries.push({ key, value: "", attributes: "", locked: false, removed: false });
+
+const showXml = ref(fieldsBlocked.value);
+const showAttributes = ref(false);
+const customKey = ref("");
+const newValue = ref("");
+const newKey = computed(() => suggested.value || customKey.value.trim());
+const options = [
+  ...suggestedFields.map(([value, label]) => ({ value, label: label + " · " + value })),
+  { value: "", label: "自定义字段" },
+];
+const groups = [
+  { label: "基本信息与简介", icon: "metadata", keys: ["dc:title", "dc:creator", "dc:language", "dc:subject", "dc:description"] },
+  { label: "出版与标识", icon: "file", keys: ["dc:publisher", "dc:date", "dc:identifier", "dc:contributor", "dc:rights", "dc:source", "belongs-to-collection", "collection-type", "group-position"] },
+  { label: "其他元数据", icon: "settings", keys: [] },
+];
+
+// Keep OPF indices for edits even when the form displays fields in a different order.
+const sections = computed(() => {
+  const rows = metadata.value.metadataEntries.map((field, index) => ({ field, index }));
+  return groups.map(group => ({
+    ...group,
+    rows: group.keys.length
+      ? group.keys.flatMap(key => rows.filter(row => row.field.key === key))
+      : rows.filter(row => !groups.some(item => item.keys.includes(row.field.key))),
+  })).filter(group => group.rows.length);
+});
+
+function fieldLabel(key: string) {
+  return Object.prototype.hasOwnProperty.call(labels, key) ? labels[key] : key;
 }
+
+function canRemove(field: MetadataBook["metadataEntries"][number], index: number) {
+  return index >= props.file.originalEntryCount || (!field.locked && field.key !== "dcterms:modified"
+    && /(?:^|\s)(property|name)=/.test(field.attributes) && !/(?:^|\s)id=/.test(field.attributes));
+}
+
+async function add() {
+  if (!newKey.value || !newValue.value.trim()) return;
+  const index = metadata.value.metadataEntries.push({
+    key: newKey.value, value: newValue.value, attributes: "", locked: false, removed: false,
+  }) - 1;
+  newValue.value = "";
+  customKey.value = "";
+  await nextTick();
+  const input = document.getElementById("entry-" + index);
+  const section = input?.closest("details");
+  if (section) section.open = true;
+  input?.focus({ preventScroll: true });
+  input?.scrollIntoView({ block: "center" });
+}
+
 function remove(index: number) {
   const entries = metadata.value.metadataEntries;
   if (index >= props.file.originalEntryCount) entries.splice(index, 1);
   else entries[index].removed = !entries[index].removed;
 }
+
+function restoreXml() {
+  metadata.value.xmlDraft = formatOpfXml(metadata.value.opfXml);
+  void sync("xml");
+}
 </script>
 
 <template>
-  <fieldset class="entries" :disabled="running || fieldsBlocked">
-    <legend>全部元数据（{{ file.metadata.metadataEntries.filter(item => !item.removed).length }}）</legend>
-    <p v-if="file.metadata.pending" aria-live="polite">正在同步 OPF XML…</p>
-    <details v-if="file.metadata.opfXml" class="opf-editor">
-      <summary>查看并编辑完整 OPF XML</summary>
-      <textarea v-model="file.metadata.xmlDraft" aria-label="完整 OPF XML" rows="18"
-        spellcheck="false" @input="sync('xml')" />
-      <small v-if="file.metadata.xmlError" class="xml-error">{{ file.metadata.xmlError }}</small>
-      <button v-if="file.metadata.xmlError" class="ghost-btn" type="button" @click="file.metadata.xmlDraft = file.metadata.opfXml">恢复上次有效 OPF</button>
-      <small v-else-if="!file.metadata.pending">有效 XML。这里和上方字段会互相同步。</small>
-    </details>
-    <section class="duokan">
-      <SettingToggle v-model="file.metadata.duokanEnabled">应用多看元数据规则</SettingToggle>
-      <p>开启后设置多看主标识符和 DK-SONGTI 正文字体声明。关闭后移除这两项规则，保留其他标识符和 CSS。</p>
-      <label class="duokan-id">
-        <span>书籍 ID</span>
-        <input v-model="file.metadata.duokanBookId" :disabled="!file.metadata.duokanEnabled || primaryIndex < 0"
-          placeholder="沿用原书唯一标识符" />
-
-      </label>
-      <small v-if="primaryIndex < 0">OPF 没有 dc:identifier，可在完整 XML 中添加。</small>
-    </section>
-    <div v-for="(field, index) in file.metadata.metadataEntries" :key="index" class="entry">
-      <div class="heading">
-        <label :for="'entry-' + index">
-          <strong v-if="Object.prototype.hasOwnProperty.call(labels, field.key)">{{ labels[field.key] }} </strong>
-          <code>{{ field.key || "自定义字段" }}</code>
-          <span v-if="field.locked"> · 只读</span>
-          <span v-if="field.removed"> · 待移除</span>
-        </label>
-        <button v-if="index >= file.originalEntryCount || (!field.locked && field.key !== 'dcterms:modified'
-          && /(?:^|\s)(property|name)=/.test(field.attributes) && !/(?:^|\s)id=/.test(field.attributes))"
-          class="ghost-btn" type="button" @click="remove(index)">{{ field.removed ? "撤销移除" : "移除" }}</button>
+  <div class="segmented-control typeset-modes" role="group" aria-label="元数据编辑方式">
+    <button type="button" :aria-pressed="!showXml" :disabled="fieldsBlocked" @click="showXml = false">字段编辑</button>
+    <button type="button" :aria-pressed="showXml" :disabled="xmlBlocked" @click="showXml = true">OPF XML</button>
+  </div>
+  <p v-if="metadata.xmlError" class="problem" role="alert">{{ metadata.xmlError }}</p>
+  <div v-show="showXml" class="typeset-menu-group">
+    <div class="typeset-card-head">
+      <strong>完整 OPF XML</strong>
+      <button v-if="metadata.xmlError" class="ghost-btn" type="button" @click="restoreXml">恢复上次有效 OPF</button>
+    </div>
+    <textarea v-model="metadata.xmlDraft" class="xml" aria-label="完整 OPF XML" rows="18"
+      spellcheck="false" autocapitalize="off" @input="sync('xml')" />
+    <small>修改通过校验后会同步到字段编辑。校验失败时，请修正或恢复后再开始处理。</small>
+  </div>
+  <div v-show="!showXml" class="typeset-menu-group">
+    <div class="toolbar">
+      <p class="typeset-menu-label">书籍信息</p>
+      <SettingToggle v-model="showAttributes">显示字段名与属性</SettingToggle>
+    </div>
+    <TypesetSection v-for="(section, i) in sections" :key="section.label"
+      :label="section.label" :icon="section.icon" :open="i === 0" :value="section.rows.length + ' 项'">
+      <div class="entry-grid">
+        <div v-for="{ field, index } in section.rows" :key="index" class="entry"
+          :class="{ wide: ['dc:description', 'dc:rights', 'dc:identifier'].includes(field.key) || field.value.includes('\n') }">
+          <div class="entry-head">
+            <label :for="'entry-' + index">
+              {{ fieldLabel(field.key) }}{{ field.locked ? " · 只读" : field.removed ? " · 待移除" : "" }}
+            </label>
+            <button v-if="canRemove(field, index)" class="ghost-btn" type="button"
+              @click="remove(index)">{{ field.removed ? "撤销移除" : "移除" }}</button>
+          </div>
+          <code v-if="showAttributes">{{ field.key }} {{ field.attributes }}</code>
+          <small v-if="field.key === 'role' && field.attributes.includes('marc:relators') && roles.has(field.value)">
+            {{ field.value }} 表示{{ roles.get(field.value) }}，refines 指向对应的人员条目。
+          </small>
+          <label v-if="metadata.xmlError && index >= file.originalEntryCount">字段名<input v-model="field.key" /></label>
+          <textarea v-if="['dc:description', 'dc:rights'].includes(field.key) || field.value.includes('\n')"
+            :id="'entry-' + index" v-model="field.value" :readonly="field.locked || field.removed" rows="3" />
+          <input v-else :id="'entry-' + index" v-model="field.value" :readonly="field.locked || field.removed"
+            :placeholder="field.locked ? '详见 OPF XML' : '字段内容'" />
+        </div>
       </div>
-      <code v-if="field.attributes" class="attributes">{{ field.attributes }}</code>
-      <small v-if="field.key === 'role' && field.attributes.includes('marc:relators') && roles.has(field.value)">
-        {{ field.value }} 表示{{ roles.get(field.value) }}，refines 指向对应的人员条目。
-      </small>
-      <input v-if="index >= file.originalEntryCount" v-model="field.key" aria-label="字段名" placeholder="字段名" />
-      <textarea v-if="['dc:description', 'dc:rights'].includes(field.key) || field.value.includes('\n')"
-        :id="'entry-' + index" v-model="field.value" :readonly="field.locked || field.removed" rows="3" />
-      <input v-else :id="'entry-' + index" v-model="field.value" :readonly="field.locked || field.removed"
-        :placeholder="field.locked ? '详见原始 XML' : '字段内容'" />
-    </div>
-    <div class="heading">
-      <strong>新增元数据</strong>
-      <button class="ghost-btn" :disabled="fieldsBlocked" type="button" @click="add('')">＋ 自定义字段</button>
-    </div>
-    <div class="actions">
-      <select v-model="suggested" aria-label="常见元数据字段">
-        <option v-for="([key, label]) in suggestedFields" :key="key" :value="key">
-          {{ label }}（{{ key }}）
-        </option>
-      </select>
-      <button class="secondary-btn" :disabled="fieldsBlocked" type="button" @click="add(suggested)">添加常见字段</button>
-    </div>
-  </fieldset>
+    </TypesetSection>
+    <TypesetSection label="新增字段" icon="plus">
+      <SettingSelect v-model="suggested" label="字段类型" :options="options" />
+      <label v-if="!suggested">自定义字段名<input v-model="customKey" placeholder="例如 schema:genre" /></label>
+      <label>字段内容<textarea v-model="newValue" rows="2" /></label>
+      <button class="secondary-btn" type="button" :disabled="!newKey || !newValue.trim()" @click="add">添加字段</button>
+    </TypesetSection>
+    <p class="typeset-menu-label advanced">阅读器设置</p>
+    <TypesetSection label="多看元数据规则" icon="tools" :value="metadata.duokanEnabled ? '已开启' : '已关闭'">
+      <SettingToggle v-model="metadata.duokanEnabled">应用多看元数据规则</SettingToggle>
+      <small>开启后设置多看主标识符和 DK-SONGTI 正文字体声明。关闭后移除这两项规则，保留其他标识符和 CSS。</small>
+      <template v-if="metadata.duokanEnabled">
+        <label v-if="primaryIndex >= 0">书籍 ID<input v-model="metadata.duokanBookId" placeholder="沿用原书唯一标识符" /></label>
+        <small v-else>请先在 OPF XML 中添加 dc:identifier。</small>
+      </template>
+    </TypesetSection>
+  </div>
 </template>
 
 <style scoped>
-.entries, .entry { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; }
-.entries { container-type: inline-size; border: 0; padding: 0; margin: 18px 0 0; }
-.duokan { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-control); border-radius: var(--layout-radius-sm); }
-.duokan-id { display: flex; align-items: center; gap: 8px; }
-.duokan-id span { flex: 0 0 auto; }
-.duokan p { margin: 0; color: var(--text-secondary); font-size: 13px; }
-.opf-editor { display: grid; gap: 8px; }
-.opf-editor textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-.xml-error { color: var(--danger, #b42318); }
-legend { font-weight: 600; padding: 0; margin-bottom: 8px; }
-summary { cursor: pointer; font-size: 13px; color: var(--accent-dark); }
-pre { white-space: pre-wrap; max-height: 260px; overflow: auto; }
-.entry { border-top: 1px solid var(--border-control); padding-block: 10px; }
-.heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.heading button { padding: 4px 8px; }
-label, code, pre { overflow-wrap: anywhere; }
-code, small { color: var(--text-secondary); font-size: 12px; }
-input, textarea, select {
-  width: 100%; min-width: 0; padding: 8px 10px; font: inherit;
-  background: var(--surface-panel); color: var(--text-primary);
-  border: 1px solid var(--border-control); border-radius: var(--layout-radius-sm);
+.toolbar, .entry-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--layout-gap-2);
 }
-textarea { resize: vertical; }
-.actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-@container (max-width: 390px) { .actions { grid-template-columns: minmax(0, 1fr); } }
+.advanced { margin-top: var(--layout-gap-3); }
+.entry-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--layout-gap-4);
+}
+@container (min-width: 490px) {
+  .entry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .entry:only-child { grid-column: 1 / -1; }
+}
+.entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; }
+.wide { grid-column: 1 / -1; }
+.entry-head button { padding: 4px 8px; font-size: 12px; }
+.entry :is(input, textarea):read-only { background: var(--surface-track); color: var(--text-secondary); }
+label, code, .problem { overflow-wrap: anywhere; }
+code, small { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
+.typeset-menu-group .xml { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
 </style>

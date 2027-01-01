@@ -2901,44 +2901,48 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 </article>
 
                 <article v-if="activeTask === 'edit_metadata'" class="panel metadata-panel content-animated-block">
-                    <div class="panel-head">
-                      <div>
-                        <h2>书籍元数据</h2>
-                        <p class="muted">{{ selectedFile ? `正在编辑：${selectedFile.name}` : "从文件队列选择一本 EPUB" }}</p>
+                  <div class="panel-head">
+                    <h2 id="metadata-heading">书籍元数据</h2>
+                    <span v-if="selectedFile?.metadataStatus === 'loaded'" class="muted" role="status">
+                      {{ selectedFile.metadata.pending ? "正在同步…" : selectedFile.metadata.xmlError ? "请检查 OPF" : selectedFile.metadata.metadataEntries.filter(item => !item.removed).length + " 个字段" }}
+                    </span>
+                  </div>
+                  <div v-if="!selectedFile" class="empty-state">从文件队列选择一本 EPUB，即可编辑书籍信息或更换封面。</div>
+                  <p v-else-if="selectedFile.metadataStatus === 'error'" class="muted">
+                    无法读取 {{ selectedFile.name }} 的元数据。
+                    <button class="ghost-btn" type="button" @click="selectedFile.metadataStatus = 'idle'; loadBookMetadata(selectedFile)">重试</button>
+                  </p>
+                  <p v-else-if="selectedFile.metadataStatus !== 'loaded'" class="muted">正在读取书籍信息…</p>
+                  <fieldset v-else class="typeset-fields" :disabled="taskRunning" aria-labelledby="metadata-heading">
+                    <div class="metadata-cover-row">
+                      <div class="metadata-cover-previews">
+                        <figure class="metadata-cover-figure">
+                          <div class="metadata-cover-preview">
+                            <img v-if="selectedFile.originalCoverPreviewUrl" :src="selectedFile.originalCoverPreviewUrl" alt="原 EPUB 封面预览" />
+                            <span v-else-if="selectedFile.originalCoverPreviewStatus === 'too_large'" class="metadata-cover-empty">封面超过 20 MB，无法预览</span>
+                            <span v-else-if="selectedFile.originalCoverPreviewStatus === 'error'" class="metadata-cover-empty">封面无法预览</span>
+                            <span v-else-if="selectedFile.originalCoverPreviewStatus === 'missing'" class="metadata-cover-empty">暂无封面</span>
+                            <span v-else class="metadata-cover-empty">正在读取封面…</span>
+                          </div>
+                          <figcaption v-if="selectedFile.coverPath">原封面</figcaption>
+                        </figure>
+                        <figure v-if="selectedFile.coverPreviewUrl" class="metadata-cover-figure">
+                          <div class="metadata-cover-preview"><img :src="selectedFile.coverPreviewUrl" alt="待替换封面预览" /></div>
+                          <figcaption>新封面</figcaption>
+                        </figure>
                       </div>
-                    </div>
-                    <div v-if="!selectedFile" class="empty-state">选择文件后显示该书的元数据。</div>
-                    <template v-else>
-                      <div class="metadata-cover-row">
-                        <div class="metadata-cover-previews">
-                          <figure class="metadata-cover-figure">
-                            <div class="metadata-cover-preview">
-                              <img v-if="selectedFile.originalCoverPreviewUrl" :src="selectedFile.originalCoverPreviewUrl" alt="原 EPUB 封面预览" />
-                              <span v-else-if="selectedFile.originalCoverPreviewStatus === 'too_large'" class="metadata-cover-empty">封面超过 20 MB，无法预览</span>
-                              <span v-else-if="selectedFile.originalCoverPreviewStatus === 'error'" class="metadata-cover-empty">封面无法预览</span>
-                              <span v-else-if="selectedFile.originalCoverPreviewStatus === 'missing'" class="metadata-cover-empty">暂无封面</span>
-                              <span v-else class="metadata-cover-empty">正在读取封面…</span>
-                            </div>
-                            <figcaption>原封面</figcaption>
-                          </figure>
-                          <figure v-if="selectedFile.coverPreviewUrl" class="metadata-cover-figure">
-                            <div class="metadata-cover-preview"><img :src="selectedFile.coverPreviewUrl" alt="待替换封面预览" /></div>
-                            <figcaption>新封面</figcaption>
-                          </figure>
-                        </div>
-                        <div class="metadata-cover-actions">
-                          <strong>封面</strong>
-                          <p class="muted">原封面来自 OPF 清单。选择的新封面会在处理时写入 EPUB。</p>
+                      <div class="metadata-cover-actions">
+                        <span class="file-tag">当前</span>
+                        <strong>{{ selectedFile.name }}</strong>
+                        <div class="actions">
                           <button class="secondary-btn" type="button" @click="pickCoverForFile(selectedFile)">{{ selectedFile.coverPath ? "更换封面" : "选择新封面" }}</button>
                           <button v-if="selectedFile.coverPath" class="ghost-btn" type="button" @click="restoreOriginalCover(selectedFile)">恢复原封面</button>
                         </div>
                       </div>
-                      <p v-if="selectedFile.metadataStatus === 'loading'" class="muted">正在读取现有元数据…</p>
-                      <p v-else-if="selectedFile.metadataStatus === 'error'" class="muted">读取失败 <button class="ghost-btn" type="button" @click="selectedFile.metadataStatus = 'idle'; loadBookMetadata(selectedFile)">重试</button></p>
-                      <MetadataFields v-else-if="selectedFile.metadataStatus === 'loaded'" :key="selectedFile.path"
-                        :file="selectedFile" :running="taskRunning" />
-                    </template>
-                  </article>
+                    </div>
+                    <MetadataFields :key="selectedFile.path" :file="selectedFile" />
+                  </fieldset>
+                </article>
 
                   <TypesetBookPanel v-if="activeTask === 'typeset'" :studio="studio" :path="selectedFile?.path"
                     :mobile="isMobile" :running="taskRunning"
