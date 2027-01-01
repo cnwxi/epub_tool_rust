@@ -210,7 +210,6 @@ export interface TaskAggregateStats {
 export interface UpdateCheckState {
   checkedAt: string;
   latestVersion: string;
-  latestReleaseUrl: string;
   status: "idle" | "checking" | "available" | "latest" | "error";
   message: string;
 }

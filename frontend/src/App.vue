@@ -21,7 +21,7 @@ import AppIcon from "./components/AppIcon.vue";
 import { sectionIconName } from "./icons";
 import TaskLogPanel from "./components/TaskLogPanel.vue";
 import TaskResultPanel from "./components/TaskResultPanel.vue";
-import { compareVersions, latestFallbackVersion, normalizeVersion } from "./composables/updateVersion";
+import { compareVersions, fetchLatestVersion, normalizeVersion } from "./composables/updateVersion";
 import { createPersistentState, usePersistentState } from "./composables/usePersistentState";
 import { changeAndroidOutputDirectory } from "./composables/outputDirectory";
 import { isMobileFrontendMode, useTaskBridge } from "./composables/useTaskBridge";
@@ -237,16 +237,11 @@ const createOutputDirectoryMap = (): TaskOutputDirectoryMap => createTaskRecord(
 
 const CURRENT_FALLBACK_VERSION = __APP_VERSION__;
 const APP_IDENTIFIER = "com.cnwxi.epubtool.newui";
-const RELEASES_API_URL = "https://api.github.com/repos/cnwxi/epub_tool_rust/releases/latest";
-const FALLBACK_RELEASES_API_URL =
-  "https://data.jsdelivr.com/v1/packages/gh/cnwxi/epub_tool_rust";
 const LATEST_RELEASE_URL = "https://github.com/cnwxi/epub_tool_rust/releases/latest";
 const UPDATE_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
-const UPDATE_REQUEST_TIMEOUT_MS = 4_000;
 const defaultUpdateCheckState: UpdateCheckState = {
   checkedAt: "",
   latestVersion: "",
-  latestReleaseUrl: LATEST_RELEASE_URL,
   status: "idle",
   message: "可手动检查是否有新版本。",
 };
@@ -437,10 +432,6 @@ const normalizeUpdateCheckState = (value: unknown): UpdateCheckState => {
   return {
     checkedAt: typeof raw.checkedAt === "string" ? raw.checkedAt : "",
     latestVersion: typeof raw.latestVersion === "string" ? raw.latestVersion : "",
-    latestReleaseUrl:
-      typeof raw.latestReleaseUrl === "string" && raw.latestReleaseUrl
-        ? raw.latestReleaseUrl
-        : LATEST_RELEASE_URL,
     status:
       raw.status === "checking" ||
         raw.status === "available" ||
@@ -635,9 +626,6 @@ const pendingTaskEvents: QueuedTaskEvent[] = [];
 let taskEventFlushFrame = 0;
 const currentVersion = ref(CURRENT_FALLBACK_VERSION);
 const latestVersion = ref(persistedUpdateCheckState.value.latestVersion);
-const latestReleaseUrl = ref(
-  persistedUpdateCheckState.value.latestReleaseUrl || LATEST_RELEASE_URL,
-);
 const updateMessage = ref(
   persistedUpdateCheckState.value.message || defaultUpdateCheckState.message,
 );
@@ -1127,17 +1115,16 @@ const formatUpdateTime = (value: string): string =>
   }).format(new Date(value));
 
 const openLatestReleasePage = () => {
-  const targetUrl = latestReleaseUrl.value || LATEST_RELEASE_URL;
   updateNoticeVisible.value = false;
   if (isTauriRuntime()) {
-    void openUrl(targetUrl).catch((error) => {
+    void openUrl(LATEST_RELEASE_URL).catch((error) => {
       updateMessage.value = toErrorMessage(error, "打开下载页面失败。");
       updateStatus.value = "error";
     });
     return;
   }
   if (typeof window !== "undefined") {
-    window.open(targetUrl, "_blank", "noopener,noreferrer");
+    window.open(LATEST_RELEASE_URL, "_blank", "noopener,noreferrer");
   }
 };
 
@@ -1145,7 +1132,6 @@ const persistUpdateCheckState = () => {
   persistedUpdateCheckState.value = {
     checkedAt: updateCheckedAt.value,
     latestVersion: latestVersion.value,
-    latestReleaseUrl: latestReleaseUrl.value || LATEST_RELEASE_URL,
     status: updateStatus.value,
     message: updateMessage.value,
   };
@@ -1179,66 +1165,7 @@ const syncPersistedUpdateStateWithCurrentVersion = () => {
   persistUpdateCheckState();
 };
 
-type ReleaseLookup = {
-  version: string;
-  url: string;
-};
-
-const fetchWithTimeout = async (
-  input: RequestInfo | URL,
-  init?: RequestInit,
-): Promise<Response> =>
-  fetch(input, {
-    ...init,
-    signal: AbortSignal.timeout(UPDATE_REQUEST_TIMEOUT_MS),
-  });
-
-const fetchGithubRelease = async (): Promise<ReleaseLookup> => {
-  const response = await fetchWithTimeout(RELEASES_API_URL, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-  });
-  if (!response.ok) {
-    throw new Error(
-      response.status === 403
-        ? "GitHub 更新接口当前不可用或已触发频率限制。"
-        : `更新检查失败（${response.status}）`,
-    );
-  }
-
-  const payload = (await response.json()) as {
-    tag_name?: string;
-    html_url?: string;
-    name?: string;
-  };
-  const version = normalizeVersion(payload.tag_name || payload.name || "");
-  if (!version) {
-    throw new Error("GitHub Release 缺少版本号");
-  }
-  return { version, url: payload.html_url || LATEST_RELEASE_URL };
-};
-
-const fetchFallbackRelease = async (): Promise<ReleaseLookup> => {
-  const response = await fetchWithTimeout(FALLBACK_RELEASES_API_URL, {
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) {
-    throw new Error(`备用更新接口失败（${response.status}）`);
-  }
-
-  const payload = (await response.json()) as {
-    versions?: Array<{ version?: string }>;
-  };
-  const latest = latestFallbackVersion(payload.versions ?? []);
-  if (!latest) {
-    throw new Error("备用更新接口没有可用版本");
-  }
-  return { version: latest, url: LATEST_RELEASE_URL };
-};
-
-const checkForUpdates = async (options?: { silent?: boolean; automatic?: boolean }) => {
+const checkForUpdates = async (options?: { automatic?: boolean }) => {
   if (options?.automatic && shouldSkipAutomaticUpdateCheck()) {
     syncPersistedUpdateStateWithCurrentVersion();
     return;
@@ -1249,24 +1176,12 @@ const checkForUpdates = async (options?: { silent?: boolean; automatic?: boolean
   persistUpdateCheckState();
 
   try {
-    let release: ReleaseLookup;
-    try {
-      release = await fetchGithubRelease();
-    } catch (primaryError) {
-      try {
-        release = await fetchFallbackRelease();
-      } catch {
-        throw primaryError;
-      }
-    }
-
-    latestVersion.value = release.version;
-    latestReleaseUrl.value = release.url;
+    latestVersion.value = await fetchLatestVersion();
     updateCheckedAt.value = new Date().toISOString();
 
-    if (compareVersions(release.version, currentVersion.value) > 0) {
+    if (compareVersions(latestVersion.value, currentVersion.value) > 0) {
       updateStatus.value = "available";
-      updateMessage.value = `发现新版本 v${release.version}`;
+      updateMessage.value = `发现新版本 v${latestVersion.value}`;
       updateNoticeVisible.value = activeSection.value !== "settings";
       persistUpdateCheckState();
       return;
@@ -1281,7 +1196,6 @@ const checkForUpdates = async (options?: { silent?: boolean; automatic?: boolean
     updateMessage.value = "暂时无法检查更新。";
     updateCheckedAt.value = new Date().toISOString();
     latestVersion.value = "";
-    latestReleaseUrl.value = LATEST_RELEASE_URL;
     updateNoticeVisible.value = false;
     persistUpdateCheckState();
   }
@@ -2332,7 +2246,7 @@ watch(
   () => settings.value.autoCheckUpdates,
   (enabled, previous) => {
     if (enabled && previous === false) {
-      void checkForUpdates({ silent: true, automatic: true });
+      void checkForUpdates({ automatic: true });
     }
   },
 );
@@ -2392,7 +2306,7 @@ onMounted(async () => {
   }
 
   if (settings.value.autoCheckUpdates) {
-    void checkForUpdates({ silent: true, automatic: true });
+    void checkForUpdates({ automatic: true });
   }
 
   if (!isTauriRuntime()) {
