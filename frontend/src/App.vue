@@ -760,7 +760,7 @@ const selectedFileFontMessage = computed(() => {
   }
 
   if (selectedFile.value.fontLoadStatus === "loading") {
-    return "正在读取字体列表...";
+    return "正在读取字体列表…";
   }
 
   if (selectedFile.value.fontLoadStatus === "error") {
@@ -771,7 +771,7 @@ const selectedFileFontMessage = computed(() => {
     selectedFile.value.fontLoadStatus === "loaded" &&
     selectedFile.value.fontFamilies.length === 0
   ) {
-    return "该文件暂未识别到可处理的字体，请确认 EPUB 内容完整。";
+    return "未识别到可处理的字体。";
   }
 
   return "";
@@ -2670,43 +2670,32 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     class="panel font-panel content-animated-block">
                     <div class="panel-head">
                       <h2>本书字体</h2>
-                      <p class="muted font-panel-scope">
-                        {{ selectedFile?.name ?? "未选择书籍" }}
-                      </p>
-                      <div class="panel-actions">
-                        <button class="secondary-btn compact-btn wide" :disabled="isViewingFontLoad || files.length === 0"
-                          type="button" @click="loadFontFamilies({ force: true })">
-                          {{ isViewingFontLoad ? "刷新中..." : "刷新" }}
-                        </button>
-                      </div>
+                      <button class="secondary-btn compact-btn" :disabled="isViewingFontLoad || files.length === 0"
+                        type="button" @click="loadFontFamilies({ force: true })">
+                        {{ isViewingFontLoad ? "刷新中…" : "刷新" }}
+                      </button>
                     </div>
                     <div v-if="activeTask === 'decrypt_font'" class="font-advanced-options">
                       <div class="font-setting-grid">
                         <SettingSelect label="OCR 字符范围" :options="ocrCharPolicyOptions"
                           :model-value="fontDecryptSettings.ocrCharPolicy" @update:model-value="selectOcrPolicy" />
-                        <SettingSlider label="OCR置信度阈值" v-model="fontDecryptSettings.minOcrConfidence"
+                        <SettingSlider label="OCR 置信度阈值" v-model="fontDecryptSettings.minOcrConfidence"
                           :display-value="formattedMinOcrConfidence" :fill-percent="minOcrConfidencePercent"
                           :min="FRONTEND_MIN_OCR_CONFIDENCE" :max="FRONTEND_MAX_OCR_CONFIDENCE"
                           :step="FRONTEND_OCR_CONFIDENCE_STEP" @change="normalizeFontDecryptSettingsInPlace" />
                       </div>
                     </div>
-                    <div class="font-grid">
-                      <div v-if="!selectedFile" class="empty-state">
-                        队列为空，暂时没有可配置的字体目标。
-                      </div>
-                      <div v-else class="font-card font-card-focus">
-                        <strong>{{ selectedFile.name }}</strong>
-                        <p>{{ selectedFile.fontFamilies.length }} 个可选字体</p>
-                        <SettingToggle v-for="family in selectedFile.fontFamilies" :key="`${selectedFile.path}-${family}`"
-                          :disabled="selectedFile.fontLoadStatus === 'loading'"
-                          :model-value="selectedFile.selectedFontFamilies.includes(family)"
-                          @update:model-value="toggleFontFamily(selectedFile.path, family)">
-                          {{ family }}
-                        </SettingToggle>
-                        <p v-if="selectedFileFontMessage" class="muted">
-                          {{ selectedFileFontMessage }}
-                        </p>
-                      </div>
+                    <div v-if="!selectedFile" class="empty-state">未选择书籍</div>
+                    <div v-else class="font-card">
+                      <strong>{{ selectedFile.name }}</strong>
+                      <p v-if="selectedFileFontMessage" role="status">{{ selectedFileFontMessage }}</p>
+                      <p v-else-if="selectedFile.fontFamilies.length">{{ selectedFile.fontFamilies.length }} 个可选字体</p>
+                      <SettingToggle v-for="family in selectedFile.fontFamilies" :key="`${selectedFile.path}-${family}`"
+                        :disabled="selectedFile.fontLoadStatus === 'loading'"
+                        :model-value="selectedFile.selectedFontFamilies.includes(family)"
+                        @update:model-value="toggleFontFamily(selectedFile.path, family)">
+                        {{ family }}
+                      </SettingToggle>
                     </div>
                   </section>
 
