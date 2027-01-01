@@ -2486,7 +2486,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 </div>
               </div>
               <div v-for="item in overviewMetrics" :key="item.status" class="overview-metric" :class="item.status">
-                <span>{{ item.label }}</span>
+                <span class="overview-metric-label">{{ item.label }}</span>
                 <strong>{{ item.count }}</strong>
                 <span v-if="taskAggregateStats.total">{{ item.percent }}</span>
               </div>
@@ -2837,8 +2837,9 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   </span>
                   <span v-if="updateCheckedAt">上次检查 {{ formatUpdateTime(updateCheckedAt) }}</span>
                 </div>
-                <button class="ghost-btn" type="button" @click="openLatestReleasePage">
-                  {{ updateStatus === "available" ? "下载新版本" : "GitHub Releases" }} ↗
+                <button class="ghost-btn release-link" type="button" @click="openLatestReleasePage">
+                  {{ updateStatus === "available" ? "下载新版本" : "GitHub Releases" }}
+                  <span aria-hidden="true">↗</span>
                 </button>
               </div>
               <SettingToggle v-model="settings.autoCheckUpdates">启动时自动检查更新</SettingToggle>
