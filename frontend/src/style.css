@@ -988,6 +988,13 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   white-space: nowrap;
 }
 
+.workspace > .status-tag[role="alert"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: var(--control-radius);
+  padding: 8px 12px;
+}
+
 .status-tag.current {
   background: var(--accent-soft);
   border-color: var(--accent-border);

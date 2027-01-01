@@ -15,15 +15,17 @@ const preview = ref<string[]>([]);
 const wide = ref(false);
 const pageList = ref<HTMLElement>();
 const nextPage = computed(() => props.book.spread && index.value > 0 ? pages.value[index.value + 1] : undefined);
-watch(index, () => {
+function revealCurrent() {
   const list = pageList.value;
   const row = list?.children[index.value] as HTMLElement | undefined;
   if (!list || !row) return;
   const { top, bottom } = row.getBoundingClientRect();
   const bounds = list.getBoundingClientRect();
-  if (top < bounds.top) list.scrollTop += top - bounds.top;
-  if (bottom > bounds.bottom) list.scrollTop += bottom - bounds.bottom;
-}, { flush: "post" });
+  if (top < bounds.top || bottom > bounds.bottom) {
+    list.scrollTop += (top + bottom - bounds.top - bounds.bottom) / 2;
+  }
+}
+watch([index, current], revealCurrent, { flush: "post" });
 const error = ref("");
 const drag = ref(-1);
 const confirmMerge = ref(false);
@@ -85,15 +87,14 @@ function remove() {
 
 <template>
   <article class="panel content-animated-block">
-    <div class="panel-head">
-      <h2>漫画页面</h2>
-      <span class="status-tag">{{ index + 1 }} / {{ pages.length }} 张</span>
-    </div>
-    <fieldset class="typeset-fields" :disabled="running">
-      <div class="actions">
-        <button class="secondary-btn" @click="$emit('append')">追加素材</button>
-        <button class="secondary-btn" @click="pages.reverse(); index = pages.length - 1 - index">反转顺序</button>
-        <button v-if="canMerge" class="secondary-btn" @click="confirmMerge = !confirmMerge">合并队列</button>
+    <fieldset class="typeset-fields comic-fields" :disabled="running" aria-labelledby="comic-heading">
+      <div class="panel-head comic-head">
+        <h2 id="comic-heading">漫画页面 <span class="status-tag">{{ pages.length }} 张</span></h2>
+        <div class="panel-actions">
+          <button class="secondary-btn compact-btn" @click="$emit('append')">追加素材</button>
+          <button class="secondary-btn compact-btn" @click="pages.reverse(); index = pages.length - 1 - index">反转顺序</button>
+          <button v-if="canMerge" class="secondary-btn compact-btn" @click="confirmMerge = !confirmMerge">合并队列</button>
+        </div>
       </div>
       <div v-if="canMerge && confirmMerge" class="actions">
         <p class="muted">按队列顺序合为一本，仅保留当前书籍的书名和设置。</p>
@@ -101,31 +102,40 @@ function remove() {
         <button class="ghost-btn" @click="confirmMerge = false">取消</button>
       </div>
       <div class="editor">
-        <div ref="pageList" class="pages" aria-label="页面顺序">
+        <div class="column-title order-title">
+          页面顺序
+          <button class="locate" @click="revealCurrent">定位当前</button>
+        </div>
+        <div ref="pageList" class="pages" :style="{ '--digits': Math.max(2, String(pages.length).length) + 'ch' }" aria-label="页面顺序">
           <button v-for="(page, i) in pages" :key="i" :draggable="!running" :aria-pressed="index === i"
-            :title="page.member || page.path" @click="index = i"
+            :title="pageName(page)" @click="index = i"
             @dragstart="drag = i" @dragend="drag = -1" @dragover.prevent @drop.prevent.stop="move(drag, i)">
             <span>{{ i + 1 }}</span><strong>{{ pageName(page) }}</strong>
             <small v-if="!i">封面</small><small v-if="page.chapter">{{ page.chapter }}</small>
           </button>
         </div>
+        <div class="page-actions">
+          <button class="secondary-btn" :disabled="!index" @click="move(index, index - 1)">上移</button>
+          <button class="secondary-btn" :disabled="index === pages.length - 1" @click="move(index, index + 1)">下移</button>
+          <button class="secondary-btn" :disabled="!index" @click="move(index, 0)">移至封面</button>
+          <button class="ghost-btn danger-action" :disabled="pages.length === 1" @click="remove">移除本页</button>
+        </div>
+        <div class="column-title preview-title">
+          <span>第 {{ index + 1 }} 张</span>
+          <strong :title="current.member || current.path">{{ pageName(current) }}</strong>
+        </div>
         <div class="preview" :class="{ reverse: book.rtl, split: wide && book.splitWide }">
           <img v-for="(url, n) in preview" :key="url" :src="url" :alt="pageName(pages[index + n])" />
           <span v-if="!preview.length" class="muted">{{ error || '正在加载原图预览…' }}</span>
         </div>
+        <label class="chapter">
+          章节名
+          <input v-model="current.chapter" placeholder="从本页分章，留空则不分章" />
+        </label>
       </div>
       <p v-if="book.spread || (book.splitWide && wide)" class="muted">
         {{ wide && book.splitWide ? (book.rtl ? '先读右半页，再读左半页' : '先读左半页，再读右半页') : '从选中图片预览相邻页面，实际配对以阅读器为准。' }}
       </p>
-      <div class="actions">
-        <button class="secondary-btn" :disabled="!index" @click="move(index, index - 1)">上移</button>
-        <button class="secondary-btn" :disabled="index === pages.length - 1" @click="move(index, index + 1)">下移</button>
-        <button class="secondary-btn" :disabled="!index" @click="move(index, 0)">移至封面</button>
-        <button class="ghost-btn" :disabled="pages.length === 1" @click="remove">移除本页</button>
-      </div>
-      <label>从第 {{ index + 1 }} 张开始新章节
-        <input v-model="current.chapter" placeholder="输入章节名，留空则不分章" />
-      </label>
     </fieldset>
   </article>
   <article class="panel content-animated-block">
@@ -153,11 +163,40 @@ function remove() {
 </template>
 
 <style scoped>
-.editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--layout-gap-2); }
+.comic-head { margin: 0; }
+.comic-head h2 { display: flex; align-items: center; gap: 8px; }
+.editor {
+  display: grid;
+  grid-template-columns: minmax(298px, 4fr) minmax(0, 5fr);
+  grid-template-areas: "order title" "pages preview" "controls chapter";
+  gap: var(--layout-gap-2) var(--layout-gap-3);
+}
+.column-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 26px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.order-title { grid-area: order; gap: 16px; }
+.locate { border: 0; padding: 4px 0; background: transparent; color: var(--accent-dark); font: inherit; cursor: pointer; }
+.locate:hover { text-decoration: underline; }
+.preview-title { grid-area: title; }
+.preview-title span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.preview-title strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-primary); }
+.pages { grid-area: pages; }
+.pages button > span { flex: 0 0 var(--digits); text-align: right; font-variant-numeric: tabular-nums; }
+.page-actions { grid-area: controls; display: grid; grid-template-columns: 3fr 3fr 4fr 4fr; gap: 6px; }
+.page-actions button { padding-inline: 2px; font-size: 13px; white-space: nowrap; }
+.preview { grid-area: preview; }
+.editor label.chapter { grid-area: chapter; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
 .pages, .preview { height: 300px; border: 1px solid var(--border-subtle); border-radius: var(--control-radius); overflow: auto; }
 .pages button { display: flex; width: 100%; padding: 10px; gap: 8px; color: var(--text-secondary); background: transparent; border: 0; align-items: center; }
 .pages button:hover { background: var(--surface-hover); }
-.pages button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.pages button[aria-pressed=true] { color: var(--accent-dark); background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent-border); }
 .pages button strong, small { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .pages button strong { flex: 1; text-align: left; }
 small { max-width: 35%; }
@@ -167,10 +206,21 @@ small { max-width: 35%; }
 .preview img { min-width: 0; flex: 1; width: 100%; height: 298px; object-fit: contain; }
 summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); }
 details label { margin-top: 10px; }
-@container (max-width: 440px) {
-  .editor { grid-template-columns: minmax(0, 1fr); }
+@container (max-width: 590px) {
+  .editor {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "order" "pages" "controls" "title" "preview" "chapter";
+  }
+  .preview-title { margin-top: 4px; }
   .pages { height: 148px; }
   .preview { height: 220px; }
   .preview img { height: 218px; }
+}
+@container (max-width: 460px) {
+  .comic-head .panel-actions { width: 100%; margin: 0; }
+  .comic-head .panel-actions button { flex: 1 1 0; padding-inline: 4px; }
+}
+@container (max-width: 282px) {
+  .page-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>
