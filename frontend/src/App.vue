@@ -13,6 +13,7 @@ import TypesetBookPanel from "./components/TypesetBookPanel.vue";
 import TypesetPanel from "./components/TypesetPanel.vue";
 import { useTypeset } from "./composables/useTypeset";
 import DropZone from "./components/DropZone.vue";
+import SettingToggle from "./components/SettingToggle.vue";
 import SettingSelect from "./components/SettingSelect.vue";
 import SettingSlider from "./components/SettingSlider.vue";
 import AppHeader from "./components/AppHeader.vue";
@@ -2778,7 +2779,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     <p v-if="isMobile" class="muted">默认目录会自动创建。Android 11 及以上不能直接选择存储根目录或「下载」目录，请选择或新建子文件夹。</p>
                     <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
                       <button class="secondary-btn" type="button" :disabled="outputBusy || taskRunning" @click="pickOutputDirectory">选择输出目录</button>
-                      <button class="secondary-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">恢复默认</button>
+                      <button class="ghost-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">恢复默认</button>
                     </div>
                   </div>
                 </details>
@@ -2811,7 +2812,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     <div>
                       <h2>文件队列</h2>
                     </div>
-                    <span class="queue-count">{{ files.length }} 个文件</span>
+                    <span class="status-tag">{{ files.length }} 个文件</span>
                   </div>
 
                   <div class="file-table">
@@ -2823,15 +2824,15 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
                         <span class="file-row-head">
                           <strong>{{ file.name }}</strong>
-                          <span v-if="activeTask === 'edit_metadata' && file.metadata.xmlError" class="file-tag">请检查 OPF</span>
-                          <span v-if="file.path === selectedFilePath" class="file-tag">当前</span>
-                          <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="file-tag">
+                          <span v-if="activeTask === 'edit_metadata' && file.metadata.xmlError" class="status-tag error">请检查 OPF</span>
+                          <span v-if="file.path === selectedFilePath" class="status-tag current">当前</span>
+                          <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="status-tag">
                             {{ studio.imagesByPath.get(file.path)?.length }} 张图片
                           </span>
                         </span>
                         <span class="file-path">{{ file.path }}</span>
                       </button>
-                      <button class="ghost-btn" type="button" :aria-label="`移除 ${file.name}`"
+                      <button class="ghost-btn compact-btn" type="button" :aria-label="`移除 ${file.name}`"
                         @click.stop="removeFile(file.path)">
                         移除
                       </button>
@@ -2871,7 +2872,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         </figure>
                       </div>
                       <div class="metadata-cover-actions">
-                        <span class="file-tag">当前</span>
+                        <span class="status-tag current">当前</span>
                         <strong>{{ selectedFile.name }}</strong>
                         <div class="actions">
                           <button class="secondary-btn" type="button" @click="pickCoverForFile(selectedFile)">{{ selectedFile.coverPath ? "更换封面" : "选择新封面" }}</button>
@@ -2898,7 +2899,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         {{ selectedFile ? `当前聚焦：${selectedFile.name}` : "请从文件队列中选择一本 EPUB。" }}
                       </p>
                       <div class="panel-actions">
-                        <button class="secondary-btn wide" :disabled="isViewingFontLoad || files.length === 0"
+                        <button class="secondary-btn compact-btn wide" :disabled="isViewingFontLoad || files.length === 0"
                           type="button" @click="loadFontFamilies({ force: true })">
                           {{ isViewingFontLoad ? "刷新中..." : "刷新" }}
                         </button>
@@ -2921,16 +2922,12 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       <div v-else class="font-card font-card-focus">
                         <strong>{{ selectedFile.name }}</strong>
                         <p>{{ selectedFile.fontFamilies.length }} 个可选字体</p>
-                        <label v-for="family in selectedFile.fontFamilies" :key="`${selectedFile.path}-${family}`"
-                          class="font-option toggle-option">
-                          <span>{{ family }}</span>
-                          <span class="toggle-switch">
-                            <input :disabled="selectedFile.fontLoadStatus === 'loading'"
-                              :checked="selectedFile.selectedFontFamilies.includes(family)" type="checkbox"
-                              @change="toggleFontFamily(selectedFile.path, family)" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
-                          </span>
-                        </label>
+                        <SettingToggle v-for="family in selectedFile.fontFamilies" :key="`${selectedFile.path}-${family}`"
+                          :disabled="selectedFile.fontLoadStatus === 'loading'"
+                          :model-value="selectedFile.selectedFontFamilies.includes(family)"
+                          @update:model-value="toggleFontFamily(selectedFile.path, family)">
+                          {{ family }}
+                        </SettingToggle>
                         <p v-if="selectedFileFontMessage" class="muted">
                           {{ selectedFileFontMessage }}
                         </p>
@@ -2953,20 +2950,8 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         <SettingSlider label="WebP 质量" v-model="newTaskSettings.webpQuality"
                           :display-value="formatQualityValue(newTaskSettings.webpQuality)"
                           :fill-percent="qualitySliderPercent(newTaskSettings.webpQuality)" />
-                        <label class="font-option toggle-option image-toggle-option">
-                          <span>将无透明通道 PNG 尝试转换为 JPEG</span>
-                          <span class="toggle-switch">
-                            <input v-model="newTaskSettings.pngToJpg" type="checkbox" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
-                          </span>
-                        </label>
-                        <label class="font-option toggle-option image-toggle-option">
-                          <span>PNG 降色到 256 色（减小体积）</span>
-                          <span class="toggle-switch">
-                            <input v-model="newTaskSettings.imageCompressQuantizePng" type="checkbox" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
-                          </span>
-                        </label>
+                        <SettingToggle v-model="newTaskSettings.pngToJpg">将无透明通道 PNG 尝试转换为 JPEG</SettingToggle>
+                        <SettingToggle v-model="newTaskSettings.imageCompressQuantizePng">PNG 降色到 256 色（减小体积）</SettingToggle>
                         <p class="muted">降色仅作用于仍以 PNG 保存的图片；开启后会损失部分颜色细节。</p>
                       </div>
 
@@ -2974,13 +2959,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         <SettingSlider label="JPEG 质量" v-model="newTaskSettings.webpToImageQuality"
                           :display-value="formatQualityValue(newTaskSettings.webpToImageQuality)"
                           :fill-percent="qualitySliderPercent(newTaskSettings.webpToImageQuality)" />
-                        <label class="font-option toggle-option image-toggle-option">
-                          <span>透明 PNG 降色到 256 色（减小体积）</span>
-                          <span class="toggle-switch">
-                            <input v-model="newTaskSettings.webpToImageQuantizePng" type="checkbox" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
-                          </span>
-                        </label>
+                        <SettingToggle v-model="newTaskSettings.webpToImageQuantizePng">透明 PNG 降色到 256 色（减小体积）</SettingToggle>
                         <p class="muted">JPEG 质量仅影响非透明 WebP；透明 WebP 默认无损转 PNG，开启降色会损失部分颜色细节。</p>
                       </div>
 
@@ -3044,7 +3023,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   <p class="eyebrow">历史</p>
                   <h2>最近任务</h2>
                 </div>
-                <button class="ghost-btn settings-action-btn history-action-btn" type="button" @click="clearHistory">
+                <button class="ghost-btn danger-action history-action-btn" type="button" @click="clearHistory">
                   清空历史
                 </button>
                 <p class="muted">仅展示最近 {{ historyLimit }} 条任务记录。清空历史不会删除已保存的文件。</p>
@@ -3062,7 +3041,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       {{ entry.summary.success }}/{{ entry.summary.total }}
                     </p>
                   </div>
-                  <button v-if="!isMobile && entry.firstOutput" class="ghost-btn settings-action-btn history-action-btn" type="button"
+                  <button v-if="!isMobile && entry.firstOutput" class="secondary-btn history-action-btn" type="button"
                     @click="openOutputFolder(entry.firstOutput)">
                     打开输出文件夹
                   </button>
@@ -3097,14 +3076,8 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 </span>
               </button>
               <div class="settings-block-actions">
-                <label class="update-auto-check-toggle">
-                  <span>启动时自动检查</span>
-                  <span class="toggle-switch">
-                    <input v-model="settings.autoCheckUpdates" type="checkbox" />
-                    <span class="toggle-switch-track" aria-hidden="true"></span>
-                  </span>
-                </label>
-                <button class="ghost-btn settings-action-btn" :disabled="updateStatus === 'checking'" type="button"
+                <SettingToggle v-model="settings.autoCheckUpdates">启动时自动检查</SettingToggle>
+                <button class="secondary-btn" :disabled="updateStatus === 'checking'" type="button"
                   @click="checkForUpdates()">
                   {{ updateStatus === "checking" ? "检查中..." : "检查更新" }}
                 </button>
@@ -3143,28 +3116,14 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 </div>
               </div>
               <div class="settings-preference-grid">
-                <label v-if="platformCapabilities.supportsOpenPath"
-                  class="settings-preference-card settings-interactive-card">
-                  <div>
-                    <strong>自动打开输出文件夹</strong>
-                    <p>任务完成后直接定位到输出目录。</p>
-                  </div>
-                  <span class="toggle-switch">
-                    <input v-model="settings.autoOpenOutputFolder" type="checkbox" />
-                    <span class="toggle-switch-track" aria-hidden="true"></span>
-                  </span>
-                </label>
-                <label v-if="platformCapabilities.supportsOpenPath"
-                  class="settings-preference-card settings-interactive-card">
-                  <div>
-                    <strong>自动打开处理日志</strong>
-                    <p>便于立刻回看处理细节。</p>
-                  </div>
-                  <span class="toggle-switch">
-                    <input v-model="settings.autoOpenLogFile" type="checkbox" />
-                    <span class="toggle-switch-track" aria-hidden="true"></span>
-                  </span>
-                </label>
+                <SettingToggle v-if="platformCapabilities.supportsOpenPath" v-model="settings.autoOpenOutputFolder"
+                  class="settings-preference-card settings-interactive-card" description="任务完成后直接定位到输出目录。">
+                  自动打开输出文件夹
+                </SettingToggle>
+                <SettingToggle v-if="platformCapabilities.supportsOpenPath" v-model="settings.autoOpenLogFile"
+                  class="settings-preference-card settings-interactive-card" description="便于立刻回看处理细节。">
+                  自动打开处理日志
+                </SettingToggle>
                 <label
                   class="settings-preference-card settings-preference-card-number settings-interactive-card">
                   <div>

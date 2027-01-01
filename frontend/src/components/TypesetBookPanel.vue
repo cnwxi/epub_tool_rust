@@ -263,7 +263,7 @@ async function addIllustration() {
       <div>
         <h2 id="typeset-book">单本编辑</h2>
       </div>
-      <span v-if="path && studio.hasEdit(path) && !drafts.state.error" class="queue-count" role="status">
+      <span v-if="path && studio.hasEdit(path) && !drafts.state.error" class="status-tag" role="status">
         {{ drafts.state.pending ? "草稿保存中…" : path && drafts.state.paths.includes(path) ? "草稿已保存" : "草稿已删除" }}
       </span>
     </div>
@@ -273,7 +273,7 @@ async function addIllustration() {
       <div v-if="!path" class="empty-state">添加 TXT 或 EPUB 后，可编辑章节、书籍信息和插图。</div>
       <template v-else>
         <div class="typeset-current">
-          <span class="file-tag">当前</span>
+          <span class="status-tag current">当前</span>
           <strong>{{ filename(path) }}</strong>
         </div>
         <button v-if="studio.hasEdit(path) && drafts.state.error" class="secondary-btn" @click="drafts.save(path, book, index)">重试保存</button>
@@ -482,7 +482,7 @@ async function addIllustration() {
                 >
                   并入上一章</button
                 ><button
-                  class="ghost-btn"
+                  class="ghost-btn danger-action"
                   :disabled="book.chapters.length === 1"
                   @click="remove()"
                 >
@@ -544,7 +544,7 @@ async function addIllustration() {
               </button>
               <button v-if="deleting !== saved" class="ghost-btn" @click="deleting = saved">删除草稿</button>
               <template v-else>
-                <button class="ghost-btn" @click="manageDraft(saved, true)">确认删除</button>
+                <button class="ghost-btn danger-action" @click="manageDraft(saved, true)">确认删除</button>
                 <button class="ghost-btn" @click="deleting = ''">取消</button>
               </template>
             </div>
@@ -577,7 +577,7 @@ async function addIllustration() {
   font-size: 12px;
 }
 
-.file-tag {
+.status-tag {
   flex: none;
 }
 </style>

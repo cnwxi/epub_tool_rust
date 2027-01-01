@@ -118,9 +118,9 @@ onScopeDispose(() => {
   width: 100%;
   height: clamp(22rem, 55vh, 37rem);
   margin-inline: auto;
-  border: 1px solid #c7c7c7;
+  border: 1px solid var(--border-control);
   border-radius: 0.5rem;
-  background: white;
+  background: var(--preview-paper);
 }
 .chapter-preview-page.narrow {
   max-width: 360px;

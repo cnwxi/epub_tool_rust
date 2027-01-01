@@ -175,7 +175,7 @@ function restoreXml() {
             <label :for="'entry-' + index">
               {{ fieldLabel(field.key) }}{{ field.locked ? " · 只读" : field.removed ? " · 待移除" : "" }}
             </label>
-            <button v-if="canRemove(field, index)" class="ghost-btn" type="button"
+            <button v-if="canRemove(field, index)" class="ghost-btn compact-btn" type="button"
               @click="remove(index)">{{ field.removed ? "撤销移除" : "移除" }}</button>
           </div>
           <code v-if="showAttributes">{{ field.key }} {{ field.attributes }}</code>
@@ -228,8 +228,6 @@ function restoreXml() {
 }
 .entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; }
 .wide { grid-column: 1 / -1; }
-.entry-head button { padding: 4px 8px; font-size: 12px; }
-.entry :is(input, textarea):read-only { background: var(--surface-track); color: var(--text-secondary); }
 label, code, .problem { overflow-wrap: anywhere; }
 code, small { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
 .typeset-menu-group .xml { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }

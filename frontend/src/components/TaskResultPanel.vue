@@ -74,7 +74,7 @@ const detailGroups = computed<DetailGroup[]>(() => {
             @click="!isMobile && emit('open-output', output)">
             <div class="result-row-head">
               <strong>{{ displayName(output) }}</strong>
-              <span class="result-status-tag success">{{ isMobile ? "已保存" : "成功" }}</span>
+              <span class="status-tag success">{{ isMobile ? "已保存" : "成功" }}</span>
             </div>
             <span v-if="!isMobile">{{ output }}</span>
           </component>
@@ -91,7 +91,7 @@ const detailGroups = computed<DetailGroup[]>(() => {
             class="result-detail-row" :class="group.key">
             <div class="result-row-head">
               <strong>{{ displayName(item.inputFile) }}</strong>
-              <span class="result-status-tag" :class="group.key">{{ group.label }}</span>
+              <span class="status-tag" :class="group.key">{{ group.label }}</span>
             </div>
             <p>{{ item.message }}</p>
             <span>{{ item.inputFile }}</span>

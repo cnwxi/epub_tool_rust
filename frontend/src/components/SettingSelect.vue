@@ -162,10 +162,4 @@ function typeSlot(event: Event) {
 .font-select-option-copy {
   overflow-wrap: anywhere;
 }
-@media (max-width: 900px) {
-  .font-select-trigger,
-  .font-select-option {
-    min-height: 44px;
-  }
-}
 </style>

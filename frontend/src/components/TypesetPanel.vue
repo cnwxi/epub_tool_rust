@@ -129,7 +129,7 @@ async function addFont() {
             <div class="actions">
               <button type="button" class="secondary-btn" :disabled="!hasSelectedPreset" @click="managePreset('apply')">应用预设</button>
               <button type="button" class="secondary-btn" :disabled="!hasSelectedPreset" @click="managePreset('update')">用当前设置更新</button>
-              <button type="button" class="ghost-btn" :disabled="!hasSelectedPreset" @click="managePreset('remove')">删除预设</button>
+              <button type="button" class="ghost-btn danger-action" :disabled="!hasSelectedPreset" @click="managePreset('remove')">删除预设</button>
             </div>
           </template>
           <p v-if="presetError" class="problem" role="alert">{{ presetError }}</p>
