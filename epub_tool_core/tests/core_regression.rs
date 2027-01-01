@@ -2014,6 +2014,62 @@ fn metadata_duokan_adaptation_reuses_identifier_and_is_idempotent() {
 }
 
 #[test]
+fn metadata_disables_imported_duokan_in_preview_and_export() {
+    use epub_tool_core::{read_book, typeset::ReadBookRequest, TaskOptions};
+    let dir = TestDirectory::new("metadata-disable-duokan");
+    let path = dir.path().join("import.epub");
+    let opf = r##"<package version="3.0" unique-identifier="duokan-book-id" xmlns="http://www.idpf.org/2007/opf">
+    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:identifier id="duokan-book-id">original-uid</dc:identifier>
+      <dc:identifier id="book-id">9781234567890</dc:identifier>
+      <meta refines="#duokan-book-id" property="identifier-type">01</meta>
+      <meta name="duokan-body-font" content="CUSTOM"/>
+      <meta property="duokan-body-font" refines="#duokan-book-id">DK-SONGTI</meta>
+    </metadata>
+    <manifest><item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>
+    <spine/></package>"##;
+    write_test_epub_with(&path, &[], Some(("OPS/package.opf", opf)));
+    let load = |path: &Path| {
+        read_book(ReadBookRequest {
+            action: "metadata".into(),
+            path: path.to_string_lossy().into_owned(),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let mut book = load(&path);
+    assert!(book.duokan_enabled);
+    book.duokan_enabled = false;
+    let mut preview = read_book(ReadBookRequest {
+        action: "preview_opf".into(),
+        book: Some(book),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(!preview.duokan_enabled);
+    assert!(!preview.opf_xml.contains("duokan"));
+    assert!(preview.opf_xml.contains(r#"unique-identifier="book-id-1""#));
+    assert!(preview.opf_xml.contains(r##"refines="#book-id-1""##));
+    assert!(preview.opf_xml.contains(r#"id="book-id">9781234567890"#));
+    assert_eq!(preview.duokan_book_id, "original-uid");
+    preview.original_opf_xml = opf.into();
+    let (result, _) = run_task(
+        dir.path(),
+        "edit",
+        TaskType::EditMetadata,
+        path.clone(),
+        TaskOptions::EditMetadata(EditMetadataOptions {
+            metadata_by_file: BTreeMap::from([(path.to_string_lossy().into_owned(), preview)]),
+            ..Default::default()
+        }),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let output = Path::new(&result.outputs[0]);
+    assert!(!load(output).duokan_enabled);
+    assert!(archive_text(output, "OPS/toc.ncx").contains(r#"content="original-uid""#));
+}
+
+#[test]
 fn metadata_full_opf_preview_keeps_entry_alignment_after_removal() {
     use epub_tool_core::typeset::ReadBookRequest;
     use epub_tool_core::{read_book, TaskOptions};

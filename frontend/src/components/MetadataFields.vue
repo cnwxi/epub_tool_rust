@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import type { MetadataBook } from "../types";
+import SettingToggle from "./SettingToggle.vue";
 import { formatOpfXml } from "../composables/formatOpfXml";
-import type { QueuedFile } from "../types";
+import type { MetadataBook, QueuedFile } from "../types";
 
 const props = defineProps<{ file: QueuedFile; running: boolean }>();
 const labels: Record<string, string> = {
@@ -34,7 +34,6 @@ const primaryIndex = computed(() => {
   return nodes.indexOf(ids.find(node => node.getAttribute("id") === root.getAttribute("unique-identifier"))
     ?? ids.find(node => node.getAttribute("id") === "duokan-book-id") ?? ids[0]);
 });
-const primary = computed(() => metadata.value.metadataEntries[primaryIndex.value]);
 const xmlBlocked = computed(() => metadata.value.source === "fields" && !!(metadata.value.pending || metadata.value.xmlError));
 const fieldsBlocked = computed(() => metadata.value.source === "xml" && !!(metadata.value.pending || metadata.value.xmlError));
 
@@ -51,7 +50,7 @@ async function sync(source: "xml" | "fields") {
   try {
     const { opfXml, metadataXml, metadataEntries, duokanEnabled, duokanBookId } = state;
     const book = source === "xml" ? { opfXml: state.xmlDraft } : {
-      opfXml, metadataXml, metadataEntries, duokanEnabled, duokanBookId,
+      originalOpfXml: state.originalOpfXml, opfXml, metadataXml, metadataEntries, duokanEnabled, duokanBookId,
     };
     const response = await invoke<{ book: MetadataBook }>("read_book", {
       request: { protocolVersion: "PROTOCOL_VERSION_V2", requestId: crypto.randomUUID(),
@@ -65,7 +64,7 @@ async function sync(source: "xml" | "fields") {
       opfXml: response.book.opfXml,
       xmlDraft: source === "xml" ? state.xmlDraft : formatOpfXml(response.book.opfXml),
       duokanEnabled: source === "fields" ? state.duokanEnabled : response.book.duokanEnabled,
-      duokanBookId: source === "fields" ? state.duokanBookId : response.book.duokanBookId,
+      duokanBookId: source === "fields" && state.duokanEnabled ? state.duokanBookId : response.book.duokanBookId,
       pending: false,
       source: "sync",
     };
@@ -106,11 +105,8 @@ function remove(index: number) {
       <small v-else-if="!file.metadata.pending">有效 XML。这里和上方字段会互相同步。</small>
     </details>
     <section class="duokan">
-      <label class="duokan-toggle">
-        <input v-model="file.metadata.duokanEnabled" type="checkbox" />
-        <strong>应用多看元数据规则</strong>
-      </label>
-      <p>设置多看主标识符并启用 DK-SONGTI 正文字体替换声明。不会修改 CSS。</p>
+      <SettingToggle v-model="file.metadata.duokanEnabled">应用多看元数据规则</SettingToggle>
+      <p>开启后设置多看主标识符和 DK-SONGTI 正文字体声明。关闭后移除这两项规则，保留其他标识符和 CSS。</p>
       <label class="duokan-id">
         <span>书籍 ID</span>
         <input v-model="file.metadata.duokanBookId" :disabled="!file.metadata.duokanEnabled || primaryIndex < 0"
@@ -160,8 +156,7 @@ function remove(index: number) {
 .entries, .entry { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; }
 .entries { container-type: inline-size; border: 0; padding: 0; margin: 18px 0 0; }
 .duokan { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-control); border-radius: var(--layout-radius-sm); }
-.duokan-toggle, .duokan-id { display: flex; align-items: center; gap: 8px; }
-.duokan-toggle input { width: auto; }
+.duokan-id { display: flex; align-items: center; gap: 8px; }
 .duokan-id span { flex: 0 0 auto; }
 .duokan p { margin: 0; color: var(--text-secondary); font-size: 13px; }
 .opf-editor { display: grid; gap: 8px; }

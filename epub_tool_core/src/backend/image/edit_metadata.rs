@@ -87,14 +87,14 @@ impl EpubTask for EditMetadataTask {
             Some(book) => crate::backend::metadata::update(&original_xml, book)?,
             None => original_xml.clone(),
         };
-        if metadata.as_ref().is_some_and(|book| book.duokan_enabled)
-            && roxmltree::Document::parse(&opf)
-                .map_err(|e| e.to_string())?
-                .root_element()
-                .attribute("unique-identifier")
-                == Some("duokan-book-id")
-            && opf.contains("duokan-body-font")
-        {
+        let sync_uid = metadata.as_ref().is_some_and(|book| {
+            if book.duokan_enabled {
+                has_duokan_primary(&opf) && opf.contains("duokan-body-font")
+            } else {
+                has_duokan_primary(&original_xml) && !has_duokan_primary(&opf)
+            }
+        });
+        if sync_uid {
             let effective_id = duokan_identifier(&opf)?;
             for member in duokan_ncx_paths(&opf, &opf_path)? {
                 let bytes = workspace.read_member(&member)?;
@@ -138,7 +138,12 @@ fn cover_definition(
     opf_path: &str,
 ) -> (
     Option<String>,
-    Option<(Option<String>, Option<String>, Option<String>, Option<String>)>,
+    Option<(
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    )>,
 ) {
     let cover_id = find_cover_id(opf);
     let item = find_cover_item(opf, opf_path).ok().flatten().map(|item| {
@@ -196,6 +201,12 @@ fn plan_cover(
     Ok((xml, old_path, new_path))
 }
 
+fn has_duokan_primary(opf: &str) -> bool {
+    roxmltree::Document::parse(opf).is_ok_and(|doc| {
+        doc.root_element().attribute("unique-identifier") == Some("duokan-book-id")
+    })
+}
+
 fn duokan_identifier(opf: &str) -> Result<String, String> {
     let doc = roxmltree::Document::parse(opf).map_err(|error| error.to_string())?;
     let package = doc.root_element();
@@ -209,7 +220,7 @@ fn duokan_identifier(opf: &str) -> Result<String, String> {
         })
         .and_then(|node| node.text())
         .map(str::to_owned)
-        .ok_or("无法读取多看书籍标识符".into())
+        .ok_or("无法读取书籍主标识符".into())
 }
 
 fn duokan_ncx_paths(opf: &str, opf_path: &str) -> Result<Vec<String>, String> {
