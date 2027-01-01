@@ -37,6 +37,14 @@ pub struct Book {
     pub metadata_entries: Vec<MetadataEntry>,
     #[serde(default)]
     pub metadata_xml: String,
+    #[serde(default)]
+    pub duokan_enabled: bool,
+    #[serde(default)]
+    pub duokan_book_id: String,
+    #[serde(default)]
+    pub opf_xml: String,
+    #[serde(default)]
+    pub original_opf_xml: String,
 }
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct BookEdit {

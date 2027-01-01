@@ -728,7 +728,7 @@ fn write_test_epub_with(path: &Path, extras: &[(&str, &[u8])], replacement: Opti
         ),
         (
             "OPS/toc.ncx",
-            r#"<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap><navPoint id="chapter"><navLabel><text>汉语</text></navLabel><content src="Text/chapter.xhtml"/></navPoint></navMap></ncx>"#,
+            r#"<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><head><meta name="dtb:uid" content="old"/></head><navMap><navPoint id="chapter"><navLabel><text>汉语</text></navLabel><content src="Text/chapter.xhtml"/></navPoint></navMap></ncx>"#,
         ),
     ] {
         archive
@@ -1950,6 +1950,209 @@ fn metadata_preserves_order_attributes_and_repeated_roles() {
     assert_eq!(output.metadata_entries[5].value, "© A & B <$1>");
     assert_eq!(output.metadata_entries[6].value, "系列 \"A\"");
     assert_eq!(output.metadata_entries[8].value, "许可说明");
+}
+
+#[test]
+fn metadata_duokan_adaptation_reuses_identifier_and_is_idempotent() {
+    use epub_tool_core::typeset::ReadBookRequest;
+    use epub_tool_core::{read_book, TaskOptions};
+    let opf = r##"<package version="2.0" unique-identifier="old" xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="old">easypub-d955e62e</dc:identifier><dc:identifier id="isbn">9781234567890</dc:identifier></metadata><manifest/><spine/></package>"##;
+    let dir = TestDirectory::new("metadata-duokan-adaptation");
+    let path = dir.path().join("duokan.epub");
+    let ncx = r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><head><meta name="dtb:uid" content="old"/></head></ncx>"#;
+    let opf_with_ncx = opf.replace(
+        "<manifest/>",
+        r#"<manifest><item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>"#,
+    );
+    let _ = ncx;
+    write_test_epub_with(&path, &[], Some(("OPS/package.opf", &opf_with_ncx)));
+    let mut book = read_book(ReadBookRequest {
+        path: path.to_string_lossy().into(),
+        action: "metadata".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(!book.duokan_enabled);
+    book.duokan_enabled = true;
+    let (result, _) = run_task(
+        dir.path(),
+        "edit",
+        TaskType::EditMetadata,
+        path.clone(),
+        TaskOptions::EditMetadata(EditMetadataOptions {
+            metadata_by_file: BTreeMap::from([(path.to_string_lossy().into_owned(), book)]),
+            ..Default::default()
+        }),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let output = std::fs::read(&result.outputs[0]).unwrap();
+    let zip = zip::ZipArchive::new(std::io::Cursor::new(output)).unwrap();
+    let mut archive = zip;
+    let mut content = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("OPS/package.opf").unwrap(),
+        &mut content,
+    )
+    .unwrap();
+    assert!(content.contains(r#"unique-identifier="duokan-book-id""#));
+    assert!(
+        content.contains(r#"<dc:identifier id="duokan-book-id">easypub-d955e62e</dc:identifier>"#)
+    );
+    assert!(content.contains(r#"<dc:identifier id="isbn">9781234567890</dc:identifier>"#));
+    assert!(content.contains(r#"<meta name="duokan-body-font" content="DK-SONGTI"/>"#));
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(
+        std::fs::read(&result.outputs[0]).unwrap(),
+    ))
+    .unwrap();
+    let mut ncx_output = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("OPS/toc.ncx").unwrap(),
+        &mut ncx_output,
+    )
+    .unwrap();
+    assert!(ncx_output.contains(r#"name="dtb:uid" content="easypub-d955e62e""#));
+}
+
+#[test]
+fn metadata_disables_imported_duokan_in_preview_and_export() {
+    use epub_tool_core::{read_book, typeset::ReadBookRequest, TaskOptions};
+    let dir = TestDirectory::new("metadata-disable-duokan");
+    let path = dir.path().join("import.epub");
+    let opf = r##"<package version="3.0" unique-identifier="duokan-book-id" xmlns="http://www.idpf.org/2007/opf">
+    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:identifier id="duokan-book-id">original-uid</dc:identifier>
+      <dc:identifier id="book-id">9781234567890</dc:identifier>
+      <meta refines="#duokan-book-id" property="identifier-type">01</meta>
+      <meta name="duokan-body-font" content="CUSTOM"/>
+      <meta property="duokan-body-font" refines="#duokan-book-id">DK-SONGTI</meta>
+    </metadata>
+    <manifest><item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>
+    <spine/></package>"##;
+    write_test_epub_with(&path, &[], Some(("OPS/package.opf", opf)));
+    let load = |path: &Path| {
+        read_book(ReadBookRequest {
+            action: "metadata".into(),
+            path: path.to_string_lossy().into_owned(),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let mut book = load(&path);
+    assert!(book.duokan_enabled);
+    book.duokan_enabled = false;
+    let mut preview = read_book(ReadBookRequest {
+        action: "preview_opf".into(),
+        book: Some(book),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(!preview.duokan_enabled);
+    assert!(!preview.opf_xml.contains("duokan"));
+    assert!(preview.opf_xml.contains(r#"unique-identifier="book-id-1""#));
+    assert!(preview.opf_xml.contains(r##"refines="#book-id-1""##));
+    assert!(preview.opf_xml.contains(r#"id="book-id">9781234567890"#));
+    assert_eq!(preview.duokan_book_id, "original-uid");
+    preview.original_opf_xml = opf.into();
+    let (result, _) = run_task(
+        dir.path(),
+        "edit",
+        TaskType::EditMetadata,
+        path.clone(),
+        TaskOptions::EditMetadata(EditMetadataOptions {
+            metadata_by_file: BTreeMap::from([(path.to_string_lossy().into_owned(), preview)]),
+            ..Default::default()
+        }),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let output = Path::new(&result.outputs[0]);
+    assert!(!load(output).duokan_enabled);
+    assert!(archive_text(output, "OPS/toc.ncx").contains(r#"content="original-uid""#));
+}
+
+#[test]
+fn metadata_full_opf_preview_keeps_entry_alignment_after_removal() {
+    use epub_tool_core::typeset::ReadBookRequest;
+    use epub_tool_core::{read_book, TaskOptions};
+    let opf = r#"<package version="2.0" unique-identifier="uid" xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">abc</dc:identifier><meta name="calibre:series" content="series"/><dc:title>原书</dc:title></metadata><manifest/><spine/></package>"#;
+    let dir = TestDirectory::new("metadata-opf-entry-alignment");
+    let path = dir.path().join("alignment.epub");
+    write_test_epub_with(&path, &[], Some(("OPS/package.opf", opf)));
+    let mut book = read_book(ReadBookRequest {
+        path: path.to_string_lossy().into(),
+        action: "metadata".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    book.metadata_entries[1].removed = true;
+    book.metadata_entries[2].value = "修改后的书名".into();
+    let (result, _) = run_task(
+        dir.path(),
+        "edit",
+        TaskType::EditMetadata,
+        path.clone(),
+        TaskOptions::EditMetadata(EditMetadataOptions {
+            metadata_by_file: BTreeMap::from([(path.to_string_lossy().into_owned(), book)]),
+            ..Default::default()
+        }),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let output = std::fs::read(&result.outputs[0]).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(output)).unwrap();
+    let mut content = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("OPS/package.opf").unwrap(),
+        &mut content,
+    )
+    .unwrap();
+    assert!(!content.contains("calibre:series"));
+    assert!(content.contains("<dc:title>修改后的书名</dc:title>"));
+}
+
+#[test]
+fn metadata_full_opf_edit_preserves_package_and_metadata_changes() {
+    use epub_tool_core::typeset::ReadBookRequest;
+    use epub_tool_core::{read_book, TaskOptions};
+    let opf = r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="old"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>原书</dc:title><dc:identifier id="old">abc</dc:identifier></metadata><manifest/><spine/></package>"#;
+    let dir = TestDirectory::new("metadata-full-opf");
+    let path = dir.path().join("full.opf.epub");
+    write_test_epub_with(&path, &[], Some(("OPS/package.opf", opf)));
+    let mut book = read_book(ReadBookRequest {
+        path: path.to_string_lossy().into(),
+        action: "metadata".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    book.opf_xml = book
+        .opf_xml
+        .replace(
+            r#"unique-identifier="old""#,
+            r#"unique-identifier="duokan-book-id""#,
+        )
+        .replace("<dc:title>原书</dc:title>", "<dc:title>手动修改</dc:title>");
+    book.original_opf_xml = opf.into();
+    let (result, _) = run_task(
+        dir.path(),
+        "edit",
+        TaskType::EditMetadata,
+        path.clone(),
+        TaskOptions::EditMetadata(EditMetadataOptions {
+            metadata_by_file: BTreeMap::from([(path.to_string_lossy().into_owned(), book)]),
+            ..Default::default()
+        }),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(
+        std::fs::read(&result.outputs[0]).unwrap(),
+    ))
+    .unwrap();
+    let mut content = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("OPS/package.opf").unwrap(),
+        &mut content,
+    )
+    .unwrap();
+    assert!(content.contains(r#"unique-identifier="duokan-book-id""#));
+    assert!(content.contains("<dc:title>手动修改</dc:title>"));
 }
 
 #[test]

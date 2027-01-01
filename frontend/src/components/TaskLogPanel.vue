@@ -24,19 +24,19 @@ const visibleLogs = computed(() => [...props.logs].reverse());
         <h2>处理日志</h2>
       </div>
       <div class="panel-actions">
-        <button class="secondary-btn task-action-btn" type="button" @click="emit('export-log')">
+        <button class="secondary-btn compact-btn" type="button" @click="emit('export-log')">
           导出日志
         </button>
-        <button v-if="canOpenLog" class="secondary-btn task-action-btn" type="button" @click="emit('open-log')">
+        <button v-if="canOpenLog" class="secondary-btn compact-btn" type="button" @click="emit('open-log')">
           打开处理日志
         </button>
-        <button class="secondary-btn task-action-btn" type="button" :disabled="logs.length === 0" @click="emit('clear-log')">
+        <button class="ghost-btn compact-btn" type="button" :disabled="logs.length === 0" @click="emit('clear-log')">
           清空面板
         </button>
       </div>
     </div>
     <div class="log-list">
-      <div v-if="logs.length === 0" class="log-empty">尚未执行任务。</div>
+      <div v-if="logs.length === 0" class="log-empty">暂无日志</div>
       <div v-for="(log, index) in visibleLogs" :key="`${log.event}-${index}`" class="log-row"
         :class="log.level || log.status">
         <span class="log-event">{{ log.event }}</span>

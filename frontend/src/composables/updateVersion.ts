@@ -1,3 +1,8 @@
+const RELEASES_API_URL = "https://api.github.com/repos/cnwxi/epub_tool_rust/releases/latest";
+const FALLBACK_RELEASES_API_URL =
+  "https://data.jsdelivr.com/v1/packages/gh/cnwxi/epub_tool_rust";
+const UPDATE_REQUEST_TIMEOUT_MS = 4_000;
+
 export const normalizeVersion = (value: string): string => value.trim().replace(/^v/i, "");
 
 export const compareVersions = (left: string, right: string): number => {
@@ -37,3 +42,59 @@ export const latestFallbackVersion = (
     .sort(compareVersions);
   return versions[versions.length - 1];
 };
+
+const fetchWithTimeout = async (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> =>
+  fetch(input, {
+    ...init,
+    signal: AbortSignal.timeout(UPDATE_REQUEST_TIMEOUT_MS),
+  });
+
+const fetchGithubVersion = async (): Promise<string> => {
+  const response = await fetchWithTimeout(RELEASES_API_URL, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+  });
+  if (!response.ok) {
+    throw new Error(
+      response.status === 403
+        ? "GitHub 更新接口当前不可用或已触发频率限制。"
+        : `更新检查失败（${response.status}）`,
+    );
+  }
+
+  const payload = (await response.json()) as {
+    tag_name?: string;
+    name?: string;
+  };
+  const version = normalizeVersion(payload.tag_name || payload.name || "");
+  if (!version) {
+    throw new Error("GitHub Release 缺少版本号");
+  }
+  return version;
+};
+
+const fetchFallbackVersion = async (): Promise<string> => {
+  const response = await fetchWithTimeout(FALLBACK_RELEASES_API_URL, {
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) {
+    throw new Error(`备用更新接口失败（${response.status}）`);
+  }
+
+  const payload = (await response.json()) as {
+    versions?: Array<{ version?: string }>;
+  };
+  const latest = latestFallbackVersion(payload.versions ?? []);
+  if (!latest) {
+    throw new Error("备用更新接口没有可用版本");
+  }
+  return latest;
+};
+
+export const fetchLatestVersion = (): Promise<string> =>
+  fetchGithubVersion().catch(() => fetchFallbackVersion());

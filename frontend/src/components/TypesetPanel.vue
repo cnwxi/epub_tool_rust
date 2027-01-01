@@ -129,7 +129,7 @@ async function addFont() {
             <div class="actions">
               <button type="button" class="secondary-btn" :disabled="!hasSelectedPreset" @click="managePreset('apply')">应用预设</button>
               <button type="button" class="secondary-btn" :disabled="!hasSelectedPreset" @click="managePreset('update')">用当前设置更新</button>
-              <button type="button" class="ghost-btn" :disabled="!hasSelectedPreset" @click="managePreset('remove')">删除预设</button>
+              <button type="button" class="ghost-btn danger-action" :disabled="!hasSelectedPreset" @click="managePreset('remove')">删除预设</button>
             </div>
           </template>
           <p v-if="presetError" class="problem" role="alert">{{ presetError }}</p>
@@ -261,7 +261,6 @@ async function addFont() {
         <p class="typeset-menu-label">图片与目录</p>
         <TypesetSection label="图片布局与尺寸" icon="image" :value="'章头图 · ' + s.edge">
           <h3 class="group-title">插入顺序</h3>
-          <p class="muted">在「单本编辑」中为每本书添加图片。以下参数统一控制排版和处理方式。</p>
           <SettingToggle v-model="s.inlineBefore">正文插图放在段前</SettingToggle>
           <SettingToggle v-model="s.fullPageAfter">全屏插图放在章节或定位段落之后</SettingToggle>
           <h3 class="group-title">章头边缘</h3>

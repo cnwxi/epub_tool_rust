@@ -3,7 +3,6 @@
 
   /* Work surfaces and readable foregrounds */
   --surface-canvas: #eff3f4;
-  --surface-nav: #e6edef;
   --surface-header: #ffffff;
   --surface-panel: #ffffff;
   --surface-muted: #f4f7f8;
@@ -13,6 +12,10 @@
   --border-control: #7b8e97;
   --text-primary: #182c36;
   --text-secondary: #51646d;
+
+  /* Fixed surfaces inside both themes. */
+  --switch-thumb: #ffffff;
+  --preview-paper: #ffffff;
 
   /* Primary action, selection and keyboard focus */
   --accent: #26576b;
@@ -45,7 +48,6 @@
   color-scheme: dark;
 
   --surface-canvas: #10181c;
-  --surface-nav: #152329;
   --surface-header: #152329;
   --surface-panel: #1b2a30;
   --surface-muted: #22353b;
@@ -56,19 +58,19 @@
   --text-primary: #edf5f6;
   --text-secondary: #b6c8cc;
 
-  --accent: #31758b;
-  --accent-hover: #3d879c;
+  --accent: #367b91;
+  --accent-hover: #326e82;
   --accent-dark: #a8d5dd;
   --accent-soft: #1d3b45;
   --accent-border: #5f919f;
   --focus: #8bc6d3;
   --on-accent: #f5fbfc;
 
-  --success: #6fc29b;
+  --success: #80d6ad;
   --success-soft: #2c5948;
   --warning: #e4b96e;
   --warning-soft: #51401f;
-  --danger: #e1838d;
+  --danger: #f09ca5;
   --danger-soft: #523038;
 
   --shadow-subtle: 0 1px 2px rgb(0 0 0 / 0.28);

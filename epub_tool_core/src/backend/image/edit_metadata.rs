@@ -78,55 +78,41 @@ impl EpubTask for EditMetadataTask {
         let extension = raw_cover.as_deref().map(cover_extension).transpose()?;
         let opf_path = workspace.opf_path.clone();
         let original_opf = workspace.read_member(&opf_path)?;
-        let opf = decode_epub_text(&original_opf, TextKind::Xml, &opf_path)?;
-        let opf = match metadata {
-            Some(book) => crate::backend::metadata::update(&opf, &book)?,
-            None => opf,
+        let original_xml = decode_epub_text(&original_opf, TextKind::Xml, &opf_path)?;
+        let final_xml = metadata.as_ref().is_some_and(|book| {
+            !book.original_opf_xml.is_empty()
+                && (book.metadata_xml.is_empty() || book.opf_xml != book.original_opf_xml)
+        });
+        let opf = match metadata.as_ref() {
+            Some(book) => crate::backend::metadata::update(&original_xml, book)?,
+            None => original_xml.clone(),
         };
-        let existing_cover = if cover_path.is_some() {
-            find_cover_item(&opf, &opf_path)?
-        } else {
-            None
-        };
-        let old_path = existing_cover
-            .as_ref()
-            .and_then(|item| item.href.as_deref())
-            .map(|href| resolve_reference(&opf_path, href))
-            .transpose()?
-            .flatten();
-        let preferred_dir = old_path
-            .as_deref()
-            .and_then(parent_path)
-            .unwrap_or_else(|| {
-                let opf_dir = parent_path(&opf_path).unwrap_or_default();
-                if opf_dir.is_empty() {
-                    "Images".to_string()
-                } else {
-                    format!("{opf_dir}/Images")
-                }
-            });
-        let (updated_opf, new_path) = if let Some(extension) = extension {
-            let preferred_path = format!("{preferred_dir}/cover{extension}");
-            let new_path = unique_path(&preferred_path, workspace, old_path.as_deref());
-            let (rewritten, cover_id) = if let Some(item) = existing_cover {
-                let cover_id = item.id.clone().unwrap_or_else(|| next_cover_id(&opf));
-                (
-                    replace_item(&opf, &opf_path, &item, &cover_id, &new_path),
-                    cover_id,
-                )
+        let sync_uid = metadata.as_ref().is_some_and(|book| {
+            if book.duokan_enabled {
+                has_duokan_primary(&opf) && opf.contains("duokan-body-font")
             } else {
-                let cover_id = next_cover_id(&opf);
-                (
-                    insert_cover_item(&opf, &opf_path, &cover_id, &new_path)?,
-                    cover_id,
-                )
-            };
-            (
-                ensure_cover_metadata(&rewritten, &cover_id)?,
-                Some(new_path),
-            )
+                has_duokan_primary(&original_xml) && !has_duokan_primary(&opf)
+            }
+        });
+        if sync_uid {
+            let effective_id = duokan_identifier(&opf)?;
+            for member in duokan_ncx_paths(&opf, &opf_path)? {
+                let bytes = workspace.read_member(&member)?;
+                let text = decode_epub_text(&bytes, TextKind::Xml, &member)?;
+                let updated = update_ncx_uid(&text, &effective_id)?;
+                workspace.insert_member(member, encode_epub_text(&updated, TextKind::Xml))?;
+            }
+        }
+        let (updated_opf, old_path, new_path) = if let Some(extension) = extension {
+            let (planned, old, target) = plan_cover(workspace, &opf, extension)?;
+            if final_xml
+                && cover_definition(&original_xml, &opf_path) != cover_definition(&opf, &opf_path)
+            {
+                return Err("完整 OPF 中的封面设置已修改，请按 OPF 中的封面设置处理".into());
+            }
+            (planned, old, Some(target))
         } else {
-            (opf, None)
+            (opf, None, None)
         };
         workspace.insert_member(
             opf_path.clone(),
@@ -145,6 +131,145 @@ impl EpubTask for EditMetadataTask {
         }
         Ok(TaskOutcome::Success)
     }
+}
+
+fn cover_definition(
+    opf: &str,
+    opf_path: &str,
+) -> (
+    Option<String>,
+    Option<(
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    )>,
+) {
+    let cover_id = find_cover_id(opf);
+    let item = find_cover_item(opf, opf_path).ok().flatten().map(|item| {
+        (
+            item.id,
+            item.href,
+            attribute(&item.tag, "media-type"),
+            attribute(&item.tag, "properties"),
+        )
+    });
+    (cover_id, item)
+}
+
+fn plan_cover(
+    workspace: &EpubWorkspace,
+    opf: &str,
+    extension: &str,
+) -> Result<(String, Option<String>, String), String> {
+    let opf_path = workspace.opf_path.as_str();
+    let existing_cover = find_cover_item(opf, opf_path)?;
+    let old_path = existing_cover
+        .as_ref()
+        .and_then(|item| item.href.as_deref())
+        .map(|href| resolve_reference(opf_path, href))
+        .transpose()?
+        .flatten();
+    let preferred_dir = old_path
+        .as_deref()
+        .and_then(parent_path)
+        .unwrap_or_else(|| {
+            let opf_dir = parent_path(opf_path).unwrap_or_default();
+            if opf_dir.is_empty() {
+                "Images".to_string()
+            } else {
+                format!("{opf_dir}/Images")
+            }
+        });
+    let preferred_path = format!("{preferred_dir}/cover{extension}");
+    let new_path = unique_path(&preferred_path, workspace, old_path.as_deref());
+    let (rewritten, cover_id) = if let Some(item) = existing_cover {
+        let cover_id = item.id.clone().unwrap_or_else(|| next_cover_id(opf));
+        (
+            replace_item(opf, opf_path, &item, &cover_id, &new_path),
+            cover_id,
+        )
+    } else {
+        let cover_id = next_cover_id(opf);
+        (
+            insert_cover_item(opf, opf_path, &cover_id, &new_path)?,
+            cover_id,
+        )
+    };
+
+    let xml = ensure_cover_metadata(&rewritten, &cover_id)?;
+    Ok((xml, old_path, new_path))
+}
+
+fn has_duokan_primary(opf: &str) -> bool {
+    roxmltree::Document::parse(opf).is_ok_and(|doc| {
+        doc.root_element().attribute("unique-identifier") == Some("duokan-book-id")
+    })
+}
+
+fn duokan_identifier(opf: &str) -> Result<String, String> {
+    let doc = roxmltree::Document::parse(opf).map_err(|error| error.to_string())?;
+    let package = doc.root_element();
+    let id = package
+        .attribute("unique-identifier")
+        .unwrap_or("duokan-book-id");
+    doc.descendants()
+        .find(|node| {
+            node.has_tag_name(("http://purl.org/dc/elements/1.1/", "identifier"))
+                && node.attribute("id") == Some(id)
+        })
+        .and_then(|node| node.text())
+        .map(str::to_owned)
+        .ok_or("无法读取书籍主标识符".into())
+}
+
+fn duokan_ncx_paths(opf: &str, opf_path: &str) -> Result<Vec<String>, String> {
+    let doc = roxmltree::Document::parse(opf).map_err(|error| error.to_string())?;
+    let mut paths = Vec::new();
+    if let Some(manifest) = doc
+        .root_element()
+        .children()
+        .find(|node| node.has_tag_name("manifest"))
+    {
+        for item in manifest.children().filter(|node| {
+            node.has_tag_name("item")
+                && node.attribute("media-type") == Some("application/x-dtbncx+xml")
+        }) {
+            if let Some(href) = item.attribute("href") {
+                if let Some(path) = resolve_reference(opf_path, href)? {
+                    paths.push(path);
+                }
+            }
+        }
+    }
+    Ok(paths)
+}
+
+fn update_ncx_uid(ncx: &str, identifier: &str) -> Result<String, String> {
+    let doc = roxmltree::Document::parse(ncx).map_err(|error| error.to_string())?;
+    let uid = doc
+        .descendants()
+        .find(|node| node.has_tag_name("meta") && node.attribute("name") == Some("dtb:uid"));
+    let Some(uid) = uid else {
+        return Ok(ncx.to_owned());
+    };
+    let value = uid
+        .attribute_node("content")
+        .ok_or("NCX dtb:uid 缺少 content 属性")?;
+    if value.value() == identifier {
+        return Ok(ncx.to_owned());
+    }
+    let mut output = ncx.to_owned();
+    output.replace_range(
+        value.range_value(),
+        &identifier
+            .replace('&', "&amp;")
+            .replace('"', "&quot;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;"),
+    );
+    roxmltree::Document::parse(&output).map_err(|error| error.to_string())?;
+    Ok(output)
 }
 
 fn metadata_for(input: &Path, options: &TaskOptions) -> Option<crate::typeset::Book> {
@@ -278,6 +403,13 @@ fn insert_cover_item(
         relative_from_opf(opf_path, new_path),
         media_type_for(new_path),
     );
+    if manifest.as_str().ends_with("/>") {
+        return Ok(format!(
+            "{}>{item}</manifest>{}",
+            &opf[..manifest.end() - 2],
+            &opf[manifest.end()..]
+        ));
+    }
     Ok(format!(
         "{}{}{}",
         &opf[..manifest.end()],
@@ -298,6 +430,13 @@ fn ensure_cover_metadata(opf: &str, cover_id: &str) -> Result<String, String> {
             "{}{}{}",
             &opf[..meta.start()],
             updated,
+            &opf[meta.end()..]
+        ));
+    }
+    if let Some(meta) = Regex::new(r"<metadata\b[^>]*/>").unwrap().find(opf) {
+        return Ok(format!(
+            "{}><meta name=\"cover\" content=\"{cover_id}\"/></metadata>{}",
+            &opf[..meta.end() - 2],
             &opf[meta.end()..]
         ));
     }

@@ -8,28 +8,40 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 
 import MetadataFields from "./components/MetadataFields.vue";
+import { formatOpfXml } from "./composables/formatOpfXml";
 import TypesetBookPanel from "./components/TypesetBookPanel.vue";
 import TypesetPanel from "./components/TypesetPanel.vue";
 import { useTypeset } from "./composables/useTypeset";
 import DropZone from "./components/DropZone.vue";
+import SettingToggle from "./components/SettingToggle.vue";
+import SettingSelect from "./components/SettingSelect.vue";
 import SettingSlider from "./components/SettingSlider.vue";
 import AppHeader from "./components/AppHeader.vue";
 import AppIcon from "./components/AppIcon.vue";
 import { sectionIconName } from "./icons";
 import TaskLogPanel from "./components/TaskLogPanel.vue";
 import TaskResultPanel from "./components/TaskResultPanel.vue";
-import { compareVersions, latestFallbackVersion, normalizeVersion } from "./composables/updateVersion";
+import { compareVersions, fetchLatestVersion, normalizeVersion } from "./composables/updateVersion";
 import { createPersistentState, usePersistentState } from "./composables/usePersistentState";
 import { changeAndroidOutputDirectory } from "./composables/outputDirectory";
 import { isMobileFrontendMode, useTaskBridge } from "./composables/useTaskBridge";
-import { normalizeTaskResult, TASK_TYPES } from "./types";
+import {
+  defaultFontDecryptSettings,
+  defaultSettings,
+  FRONTEND_MAX_OCR_CONFIDENCE,
+  FRONTEND_MIN_OCR_CONFIDENCE,
+  normalizeFontDecryptSettings,
+  normalizeMinOcrConfidence,
+  normalizeSettings,
+} from "./composables/settings";
+import { sectionItems, overviewTaskGroups, formatTaskType } from "./composables/navigation";
+import { isTaskType, normalizeTaskResult, TASK_TYPES, type MetadataBook } from "./types";
 import type {
   AppSettings,
   FontDecryptSettings,
   FontLoadStatus,
   NewTaskSettings,
   FontTargetResult,
-  OcrCharPolicy,
   EngineStatus,
   QueuedFile,
   SectionKey,
@@ -41,6 +53,7 @@ import type {
   TaskResult,
   TaskType,
   ThemeMode,
+  OcrCharPolicy,
   UpdateCheckState,
 } from "./types";
 
@@ -77,94 +90,17 @@ const wireTaskTypeByTask: Record<TaskType, WireTaskType> = {
   edit_metadata: "TASK_TYPE_EDIT_METADATA",
 };
 
-const sectionItems: Array<{
-  key: SectionKey;
-  label: string;
-  description: string;
-}> = [
-    { key: "overview", label: "功能概览", description: "按类别选择 EPUB 处理工具" },
-    { key: "engine", label: "处理引擎", description: "查看 Rust 处理引擎状态" },
-    { key: "reformat_epub", label: "文件重构", description: "重构 EPUB 目录与引用" },
-    { key: "decrypt_epub", label: "文件解密", description: "还原文件名混淆" },
-    { key: "encrypt_epub", label: "文件加密", description: "生成文件名混淆版" },
-    { key: "decrypt_font", label: "字体解密", description: "OCR 反混淆字体字形" },
-    { key: "encrypt_font", label: "字体加密", description: "混淆内嵌字体字形" },
-    { key: "image_compress", label: "图片压缩", description: "压缩内嵌图片并保留更小版本" },
-    { key: "webp_to_img", label: "WebP 转图片", description: "按透明通道转换为 JPG 或 PNG" },
-    { key: "image_to_webp", label: "图片转 WebP", description: "转换 JPG、PNG、BMP 并同步引用" },
-    { key: "edit_metadata", label: "元数据编辑", description: "逐本读取并编辑书籍信息，也可单独更换封面" },
-    { key: "chinese_convert", label: "简繁转换", description: "简体与繁体文本双向转换" },
-    { key: "typeset", label: "书籍简排", description: "将 TXT 或 EPUB 排成新书" },
-    { key: "settings", label: "设置", description: "更新、偏好与历史记录" },
-    { key: "about", label: "关于", description: "统计、能力范围与路径" },
-  ];
-const taskSections: readonly TaskType[] = TASK_TYPES;
-const legacySectionMap: Record<string, SectionKey> = {
-  batch: "reformat_epub",
-  font: "encrypt_font",
-  image: "webp_to_img",
-  settings: "settings",
-  about: "about",
-};
-
-const overviewTaskGroups: Array<{
-  label: string;
-  description: string;
-  taskTypes: TaskType[];
-}> = [
-    {
-      label: "文件处理",
-      description: "整理 EPUB 结构，或处理文件名与资源引用混淆。",
-      taskTypes: ["reformat_epub", "decrypt_epub", "encrypt_epub"],
-    },
-    {
-      label: "字体处理",
-      description: "按 EPUB 内嵌字体范围执行字形混淆或 OCR 还原。",
-      taskTypes: ["decrypt_font", "encrypt_font"],
-    },
-    {
-      label: "资源处理",
-      description: "压缩、转换 EPUB 图片，或逐本编辑书籍元数据与封面。",
-      taskTypes: ["image_compress", "webp_to_img", "image_to_webp", "edit_metadata"],
-    },
-    {
-      label: "文本处理",
-      description: "转换简繁中文，或为 TXT 和 EPUB 重新排版。",
-      taskTypes: ["chinese_convert", "typeset"],
-    },
-  ];
 const overviewGroups = computed(() =>
   overviewTaskGroups.map((group) => ({
     ...group,
-    items: group.taskTypes
-      .filter((task) => supportsTask(task))
-      .map((taskType) => sectionItems.find((item) => item.key === taskType))
+    items: group.taskTypes.filter(supportsTask)
+      .map(taskType => sectionItems.find(item => item.key === taskType))
       .filter((item): item is (typeof sectionItems)[number] => Boolean(item)),
-  })).filter((group) => group.items.length > 0),
+  })).filter(group => group.items.length > 0),
 );
-const toolGroups = computed(() =>
-  overviewGroups.value.map((group) => ({
-    label: group.label,
-    description: group.description,
-    items: group.items.map((item) => ({
-      key: item.key,
-      label: item.label,
-      description: item.description,
-    })),
-  })),
-);
+const isFontTargetTask = (value: SectionKey | null): value is TaskType =>
+  value === "encrypt_font" || value === "decrypt_font";
 
-const fontTargetTaskTypes: TaskType[] = ["encrypt_font", "decrypt_font"];
-const isFontTargetTask = (value: SectionKey | TaskType | null): value is TaskType =>
-  fontTargetTaskTypes.includes(value as TaskType);
-
-const defaultSettings: AppSettings = {
-  autoOpenOutputFolder: false,
-  autoOpenLogFile: false,
-  autoCheckUpdates: true,
-  keepHistoryCount: 10,
-  theme: "light",
-};
 const themeModeOptions: Array<{ value: ThemeMode; label: string }> = [
   { value: "light", label: "浅色" },
   { value: "dark", label: "深色" },
@@ -175,18 +111,10 @@ const ocrCharPolicyOptions: Array<{
   label: string;
   description: string;
 }> = [
-    {
-      value: "strict",
-      label: "严格模式（默认）",
-      description: "适合本工具生成的字体混淆",
-    },
-    {
-      value: "compatible",
-      label: "兼容外部混淆",
-      description: "放宽目标字体命中的字符筛选",
-    },
-  ];
-const ocrCharPolicies = ocrCharPolicyOptions.map((option) => option.value);
+  { value: "strict", label: "严格模式（默认）", description: "适合本工具生成的字体混淆" },
+  { value: "compatible", label: "兼容外部混淆", description: "放宽目标字体命中的字符筛选" },
+];
+const FRONTEND_OCR_CONFIDENCE_STEP = 0.05;
 const chineseDirectionOptions: Array<{
   value: NewTaskSettings["chineseDirection"];
   label: string;
@@ -195,13 +123,6 @@ const chineseDirectionOptions: Array<{
     { value: "s2t", label: "简体 → 繁体", description: "将可见简体中文转换为繁体" },
     { value: "t2s", label: "繁体 → 简体", description: "将可见繁体中文转换为简体" },
   ];
-const FRONTEND_MIN_OCR_CONFIDENCE = 0;
-const FRONTEND_MAX_OCR_CONFIDENCE = 1;
-const FRONTEND_OCR_CONFIDENCE_STEP = 0.05;
-const defaultFontDecryptSettings: FontDecryptSettings = {
-  ocrCharPolicy: "strict",
-  minOcrConfidence: 0.8,
-};
 const defaultNewTaskSettings: NewTaskSettings = {
   jpegQuality: 80,
   webpQuality: 80,
@@ -234,33 +155,16 @@ const normalizeNewTaskSettings = (value: unknown): NewTaskSettings => {
   };
 };
 
-const createTaskRecord = <T,>(factory: () => T): Record<TaskType, T> => ({
-  reformat_epub: factory(),
-  decrypt_epub: factory(),
-  encrypt_epub: factory(),
-  encrypt_font: factory(),
-  decrypt_font: factory(),
-  webp_to_img: factory(),
-  image_compress: factory(),
-  image_to_webp: factory(),
-  chinese_convert: factory(),
-  typeset: factory(),
-  edit_metadata: factory(),
-});
-const createOutputDirectoryMap = (): TaskOutputDirectoryMap => createTaskRecord(() => "");
+const createTaskRecord = <T,>(factory: (task: TaskType) => T): Record<TaskType, T> =>
+  Object.fromEntries(TASK_TYPES.map(task => [task, factory(task)])) as Record<TaskType, T>;
 
 const CURRENT_FALLBACK_VERSION = __APP_VERSION__;
 const APP_IDENTIFIER = "com.cnwxi.epubtool.newui";
-const RELEASES_API_URL = "https://api.github.com/repos/cnwxi/epub_tool_rust/releases/latest";
-const FALLBACK_RELEASES_API_URL =
-  "https://data.jsdelivr.com/v1/packages/gh/cnwxi/epub_tool_rust";
 const LATEST_RELEASE_URL = "https://github.com/cnwxi/epub_tool_rust/releases/latest";
 const UPDATE_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
-const UPDATE_REQUEST_TIMEOUT_MS = 4_000;
 const defaultUpdateCheckState: UpdateCheckState = {
   checkedAt: "",
   latestVersion: "",
-  latestReleaseUrl: LATEST_RELEASE_URL,
   status: "idle",
   message: "可手动检查是否有新版本。",
 };
@@ -300,106 +204,24 @@ const isMobile = computed(() => {
   );
 });
 function supportsTask(task: SectionKey) {
-  return !["encrypt_font", "decrypt_font"].includes(task) || platformCapabilities.value.supportsFontOcr;
+  return !isFontTargetTask(task) || platformCapabilities.value.supportsFontOcr;
 }
 const availableSections = computed(() => sectionItems.filter((item) => supportsTask(item.key)));
-const availableTaskCount = computed(() => taskSections.filter(supportsTask).length);
-
-const normalizeSectionKey = (value: unknown): SectionKey => {
-  if (typeof value !== "string") {
-    return "overview";
-  }
-
-  const normalized = legacySectionMap[value] ?? value;
-  if (sectionItems.some((item) => item.key === normalized)) {
-    return normalized as SectionKey;
-  }
-
-  return "overview";
-};
-
-const normalizeSettings = (value: unknown): AppSettings => {
-  const raw =
-    value && typeof value === "object"
-      ? (value as Partial<AppSettings> & {
-        autoOpenFirstOutput?: boolean;
-        autoCheckUpdate?: boolean;
-      })
-      : {};
-
-  return {
-    autoOpenOutputFolder:
-      typeof raw.autoOpenOutputFolder === "boolean"
-        ? raw.autoOpenOutputFolder
-        : typeof raw.autoOpenFirstOutput === "boolean"
-          ? raw.autoOpenFirstOutput
-          : defaultSettings.autoOpenOutputFolder,
-    autoOpenLogFile:
-      typeof raw.autoOpenLogFile === "boolean"
-        ? raw.autoOpenLogFile
-        : defaultSettings.autoOpenLogFile,
-    autoCheckUpdates:
-      typeof raw.autoCheckUpdates === "boolean"
-        ? raw.autoCheckUpdates
-        : typeof raw.autoCheckUpdate === "boolean"
-          ? raw.autoCheckUpdate
-          : defaultSettings.autoCheckUpdates,
-    keepHistoryCount:
-      typeof raw.keepHistoryCount === "number"
-        ? raw.keepHistoryCount
-        : defaultSettings.keepHistoryCount,
-    theme:
-      raw.theme === "light" || raw.theme === "dark" || raw.theme === "system"
-        ? raw.theme
-        : defaultSettings.theme,
-  };
-};
-
-const normalizeOcrCharPolicy = (value: unknown): OcrCharPolicy =>
-  ocrCharPolicies.includes(value as OcrCharPolicy)
-    ? (value as OcrCharPolicy)
-    : defaultFontDecryptSettings.ocrCharPolicy;
-
-const normalizeMinOcrConfidence = (value: unknown): number => {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) {
-    return defaultFontDecryptSettings.minOcrConfidence;
-  }
-  return Math.max(FRONTEND_MIN_OCR_CONFIDENCE, Math.min(FRONTEND_MAX_OCR_CONFIDENCE, numeric));
-};
-
-const normalizeFontDecryptSettings = (value: unknown): FontDecryptSettings => {
-  const raw =
-    value && typeof value === "object"
-      ? (value as Partial<FontDecryptSettings> & {
-        ocr_char_policy?: unknown;
-        min_ocr_confidence?: unknown;
-      })
-      : {};
-
-  return {
-    ocrCharPolicy: normalizeOcrCharPolicy(raw.ocrCharPolicy ?? raw.ocr_char_policy),
-    minOcrConfidence: normalizeMinOcrConfidence(
-      raw.minOcrConfidence ?? raw.min_ocr_confidence,
-    ),
-  };
-};
+const availableTaskCount = computed(() => TASK_TYPES.filter(supportsTask).length);
 
 const normalizeOutputDirectoryMap = (value: unknown): TaskOutputDirectoryMap => {
   const raw = value && typeof value === "object" ? (value as Partial<TaskOutputDirectoryMap>) : {};
   return {
-    ...createOutputDirectoryMap(),
-    ...Object.fromEntries(
-      taskSections.map((taskType) => {
-        const candidate = raw[taskType];
-        if (candidate && typeof candidate === "object"
-          && typeof candidate.uri === "string" && candidate.uri.startsWith("content://")
-          && typeof candidate.name === "string") {
-          return [taskType, { uri: candidate.uri, name: candidate.name }];
-        }
-        return [taskType, typeof candidate === "string" ? candidate : ""];
-      }),
-    ),
+    ...createTaskRecord(() => ""),
+    ...Object.fromEntries(TASK_TYPES.map(task => {
+      const candidate = raw[task];
+      if (candidate && typeof candidate === "object"
+        && typeof candidate.uri === "string" && candidate.uri.startsWith("content://")
+        && typeof candidate.name === "string") {
+        return [task, { uri: candidate.uri, name: candidate.name }];
+      }
+      return [task, typeof candidate === "string" ? candidate : ""];
+    })),
   };
 };
 
@@ -413,7 +235,7 @@ const normalizeTaskHistory = (value: unknown): TaskHistoryEntry[] => {
       (entry): entry is TaskHistoryEntry =>
         Boolean(entry) &&
         typeof entry === "object" &&
-        taskSections.includes((entry as Partial<TaskHistoryEntry>).taskType as TaskType),
+        TASK_TYPES.includes((entry as Partial<TaskHistoryEntry>).taskType as TaskType),
     )
     .map((entry) => {
       if (isMobile.value) return { ...entry, outputs: [], firstOutput: null };
@@ -451,10 +273,6 @@ const normalizeUpdateCheckState = (value: unknown): UpdateCheckState => {
   return {
     checkedAt: typeof raw.checkedAt === "string" ? raw.checkedAt : "",
     latestVersion: typeof raw.latestVersion === "string" ? raw.latestVersion : "",
-    latestReleaseUrl:
-      typeof raw.latestReleaseUrl === "string" && raw.latestReleaseUrl
-        ? raw.latestReleaseUrl
-        : LATEST_RELEASE_URL,
     status:
       raw.status === "checking" ||
         raw.status === "available" ||
@@ -472,12 +290,12 @@ const normalizeUpdateCheckState = (value: unknown): UpdateCheckState => {
 const activeSection = usePersistentState<SectionKey>(
   "epub-tool.active-section",
   "overview",
-  normalizeSectionKey,
+  (value) => sectionItems.find(item => item.key === value)?.key ?? "overview",
 );
 const outputBusy = ref(true);
 const { state: outputDirs, commit: commitOutputDirs } = createPersistentState<TaskOutputDirectoryMap>(
   "epub-tool.output-dirs",
-  createOutputDirectoryMap(),
+  createTaskRecord(() => ""),
   normalizeOutputDirectoryMap,
   () => { outputBusy.value = false; },
 );
@@ -500,9 +318,6 @@ const resolvedTheme = computed<"light" | "dark">(() => {
   }
   return "light";
 });
-const resolvedThemeLabel = computed(() =>
-  resolvedTheme.value === "dark" ? "深色" : "浅色",
-);
 const syncSystemTheme = () => {
   systemThemeIsDark.value = systemThemeMediaQuery?.matches ?? false;
 };
@@ -525,22 +340,6 @@ const newTaskSettings = usePersistentState<NewTaskSettings>(
   "epub-tool.new-task-settings",
   defaultNewTaskSettings,
   normalizeNewTaskSettings,
-);
-const ocrPolicyMenuOpen = ref(false);
-const ocrPolicyMenuRef = ref<HTMLElement | null>(null);
-const chineseDirectionMenuOpen = ref(false);
-const chineseDirectionMenuRef = ref<HTMLElement | null>(null);
-const selectedOcrCharPolicyOption = computed(
-  () =>
-    ocrCharPolicyOptions.find(
-      (option) => option.value === fontDecryptSettings.value.ocrCharPolicy,
-    ) ?? ocrCharPolicyOptions[0],
-);
-const selectedChineseDirectionOption = computed(
-  () =>
-    chineseDirectionOptions.find(
-      (option) => option.value === newTaskSettings.value.chineseDirection,
-    ) ?? chineseDirectionOptions[0],
 );
 const formatOcrConfidenceValue = (value: number) =>
   `${Math.round(value * 100)}%`;
@@ -668,9 +467,6 @@ const pendingTaskEvents: QueuedTaskEvent[] = [];
 let taskEventFlushFrame = 0;
 const currentVersion = ref(CURRENT_FALLBACK_VERSION);
 const latestVersion = ref(persistedUpdateCheckState.value.latestVersion);
-const latestReleaseUrl = ref(
-  persistedUpdateCheckState.value.latestReleaseUrl || LATEST_RELEASE_URL,
-);
 const updateMessage = ref(
   persistedUpdateCheckState.value.message || defaultUpdateCheckState.message,
 );
@@ -684,6 +480,7 @@ const browserFileInput = ref<HTMLInputElement | null>(null);
 const currentLogPath = ref("");
 const currentPersistedStorePath = ref("");
 const defaultLogPaths = [
+  { platform: "开发环境", path: "仓库根目录/log.txt" },
   {
     platform: "Windows",
     path: `%LOCALAPPDATA%\\${APP_IDENTIFIER}\\logs\\log.txt`,
@@ -698,6 +495,7 @@ const defaultLogPaths = [
   },
 ];
 const defaultPersistedStorePaths = [
+  { platform: "开发环境", path: "仓库根目录/app-state.json" },
   {
     platform: "Windows",
     path: `%APPDATA%\\${APP_IDENTIFIER}\\app-state.json`,
@@ -711,6 +509,11 @@ const defaultPersistedStorePaths = [
     path: `~/.config/${APP_IDENTIFIER}/app-state.json`,
   },
 ];
+
+const desktopFiles = computed(() => [
+  { label: "日志文件", path: currentLogPath.value, defaults: defaultLogPaths },
+  { label: "设置文件", path: currentPersistedStorePath.value, defaults: defaultPersistedStorePaths },
+]);
 
 const workspaceRef = ref<HTMLElement | null>(null);
 const outputMenuRef = ref<HTMLDetailsElement | null>(null);
@@ -747,13 +550,6 @@ const handleDocumentKeydown = (event: KeyboardEvent) => {
   }
 };
 
-settings.value = normalizeSettings(settings.value);
-fontDecryptSettings.value = normalizeFontDecryptSettings(fontDecryptSettings.value);
-taskAggregateStats.value = {
-  ...defaultTaskAggregateStats,
-  ...(taskAggregateStats.value ?? {}),
-};
-
 const hasAggregateStats = Object.values(taskAggregateStats.value).some((value) => value > 0);
 if (!hasAggregateStats && taskHistory.value.length > 0) {
   taskAggregateStats.value = taskHistory.value.reduce<TaskAggregateStats>(
@@ -786,7 +582,7 @@ const selectedFileFontMessage = computed(() => {
   }
 
   if (selectedFile.value.fontLoadStatus === "loading") {
-    return "正在读取字体列表...";
+    return "正在读取字体列表…";
   }
 
   if (selectedFile.value.fontLoadStatus === "error") {
@@ -797,26 +593,23 @@ const selectedFileFontMessage = computed(() => {
     selectedFile.value.fontLoadStatus === "loaded" &&
     selectedFile.value.fontFamilies.length === 0
   ) {
-    return "该文件暂未识别到可处理的字体，请确认 EPUB 内容完整。";
+    return "未识别到可处理的字体。";
   }
 
   return "";
 });
-const isTaskSection = computed(() =>
-  taskSections.includes(activeSection.value as TaskType),
-);
-const activeTask = computed<TaskType | null>(() =>
-  isTaskSection.value ? (activeSection.value as TaskType) : null,
-);
+const activeTask = computed(() => isTaskType(activeSection.value) ? activeSection.value : null);
+const isTaskSection = computed(() => activeTask.value !== null);
 const outputLocation = (task: TaskType) => {
   const directory = outputDirs.value[task];
   if (isMobile.value) return typeof directory === "object" ? directory.uri : "";
   return typeof directory === "string" ? directory : "";
 };
+const defaultOutputLabel = computed(() => isMobile.value ? "下载/EpubTool" : "源文件同级目录");
 const outputLabel = (task: TaskType) => {
   const directory = outputDirs.value[task];
-  if (!isMobile.value) return outputLocation(task) || "源文件同级目录";
-  if (typeof directory === "string") return "下载/EpubTool";
+  if (!isMobile.value) return outputLocation(task) || defaultOutputLabel.value;
+  if (typeof directory === "string") return defaultOutputLabel.value;
   const storage = "content://com.android.externalstorage.documents/tree/";
   if (directory.uri.startsWith(storage)) {
     try {
@@ -866,162 +659,40 @@ const result = computed<TaskResult | null>({
     }
   },
 });
-const activeTaskDescription = computed(() => {
-  switch (activeTask.value) {
-    case "reformat_epub":
-      return "重构 EPUB 目录结构、OPF 清单和资源引用，适合先做标准化整理后再继续其他处理。";
-    case "decrypt_epub":
-      return "还原文件名与资源引用混淆，不提供 DRM 内容解密，支持单本、多本和目录扫描。";
-    case "encrypt_epub":
-      return "生成文件名与资源引用混淆版 EPUB，支持单本、多本和目录扫描。";
-    case "encrypt_font":
-      return "按每本 EPUB 独立选择目标字体 family，再对内嵌字体与正文映射执行字形混淆。";
-    case "decrypt_font":
-      return "按每本 EPUB 独立选择目标字体 family，渲染混淆字形并用内置 ONNX OCR 识别后回写正文。";
-    case "webp_to_img":
-      return "将透明 WebP 转为 PNG、非透明 WebP 转为 JPEG，并同步更新 OPF 与内容引用。";
-    case "image_compress":
-      return "压缩 JPEG、PNG 与 WebP；仅保留体积更小的结果，透明 PNG 不会转成 JPEG。";
-    case "image_to_webp":
-      return "将 JPG、PNG、BMP 转为 WebP 并同步 OPF、正文、SVG 与 CSS 引用；旧阅读器可能不兼容。";
-    case "chinese_convert":
-      return "使用 OpenCC 双向转换可见中文文本，路径、ID、CSS 与脚本保持不变。";
-    case "typeset":
-      return "按章节重建 EPUB 3。仅读取原书文本和元数据，原图、字体与样式需重新配置。";
-    case "edit_metadata":
-      return "逐本读取现有 EPUB 元数据并编辑标题、作者等字段，也可为单本单独更换封面。";
-    default:
-      return "";
-  }
-});
-const outputDirectorySummary = computed(() =>
-  taskSections.map((taskType) => ({
+const customOutputDirectories = computed(() =>
+  TASK_TYPES.filter((task) => supportsTask(task) && outputLocation(task)).map((taskType) => ({
     taskType,
     label: formatTaskType(taskType),
     path: outputLabel(taskType),
   })),
 );
-const aboutStats = computed(() => taskAggregateStats.value);
-const aboutAnimatedStats = ref<TaskAggregateStats>({ ...defaultTaskAggregateStats });
-const aboutAnimationProgress = ref(1);
-let aboutAnimationFrame = 0;
-const aboutSummary = computed(() => {
-  const { total, success, skipped, failed } = aboutStats.value;
-  if (total === 0) {
-    return "当前还没有累计处理记录，开始执行任务后会在这里展示统计结果。";
-  }
-  return `累计已处理 ${total} 本 EPUB，其中成功 ${success} 本，跳过 ${skipped} 本，失败 ${failed} 本。`;
-});
 const toPercentText = (value: number, total: number): string => {
   if (total <= 0) {
     return "0%";
   }
   return `${((value / total) * 100).toFixed(1)}%`;
 };
-const aboutMetricDistribution = computed(() => {
-  const total = Math.max(aboutStats.value.total, 1);
-  const minimumWeight = Math.max(total * 0.16, 1);
-  const interpolateWeight = (value: number) => {
-    const targetWeight = Math.max(value, minimumWeight);
-    const currentWeight = 1 + (targetWeight - 1) * aboutAnimationProgress.value;
-    return {
-      flexGrow: currentWeight.toFixed(3),
-      flexShrink: "1",
-      flexBasis: "0px",
-    };
-  };
-
-  return {
-    success: {
-      percent: toPercentText(aboutStats.value.success, aboutStats.value.total),
-      style: interpolateWeight(aboutStats.value.success),
-    },
-    skipped: {
-      percent: toPercentText(aboutStats.value.skipped, aboutStats.value.total),
-      style: interpolateWeight(aboutStats.value.skipped),
-    },
-    failed: {
-      percent: toPercentText(aboutStats.value.failed, aboutStats.value.total),
-      style: interpolateWeight(aboutStats.value.failed),
-    },
-  };
+const overviewMetrics = computed(() => {
+  const { total, success, skipped, failed } = taskAggregateStats.value;
+  return [
+    { label: "成功", status: "success", count: success },
+    { label: "跳过", status: "skip", count: skipped },
+    { label: "失败", status: "error", count: failed },
+  ].map((item) => ({ ...item, percent: toPercentText(item.count, total) }));
 });
-const aboutChartStyle = computed(() => {
-  const total = aboutStats.value.total;
-  if (total <= 0) {
-    return {
-      background: "var(--surface-track)",
-    };
-  }
-
-  const successRatio = aboutStats.value.success / total;
-  const skippedRatio = aboutStats.value.skipped / total;
-  const baseRatio = 1 / 3;
-  const progress = aboutAnimationProgress.value;
-
-  const successDeg =
-    (baseRatio + (successRatio - baseRatio) * progress) * 360;
-  const skippedDeg =
-    (baseRatio + (skippedRatio - baseRatio) * progress) * 360;
-  const failedDeg = Math.max(360 - successDeg - skippedDeg, 0);
-
+const overviewChartStyle = computed(() => {
+  const { total, success, skipped } = taskAggregateStats.value;
+  if (!total) return { background: "var(--surface-track)" };
+  const successEnd = (success / total) * 100;
+  const skippedEnd = ((success + skipped) / total) * 100;
   return {
     background: `conic-gradient(
-      var(--chart-success) 0deg ${successDeg}deg,
-      var(--chart-warning) ${successDeg}deg ${successDeg + skippedDeg}deg,
-      var(--chart-danger) ${successDeg + skippedDeg}deg ${successDeg + skippedDeg + failedDeg}deg,
-      var(--surface-track) ${successDeg + skippedDeg + failedDeg}deg 360deg
+      var(--chart-success) 0% ${successEnd}%,
+      var(--chart-warning) ${successEnd}% ${skippedEnd}%,
+      var(--chart-danger) ${skippedEnd}% 100%
     )`,
   };
 });
-
-const animateAboutDashboard = () => {
-  if (typeof window === "undefined") {
-    aboutAnimatedStats.value = { ...aboutStats.value };
-    return;
-  }
-
-  if (aboutAnimationFrame) {
-    window.cancelAnimationFrame(aboutAnimationFrame);
-    aboutAnimationFrame = 0;
-  }
-
-  const target = { ...aboutStats.value };
-  const start =
-    activeSection.value === "overview"
-      ? { ...defaultTaskAggregateStats }
-      : { ...aboutAnimatedStats.value };
-  aboutAnimationProgress.value = activeSection.value === "overview" ? 0 : 1;
-  const duration = 1580;
-  const startedAt = performance.now();
-
-  const step = (now: number) => {
-    const progressValue = Math.min((now - startedAt) / duration, 1);
-    const easedProgress =
-      progressValue < 0.5
-        ? 4 * progressValue * progressValue * progressValue
-        : 1 - Math.pow(-2 * progressValue + 2, 3) / 2;
-    aboutAnimationProgress.value = easedProgress;
-
-    aboutAnimatedStats.value = {
-      total: Math.round(start.total + (target.total - start.total) * easedProgress),
-      success: Math.round(start.success + (target.success - start.success) * easedProgress),
-      failed: Math.round(start.failed + (target.failed - start.failed) * easedProgress),
-      skipped: Math.round(start.skipped + (target.skipped - start.skipped) * easedProgress),
-    };
-
-    if (progressValue < 1) {
-      aboutAnimationFrame = window.requestAnimationFrame(step);
-      return;
-    }
-
-    aboutAnimatedStats.value = target;
-    aboutAnimationProgress.value = 1;
-    aboutAnimationFrame = 0;
-  };
-
-  aboutAnimationFrame = window.requestAnimationFrame(step);
-};
 const isViewingRunningTask = computed(
   () => taskRunning.value && activeTask.value === runningTaskType.value,
 );
@@ -1042,7 +713,7 @@ const canRunTask = computed(
     && !(activeTask.value === "typeset" && studio.busy.value)
     && !isViewingFontLoad.value
     && files.value.length > 0
-    && !(activeTask.value === "edit_metadata" && files.value.some((file) => file.metadataStatus === "loading" || file.metadataStatus === "error"))
+    && !(activeTask.value === "edit_metadata" && files.value.some((file) => file.metadataStatus === "loading" || file.metadataStatus === "error" || file.metadata.pending || file.metadata.xmlError))
     && !(activeTask.value === "decrypt_font" && !platformCapabilities.value.supportsFontOcr),
 );
 const runButtonLabel = computed(() => {
@@ -1065,7 +736,7 @@ const commandSummary = computed(() => {
     return "正在读取字体列表";
   }
   if (files.value.length === 0) {
-    return "先添加文件，再开始处理";
+    return "等待添加文件";
   }
   return `${files.value.length} 个文件 · ${taskStatus.value}`;
 });
@@ -1102,31 +773,6 @@ const activeTitle = computed(() => {
       return "设置";
     default:
       return "关于";
-  }
-});
-
-const activeDescription = computed(() => {
-  switch (activeSection.value) {
-    case "overview":
-      return "查看累计处理统计，并按处理类别选择工具；每个任务会保留各自的文件队列。";
-    case "engine":
-      return "查看 Rust 处理引擎状态、最近错误与最近任务。";
-    case "reformat_epub":
-    case "decrypt_epub":
-    case "encrypt_epub":
-    case "encrypt_font":
-    case "decrypt_font":
-    case "webp_to_img":
-    case "image_compress":
-    case "image_to_webp":
-    case "chinese_convert":
-    case "typeset":
-    case "edit_metadata":
-      return activeTaskDescription.value;
-    case "settings":
-      return "集中管理版本更新、自动行为和历史记录。";
-    default:
-      return "查看功能范围、输出目录、日志和设置文件路径。";
   }
 });
 
@@ -1173,13 +819,13 @@ const visibleProgressMessage = computed(() => {
 const engineStatusLabel = computed(() => {
   switch (engineStatus.value.state) {
     case "ready":
-      return "处理引擎就绪";
+      return "就绪";
     case "busy":
-      return "处理引擎执行中";
+      return "执行中";
     case "unavailable":
-      return "处理引擎不可用";
+      return "不可用";
     default:
-      return "处理引擎启动中";
+      return "启动中";
   }
 });
 
@@ -1299,17 +945,16 @@ const formatUpdateTime = (value: string): string =>
   }).format(new Date(value));
 
 const openLatestReleasePage = () => {
-  const targetUrl = latestReleaseUrl.value || LATEST_RELEASE_URL;
   updateNoticeVisible.value = false;
   if (isTauriRuntime()) {
-    void openUrl(targetUrl).catch((error) => {
+    void openUrl(LATEST_RELEASE_URL).catch((error) => {
       updateMessage.value = toErrorMessage(error, "打开下载页面失败。");
       updateStatus.value = "error";
     });
     return;
   }
   if (typeof window !== "undefined") {
-    window.open(targetUrl, "_blank", "noopener,noreferrer");
+    window.open(LATEST_RELEASE_URL, "_blank", "noopener,noreferrer");
   }
 };
 
@@ -1317,7 +962,6 @@ const persistUpdateCheckState = () => {
   persistedUpdateCheckState.value = {
     checkedAt: updateCheckedAt.value,
     latestVersion: latestVersion.value,
-    latestReleaseUrl: latestReleaseUrl.value || LATEST_RELEASE_URL,
     status: updateStatus.value,
     message: updateMessage.value,
   };
@@ -1351,66 +995,7 @@ const syncPersistedUpdateStateWithCurrentVersion = () => {
   persistUpdateCheckState();
 };
 
-type ReleaseLookup = {
-  version: string;
-  url: string;
-};
-
-const fetchWithTimeout = async (
-  input: RequestInfo | URL,
-  init?: RequestInit,
-): Promise<Response> =>
-  fetch(input, {
-    ...init,
-    signal: AbortSignal.timeout(UPDATE_REQUEST_TIMEOUT_MS),
-  });
-
-const fetchGithubRelease = async (): Promise<ReleaseLookup> => {
-  const response = await fetchWithTimeout(RELEASES_API_URL, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-  });
-  if (!response.ok) {
-    throw new Error(
-      response.status === 403
-        ? "GitHub 更新接口当前不可用或已触发频率限制。"
-        : `更新检查失败（${response.status}）`,
-    );
-  }
-
-  const payload = (await response.json()) as {
-    tag_name?: string;
-    html_url?: string;
-    name?: string;
-  };
-  const version = normalizeVersion(payload.tag_name || payload.name || "");
-  if (!version) {
-    throw new Error("GitHub Release 缺少版本号");
-  }
-  return { version, url: payload.html_url || LATEST_RELEASE_URL };
-};
-
-const fetchFallbackRelease = async (): Promise<ReleaseLookup> => {
-  const response = await fetchWithTimeout(FALLBACK_RELEASES_API_URL, {
-    headers: { Accept: "application/json" },
-  });
-  if (!response.ok) {
-    throw new Error(`备用更新接口失败（${response.status}）`);
-  }
-
-  const payload = (await response.json()) as {
-    versions?: Array<{ version?: string }>;
-  };
-  const latest = latestFallbackVersion(payload.versions ?? []);
-  if (!latest) {
-    throw new Error("备用更新接口没有可用版本");
-  }
-  return { version: latest, url: LATEST_RELEASE_URL };
-};
-
-const checkForUpdates = async (options?: { silent?: boolean; automatic?: boolean }) => {
+const checkForUpdates = async (options?: { automatic?: boolean }) => {
   if (options?.automatic && shouldSkipAutomaticUpdateCheck()) {
     syncPersistedUpdateStateWithCurrentVersion();
     return;
@@ -1421,25 +1006,13 @@ const checkForUpdates = async (options?: { silent?: boolean; automatic?: boolean
   persistUpdateCheckState();
 
   try {
-    let release: ReleaseLookup;
-    try {
-      release = await fetchGithubRelease();
-    } catch (primaryError) {
-      try {
-        release = await fetchFallbackRelease();
-      } catch {
-        throw primaryError;
-      }
-    }
-
-    latestVersion.value = release.version;
-    latestReleaseUrl.value = release.url;
+    latestVersion.value = await fetchLatestVersion();
     updateCheckedAt.value = new Date().toISOString();
 
-    if (compareVersions(release.version, currentVersion.value) > 0) {
+    if (compareVersions(latestVersion.value, currentVersion.value) > 0) {
       updateStatus.value = "available";
-      updateMessage.value = `发现新版本 v${release.version}，可前往 GitHub Release 下载。`;
-      updateNoticeVisible.value = true;
+      updateMessage.value = `发现新版本 v${latestVersion.value}`;
+      updateNoticeVisible.value = activeSection.value !== "settings";
       persistUpdateCheckState();
       return;
     }
@@ -1450,10 +1023,9 @@ const checkForUpdates = async (options?: { silent?: boolean; automatic?: boolean
     persistUpdateCheckState();
   } catch {
     updateStatus.value = "error";
-    updateMessage.value = "暂时无法自动检查更新，点击上方版本卡片前往 Release 页面查看最新版本。";
+    updateMessage.value = "暂时无法检查更新。";
     updateCheckedAt.value = new Date().toISOString();
     latestVersion.value = "";
-    latestReleaseUrl.value = LATEST_RELEASE_URL;
     updateNoticeVisible.value = false;
     persistUpdateCheckState();
   }
@@ -1486,7 +1058,7 @@ const queuePaths = (paths: string[]) => {
       fontLoadError: "",
       coverPath: "",
       coverPreviewUrl: "",
-      metadata: { metadataXml: "", metadataEntries: [] },
+      metadata: { metadataXml: "", metadataEntries: [], duokanEnabled: false, duokanBookId: "", opfXml: "", originalOpfXml: "", xmlDraft: "", xmlError: "", pending: false, revision: 0, source: "fields" },
       originalEntryCount: 0,
       metadataStatus: "idle",
       originalCoverPreviewUrl: "",
@@ -1938,7 +1510,14 @@ const buildRequest = (taskType: TaskType, requestId: string): TaskRequest => {
         ),
         metadataByFile: Object.fromEntries(taskFiles
           .filter(item => item.metadataStatus === "loaded")
-          .map(item => [item.path, item.metadata])),
+          .map(({ path, metadata }) => [path, {
+            originalOpfXml: metadata.originalOpfXml,
+            opfXml: metadata.xmlDraft,
+            duokanEnabled: metadata.duokanEnabled,
+            duokanBookId: metadata.duokanBookId,
+            metadataXml: metadata.metadataXml,
+            metadataEntries: metadata.metadataEntries,
+          }])),
       },
     };
   }
@@ -1980,10 +1559,11 @@ const loadBookMetadata = async (file: QueuedFile) => {
   if (file.metadataStatus !== "idle") return;
   file.metadataStatus = "loading";
   try {
-    const response = await invoke<{ book: QueuedFile["metadata"] }>("read_book", {
+    const response = await invoke<{ book: MetadataBook }>("read_book", {
       request: { protocolVersion: "PROTOCOL_VERSION_V2", requestId: crypto.randomUUID(), readBook: { path: file.path, action: "metadata" } },
     });
-    file.metadata = response.book;
+    const formattedOpf = formatOpfXml(response.book.opfXml);
+    file.metadata = { ...file.metadata, ...response.book, xmlDraft: formattedOpf };
     file.originalEntryCount = file.metadata.metadataEntries.length;
     file.metadataStatus = "loaded";
     try {
@@ -2020,82 +1600,11 @@ const normalizeFontDecryptSettingsInPlace = () => {
   fontDecryptSettings.value = normalizeFontDecryptSettings(fontDecryptSettings.value);
 };
 
-const closeOcrPolicyMenu = () => {
-  ocrPolicyMenuOpen.value = false;
-};
-
-const toggleOcrPolicyMenu = () => {
-  chineseDirectionMenuOpen.value = false;
-  ocrPolicyMenuOpen.value = !ocrPolicyMenuOpen.value;
-};
-
-const closeChineseDirectionMenu = () => {
-  chineseDirectionMenuOpen.value = false;
-};
-
-const toggleChineseDirectionMenu = () => {
-  ocrPolicyMenuOpen.value = false;
-  chineseDirectionMenuOpen.value = !chineseDirectionMenuOpen.value;
-};
-
-const selectChineseDirection = (value: NewTaskSettings["chineseDirection"]) => {
-  newTaskSettings.value.chineseDirection = value;
-  closeChineseDirectionMenu();
-};
-
 const selectOcrPolicy = (value: OcrCharPolicy) => {
   fontDecryptSettings.value = normalizeFontDecryptSettings({
     ...fontDecryptSettings.value,
     ocrCharPolicy: value,
   });
-  closeOcrPolicyMenu();
-};
-
-const handleOcrPolicyOutsidePointerDown = (event: PointerEvent) => {
-  if (!ocrPolicyMenuOpen.value && !chineseDirectionMenuOpen.value) {
-    return;
-  }
-
-  const target = event.target;
-  if (
-    target instanceof Node
-    && (
-      ocrPolicyMenuRef.value?.contains(target)
-      || chineseDirectionMenuRef.value?.contains(target)
-    )
-  ) {
-    return;
-  }
-
-  closeOcrPolicyMenu();
-  closeChineseDirectionMenu();
-};
-
-const formatTaskType = (taskType: TaskType): string => {
-  switch (taskType) {
-    case "reformat_epub":
-      return "文件重构";
-    case "decrypt_epub":
-      return "文件解密";
-    case "encrypt_epub":
-      return "文件加密";
-    case "encrypt_font":
-      return "字体加密";
-    case "decrypt_font":
-      return "字体解密";
-    case "webp_to_img":
-      return "WebP 转图片";
-    case "image_compress":
-      return "图片压缩";
-    case "image_to_webp":
-      return "图片转 WebP";
-    case "typeset":
-      return "书籍简排";
-    case "edit_metadata":
-      return "元数据编辑";
-    case "chinese_convert":
-      return "简繁转换";
-  }
 };
 
 const formatHistoryTime = (value: string): string =>
@@ -2498,18 +2007,8 @@ watch(() => [activeSection.value, isMobile.value, platformCapabilities.value.sup
 }, { immediate: true });
 
 watch(activeSection, (section) => {
-  const normalizedSection = normalizeSectionKey(section);
-  if (section !== normalizedSection) {
-    activeSection.value = normalizedSection;
-    return;
-  }
-
-  if (normalizedSection === "overview") {
-    animateAboutDashboard();
-  }
-
-  if (isFontTargetTask(normalizedSection)) {
-    const taskType = normalizedSection;
+  if (isFontTargetTask(section)) {
+    const taskType = section;
     const pendingFilePaths = taskFilesByType.value[taskType]
       .filter((item) => item.fontLoadStatus !== "loaded")
       .map((item) => item.path);
@@ -2544,21 +2043,9 @@ watch(
   () => settings.value.autoCheckUpdates,
   (enabled, previous) => {
     if (enabled && previous === false) {
-      void checkForUpdates({ silent: true, automatic: true });
+      void checkForUpdates({ automatic: true });
     }
   },
-);
-
-watch(
-  aboutStats,
-  () => {
-    if (activeSection.value === "overview") {
-      animateAboutDashboard();
-      return;
-    }
-    aboutAnimatedStats.value = { ...aboutStats.value };
-  },
-  { deep: true },
 );
 
 let unlistenOpened: (() => void) | null = null;
@@ -2566,7 +2053,6 @@ let unlistenDrop: (() => void) | null = null;
 
 onMounted(async () => {
   if (typeof window !== "undefined") {
-    document.addEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
     document.addEventListener("pointerdown", handleDocumentPointerDown);
     document.addEventListener("keydown", handleDocumentKeydown);
 
@@ -2586,7 +2072,6 @@ onMounted(async () => {
     }
   }
 
-  aboutAnimatedStats.value = { ...aboutStats.value };
   if (isTauriRuntime()) {
     try {
       await refreshPlatformCapabilities();
@@ -2618,7 +2103,7 @@ onMounted(async () => {
   }
 
   if (settings.value.autoCheckUpdates) {
-    void checkForUpdates({ silent: true, automatic: true });
+    void checkForUpdates({ automatic: true });
   }
 
   if (!isTauriRuntime()) {
@@ -2660,9 +2145,6 @@ onBeforeUnmount(() => {
     window.clearInterval(engineStatusTimer);
     engineStatusTimer = 0;
   }
-  if (aboutAnimationFrame && typeof window !== "undefined") {
-    window.cancelAnimationFrame(aboutAnimationFrame);
-  }
   if (taskEventFlushFrame && typeof window !== "undefined") {
     window.cancelAnimationFrame(taskEventFlushFrame);
     taskEventFlushFrame = 0;
@@ -2671,33 +2153,26 @@ onBeforeUnmount(() => {
   removeSystemThemeListener?.();
   removeSystemThemeListener = null;
   if (typeof document !== "undefined") {
-    document.removeEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
     document.removeEventListener("pointerdown", handleDocumentPointerDown);
     document.removeEventListener("keydown", handleDocumentKeydown);
   }
   unlistenDrop?.();
   unlistenOpened?.();
 });
-
-activeSection.value = normalizeSectionKey(activeSection.value);
 </script>
 
 <template>
   <div class="app-shell">
     <a class="skip-link" href="#main-content">跳转到主内容</a>
-    <AppHeader :active="activeSection" :items="availableSections" :groups="toolGroups"
+    <AppHeader :active="activeSection" :items="availableSections" :groups="overviewGroups"
       @select="selectSection" />
 
     <div class="workspace-frame">
       <main id="main-content" ref="workspaceRef" class="workspace-shell" aria-labelledby="workspace-title" tabindex="0">
-        <div class="workspace">
-          <section v-if="updateNoticeVisible && updateStatus === 'available'"
+        <div class="workspace" :class="{ 'workspace-compact': !isTaskSection && activeSection !== 'overview' }">
+          <section v-if="activeSection !== 'settings' && updateNoticeVisible && updateStatus === 'available'"
             class="update-toast workspace-animated-block">
-            <div class="update-toast-copy">
-              <p class="eyebrow">版本更新</p>
-              <strong class="content-animated-value">发现新版本 v{{ latestVersion }}</strong>
-              <p class="content-animated-value">{{ updateMessage }}</p>
-            </div>
+            <strong class="content-animated-value" role="status">发现新版本 v{{ latestVersion }}</strong>
             <div class="update-toast-actions">
               <button class="ghost-btn" type="button" @click="dismissUpdateNotice">
                 稍后
@@ -2708,72 +2183,26 @@ activeSection.value = normalizeSectionKey(activeSection.value);
             </div>
           </section>
 
-          <header class="page-head workspace-animated-header">
-            <div>
-              <h1 id="workspace-title" class="content-animated-value">{{ activeTitle }}</h1>
-              <p class="content-animated-value">{{ activeDescription }}</p>
-            </div>
-          </header>
+          <h1 id="workspace-title" class="page-title">{{ activeTitle }}</h1>
 
           <section v-if="activeSection === 'overview'" class="overview-panel section-animated-panel">
-            <section class="about-dashboard section-animated-block">
-              <article class="about-card">
-                <div class="about-dashboard-head">
-                  <div class="about-card-head">
-                    <p class="eyebrow">处理统计</p>
-                    <h2>累计处理概览</h2>
-                  </div>
-                  <p class="muted">{{ aboutSummary }}</p>
+            <section class="overview-stats section-animated-block" aria-label="处理统计">
+              <div class="overview-total">
+                <span class="overview-ring" :style="overviewChartStyle" aria-hidden="true"></span>
+                <div>
+                  <span>累计处理</span>
+                  <strong>{{ taskAggregateStats.total }}</strong>
                 </div>
-                <div class="about-dashboard-body">
-                  <div class="about-chart-wrap">
-                    <div class="about-chart" :style="aboutChartStyle">
-                      <div class="about-chart-core">
-                        <strong class="content-animated-value">{{ aboutAnimatedStats.total }}</strong>
-                        <span>累计处理</span>
-                      </div>
-                    </div>
-                    <div class="about-chart-legend">
-                      <span class="about-legend-item success"><i />成功</span>
-                      <span class="about-legend-item skip"><i />跳过</span>
-                      <span class="about-legend-item error"><i />失败</span>
-                    </div>
-                  </div>
-                  <div class="about-metric-stack">
-                    <div class="about-metric about-metric-wide total">
-                      <strong class="content-animated-value">{{ aboutAnimatedStats.total }}</strong>
-                      <span>总数</span>
-                      <small>占比 100%</small>
-                    </div>
-                    <div class="about-metric-row">
-                      <div class="about-metric success" :style="aboutMetricDistribution.success.style">
-                        <strong class="content-animated-value">{{ aboutAnimatedStats.success }}</strong>
-                        <span>成功</span>
-                        <small>占比 {{ aboutMetricDistribution.success.percent }}</small>
-                      </div>
-                      <div class="about-metric skip" :style="aboutMetricDistribution.skipped.style">
-                        <strong class="content-animated-value">{{ aboutAnimatedStats.skipped }}</strong>
-                        <span>跳过</span>
-                        <small>占比 {{ aboutMetricDistribution.skipped.percent }}</small>
-                      </div>
-                      <div class="about-metric error" :style="aboutMetricDistribution.failed.style">
-                        <strong class="content-animated-value">{{ aboutAnimatedStats.failed }}</strong>
-                        <span>失败</span>
-                        <small>占比 {{ aboutMetricDistribution.failed.percent }}</small>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </article>
+              </div>
+              <div v-for="item in overviewMetrics" :key="item.status" class="overview-metric" :class="item.status">
+                <span class="overview-metric-label">{{ item.label }}</span>
+                <strong>{{ item.count }}</strong>
+                <span v-if="taskAggregateStats.total">{{ item.percent }}</span>
+              </div>
             </section>
             <section v-for="group in overviewGroups" :key="group.label"
               class="overview-group section-animated-block">
-              <div class="overview-group-head">
-                <div>
-                  <p class="eyebrow">{{ group.label }}</p>
-                  <h2>{{ group.description }}</h2>
-                </div>
-              </div>
+              <h2>{{ group.label }}</h2>
               <div class="overview-card-grid">
                 <button v-for="item in group.items" :key="item.key" class="overview-task-card" type="button"
                   @click="selectSection(item.key)">
@@ -2792,7 +2221,11 @@ activeSection.value = normalizeSectionKey(activeSection.value);
           <template v-if="isTaskSection">
             <DropZone :typeset="activeTask === 'typeset'" :supports-directory-scan="platformCapabilities.supportsDirectoryScan" :is-active="dragActive"
               :file-count="files.length" @drag-state="dragActive = $event" @drop-files="handleDropZoneFiles"
-              @pick-files="pickFiles" @scan-directory="scanInputDirectory" @clear="clearFiles" />
+              @pick-files="pickFiles" @scan-directory="scanInputDirectory" @clear="clearFiles">
+              <template v-if="activeTask === 'decrypt_epub'">仅还原文件名与资源引用，不支持 DRM 解密。</template>
+              <template v-else-if="activeTask === 'encrypt_epub'">仅混淆文件名与资源引用。</template>
+              <template v-else-if="activeTask === 'typeset'">仅导入文本和元数据。原图、字体与样式需重新配置。</template>
+            </DropZone>
 
             <section class="task-command-bar" aria-label="输出与执行">
               <div class="task-command-status">
@@ -2819,7 +2252,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                           <AppIcon name="close" :size="18" />
                         </button>
                       </div>
-                      <p class="muted">处理完成后自动保存；更换目录只影响当前任务。</p>
+                      <p class="muted">处理后自动保存。各功能单独记住输出目录。</p>
                     </div>
                     <p v-if="outputError" role="alert" class="problem">{{ outputError }}</p>
                     <div class="field output-path">
@@ -2830,7 +2263,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     <p v-if="isMobile" class="muted">默认目录会自动创建。Android 11 及以上不能直接选择存储根目录或「下载」目录，请选择或新建子文件夹。</p>
                     <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
                       <button class="secondary-btn" type="button" :disabled="outputBusy || taskRunning" @click="pickOutputDirectory">选择输出目录</button>
-                      <button class="secondary-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">恢复默认</button>
+                      <button class="ghost-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">恢复默认</button>
                     </div>
                   </div>
                 </details>
@@ -2863,26 +2296,27 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     <div>
                       <h2>文件队列</h2>
                     </div>
-                    <span class="queue-count">{{ files.length }} 个文件</span>
+                    <span class="status-tag">{{ files.length }} 个文件</span>
                   </div>
 
                   <div class="file-table">
                     <div v-if="files.length === 0" class="empty-state">
-                      队列为空。添加文件后，文件会显示在这里。
+                      暂无文件
                     </div>
                     <div v-for="file in files" :key="file.path" class="file-row"
                       :class="{ active: file.path === selectedFilePath }">
                       <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
                         <span class="file-row-head">
                           <strong>{{ file.name }}</strong>
-                          <span v-if="file.path === selectedFilePath" class="file-tag">当前</span>
-                          <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="file-tag">
+                          <span v-if="activeTask === 'edit_metadata' && file.metadata.xmlError" class="status-tag error">请检查 OPF</span>
+                          <span v-if="file.path === selectedFilePath" class="status-tag current">当前</span>
+                          <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="status-tag">
                             {{ studio.imagesByPath.get(file.path)?.length }} 张图片
                           </span>
                         </span>
                         <span class="file-path">{{ file.path }}</span>
                       </button>
-                      <button class="ghost-btn" type="button" :aria-label="`移除 ${file.name}`"
+                      <button class="ghost-btn compact-btn" type="button" :aria-label="`移除 ${file.name}`"
                         @click.stop="removeFile(file.path)">
                         移除
                       </button>
@@ -2891,44 +2325,48 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 </article>
 
                 <article v-if="activeTask === 'edit_metadata'" class="panel metadata-panel content-animated-block">
-                    <div class="panel-head">
-                      <div>
-                        <h2>书籍元数据</h2>
-                        <p class="muted">{{ selectedFile ? `正在编辑：${selectedFile.name}` : "从文件队列选择一本 EPUB" }}</p>
+                  <div class="panel-head">
+                    <h2 id="metadata-heading">书籍元数据</h2>
+                    <span v-if="selectedFile?.metadataStatus === 'loaded'" class="muted" role="status">
+                      {{ selectedFile.metadata.pending ? "正在同步…" : selectedFile.metadata.xmlError ? "请检查 OPF" : selectedFile.metadata.metadataEntries.filter(item => !item.removed).length + " 个字段" }}
+                    </span>
+                  </div>
+                  <div v-if="!selectedFile" class="empty-state">未选择书籍</div>
+                  <p v-else-if="selectedFile.metadataStatus === 'error'" class="muted">
+                    无法读取 {{ selectedFile.name }} 的元数据。
+                    <button class="ghost-btn" type="button" @click="selectedFile.metadataStatus = 'idle'; loadBookMetadata(selectedFile)">重试</button>
+                  </p>
+                  <p v-else-if="selectedFile.metadataStatus !== 'loaded'" class="muted">正在读取书籍信息…</p>
+                  <fieldset v-else class="typeset-fields" :disabled="taskRunning" aria-labelledby="metadata-heading">
+                    <div class="metadata-cover-row">
+                      <div class="metadata-cover-previews">
+                        <figure class="metadata-cover-figure">
+                          <div class="metadata-cover-preview">
+                            <img v-if="selectedFile.originalCoverPreviewUrl" :src="selectedFile.originalCoverPreviewUrl" alt="原 EPUB 封面预览" />
+                            <span v-else-if="selectedFile.originalCoverPreviewStatus === 'too_large'" class="metadata-cover-empty">封面超过 20 MB，无法预览</span>
+                            <span v-else-if="selectedFile.originalCoverPreviewStatus === 'error'" class="metadata-cover-empty">封面无法预览</span>
+                            <span v-else-if="selectedFile.originalCoverPreviewStatus === 'missing'" class="metadata-cover-empty">暂无封面</span>
+                            <span v-else class="metadata-cover-empty">正在读取封面…</span>
+                          </div>
+                          <figcaption v-if="selectedFile.coverPath">原封面</figcaption>
+                        </figure>
+                        <figure v-if="selectedFile.coverPreviewUrl" class="metadata-cover-figure">
+                          <div class="metadata-cover-preview"><img :src="selectedFile.coverPreviewUrl" alt="待替换封面预览" /></div>
+                          <figcaption>新封面</figcaption>
+                        </figure>
                       </div>
-                    </div>
-                    <div v-if="!selectedFile" class="empty-state">选择文件后显示该书的元数据。</div>
-                    <template v-else>
-                      <div class="metadata-cover-row">
-                        <div class="metadata-cover-previews">
-                          <figure class="metadata-cover-figure">
-                            <div class="metadata-cover-preview">
-                              <img v-if="selectedFile.originalCoverPreviewUrl" :src="selectedFile.originalCoverPreviewUrl" alt="原 EPUB 封面预览" />
-                              <span v-else-if="selectedFile.originalCoverPreviewStatus === 'too_large'" class="metadata-cover-empty">封面超过 20 MB，无法预览</span>
-                              <span v-else-if="selectedFile.originalCoverPreviewStatus === 'error'" class="metadata-cover-empty">封面无法预览</span>
-                              <span v-else-if="selectedFile.originalCoverPreviewStatus === 'missing'" class="metadata-cover-empty">暂无封面</span>
-                              <span v-else class="metadata-cover-empty">正在读取封面…</span>
-                            </div>
-                            <figcaption>原封面</figcaption>
-                          </figure>
-                          <figure v-if="selectedFile.coverPreviewUrl" class="metadata-cover-figure">
-                            <div class="metadata-cover-preview"><img :src="selectedFile.coverPreviewUrl" alt="待替换封面预览" /></div>
-                            <figcaption>新封面</figcaption>
-                          </figure>
-                        </div>
-                        <div class="metadata-cover-actions">
-                          <strong>封面</strong>
-                          <p class="muted">原封面来自 OPF 清单。选择的新封面会在处理时写入 EPUB。</p>
+                      <div class="metadata-cover-actions">
+                        <span class="status-tag current">当前</span>
+                        <strong>{{ selectedFile.name }}</strong>
+                        <div class="actions">
                           <button class="secondary-btn" type="button" @click="pickCoverForFile(selectedFile)">{{ selectedFile.coverPath ? "更换封面" : "选择新封面" }}</button>
                           <button v-if="selectedFile.coverPath" class="ghost-btn" type="button" @click="restoreOriginalCover(selectedFile)">恢复原封面</button>
                         </div>
                       </div>
-                      <p v-if="selectedFile.metadataStatus === 'loading'" class="muted">正在读取现有元数据…</p>
-                      <p v-else-if="selectedFile.metadataStatus === 'error'" class="muted">读取失败 <button class="ghost-btn" type="button" @click="selectedFile.metadataStatus = 'idle'; loadBookMetadata(selectedFile)">重试</button></p>
-                      <MetadataFields v-else-if="selectedFile.metadataStatus === 'loaded'" :key="selectedFile.path"
-                        :file="selectedFile" :running="taskRunning" />
-                    </template>
-                  </article>
+                    </div>
+                    <MetadataFields :key="selectedFile.path" :file="selectedFile" />
+                  </fieldset>
+                </article>
 
                   <TypesetBookPanel v-if="activeTask === 'typeset'" :studio="studio" :path="selectedFile?.path"
                     :mobile="isMobile" :running="taskRunning"
@@ -2938,80 +2376,39 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     :running="taskRunning" />
 
                   <section v-if="isFontTargetTask(activeTask)"
-                    class="panel font-panel content-animated-block"
-                    :class="{ 'font-panel-menu-open': ocrPolicyMenuOpen }">
+                    class="panel font-panel content-animated-block">
                     <div class="panel-head">
-                      <h2>文件级选择</h2>
-                      <p class="muted font-panel-scope">
-                        {{ selectedFile ? `当前聚焦：${selectedFile.name}` : "请从文件队列中选择一本 EPUB。" }}
-                      </p>
-                      <div class="panel-actions">
-                        <button class="secondary-btn wide" :disabled="isViewingFontLoad || files.length === 0"
-                          type="button" @click="loadFontFamilies({ force: true })">
-                          {{ isViewingFontLoad ? "刷新中..." : "刷新" }}
-                        </button>
-                      </div>
+                      <h2>本书字体</h2>
+                      <button class="secondary-btn compact-btn" :disabled="isViewingFontLoad || files.length === 0"
+                        type="button" @click="loadFontFamilies({ force: true })">
+                        {{ isViewingFontLoad ? "刷新中…" : "刷新" }}
+                      </button>
                     </div>
                     <div v-if="activeTask === 'decrypt_font'" class="font-advanced-options">
                       <div class="font-setting-grid">
-                        <div class="font-setting-field">
-                          <span id="ocr-policy-label">OCR 字符范围</span>
-                          <div ref="ocrPolicyMenuRef" class="font-select" :class="{ open: ocrPolicyMenuOpen }">
-                            <button aria-haspopup="listbox" :aria-expanded="ocrPolicyMenuOpen"
-                              aria-labelledby="ocr-policy-label" class="font-select-trigger" type="button"
-                              @click="toggleOcrPolicyMenu" @keydown.down.prevent="ocrPolicyMenuOpen = true"
-                              @keydown.escape.stop.prevent="closeOcrPolicyMenu">
-                              <span>{{ selectedOcrCharPolicyOption.label }}</span>
-                              <span class="font-select-chevron" aria-hidden="true"></span>
-                            </button>
-                            <div v-if="ocrPolicyMenuOpen" aria-labelledby="ocr-policy-label" class="font-select-menu"
-                              role="listbox">
-                              <button v-for="option in ocrCharPolicyOptions" :key="option.value"
-                                :aria-selected="option.value === fontDecryptSettings.ocrCharPolicy"
-                                class="font-select-option"
-                                :class="{ selected: option.value === fontDecryptSettings.ocrCharPolicy }" role="option"
-                                type="button" @click="selectOcrPolicy(option.value)">
-                                <span class="font-select-option-copy">
-                                  <strong>{{ option.label }}</strong>
-                                  <small>{{ option.description }}</small>
-                                </span>
-                                <span class="font-select-option-mark" aria-hidden="true"></span>
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                        <SettingSlider label="OCR置信度阈值" v-model="fontDecryptSettings.minOcrConfidence"
+                        <SettingSelect label="OCR 字符范围" :options="ocrCharPolicyOptions"
+                          :model-value="fontDecryptSettings.ocrCharPolicy" @update:model-value="selectOcrPolicy" />
+                        <SettingSlider label="OCR 置信度阈值" v-model="fontDecryptSettings.minOcrConfidence"
                           :display-value="formattedMinOcrConfidence" :fill-percent="minOcrConfidencePercent"
                           :min="FRONTEND_MIN_OCR_CONFIDENCE" :max="FRONTEND_MAX_OCR_CONFIDENCE"
                           :step="FRONTEND_OCR_CONFIDENCE_STEP" @change="normalizeFontDecryptSettingsInPlace" />
                       </div>
                     </div>
-                    <div class="font-grid">
-                      <div v-if="!selectedFile" class="empty-state">
-                        队列为空，暂时没有可配置的字体目标。
-                      </div>
-                      <div v-else class="font-card font-card-focus">
-                        <strong>{{ selectedFile.name }}</strong>
-                        <p>{{ selectedFile.fontFamilies.length }} 个可选字体</p>
-                        <label v-for="family in selectedFile.fontFamilies" :key="`${selectedFile.path}-${family}`"
-                          class="font-option toggle-option">
-                          <span>{{ family }}</span>
-                          <span class="toggle-switch">
-                            <input :disabled="selectedFile.fontLoadStatus === 'loading'"
-                              :checked="selectedFile.selectedFontFamilies.includes(family)" type="checkbox"
-                              @change="toggleFontFamily(selectedFile.path, family)" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
-                          </span>
-                        </label>
-                        <p v-if="selectedFileFontMessage" class="muted">
-                          {{ selectedFileFontMessage }}
-                        </p>
-                      </div>
+                    <div v-if="!selectedFile" class="empty-state">未选择书籍</div>
+                    <div v-else class="font-card">
+                      <strong>{{ selectedFile.name }}</strong>
+                      <p v-if="selectedFileFontMessage" role="status">{{ selectedFileFontMessage }}</p>
+                      <p v-else-if="selectedFile.fontFamilies.length">{{ selectedFile.fontFamilies.length }} 个可选字体</p>
+                      <SettingToggle v-for="family in selectedFile.fontFamilies" :key="`${selectedFile.path}-${family}`"
+                        :disabled="selectedFile.fontLoadStatus === 'loading'"
+                        :model-value="selectedFile.selectedFontFamilies.includes(family)"
+                        @update:model-value="toggleFontFamily(selectedFile.path, family)">
+                        {{ family }}
+                      </SettingToggle>
                     </div>
                   </section>
 
-                  <article v-if="hasTaskConfig" class="panel task-config content-animated-block"
-                    :class="{ 'task-panel-menu-open': chineseDirectionMenuOpen }">
+                  <article v-if="hasTaskConfig" class="panel task-config content-animated-block">
                     <div class="panel-head">
                       <div>
                         <h2>处理设置</h2>
@@ -3026,73 +2423,30 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                         <SettingSlider label="WebP 质量" v-model="newTaskSettings.webpQuality"
                           :display-value="formatQualityValue(newTaskSettings.webpQuality)"
                           :fill-percent="qualitySliderPercent(newTaskSettings.webpQuality)" />
-                        <label class="font-option toggle-option image-toggle-option">
-                          <span>将无透明通道 PNG 尝试转换为 JPEG</span>
-                          <span class="toggle-switch">
-                            <input v-model="newTaskSettings.pngToJpg" type="checkbox" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
-                          </span>
-                        </label>
-                        <label class="font-option toggle-option image-toggle-option">
-                          <span>PNG 降色到 256 色（减小体积）</span>
-                          <span class="toggle-switch">
-                            <input v-model="newTaskSettings.imageCompressQuantizePng" type="checkbox" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
-                          </span>
-                        </label>
-                        <p class="muted">降色仅作用于仍以 PNG 保存的图片；开启后会损失部分颜色细节。</p>
+                        <SettingToggle v-model="newTaskSettings.pngToJpg">将无透明通道 PNG 尝试转换为 JPEG</SettingToggle>
+                        <SettingToggle v-model="newTaskSettings.imageCompressQuantizePng">PNG 降色到 256 色（减小体积）</SettingToggle>
+                        <p class="muted">仅保留体积更小的结果。PNG 降色会损失部分颜色细节。</p>
                       </div>
 
                       <div v-else-if="activeTask === 'webp_to_img'" class="font-advanced-options">
                         <SettingSlider label="JPEG 质量" v-model="newTaskSettings.webpToImageQuality"
                           :display-value="formatQualityValue(newTaskSettings.webpToImageQuality)"
                           :fill-percent="qualitySliderPercent(newTaskSettings.webpToImageQuality)" />
-                        <label class="font-option toggle-option image-toggle-option">
-                          <span>透明 PNG 降色到 256 色（减小体积）</span>
-                          <span class="toggle-switch">
-                            <input v-model="newTaskSettings.webpToImageQuantizePng" type="checkbox" />
-                            <span class="toggle-switch-track" aria-hidden="true"></span>
-                          </span>
-                        </label>
-                        <p class="muted">JPEG 质量仅影响非透明 WebP；透明 WebP 默认无损转 PNG，开启降色会损失部分颜色细节。</p>
+                        <SettingToggle v-model="newTaskSettings.webpToImageQuantizePng">透明 PNG 降色到 256 色（减小体积）</SettingToggle>
+                        <p class="muted">非透明 WebP 转为 JPEG，透明 WebP 默认无损转为 PNG。降色会损失部分颜色细节。</p>
                       </div>
 
                       <div v-else-if="activeTask === 'image_to_webp'" class="font-advanced-options">
                         <SettingSlider label="WebP 质量" v-model="newTaskSettings.imageWebpQuality"
                           :display-value="formatQualityValue(newTaskSettings.imageWebpQuality)"
                           :fill-percent="qualitySliderPercent(newTaskSettings.imageWebpQuality)" />
-                        <p class="muted">兼容性提示：EPUB 2 与旧版阅读器可能无法显示 WebP。</p>
+                        <p class="muted">EPUB 2 与旧版阅读器可能无法显示 WebP。</p>
                       </div>
 
                       <div v-else-if="activeTask === 'chinese_convert'" class="font-advanced-options">
-                        <div class="font-setting-field">
-                          <span id="chinese-direction-label">转换方向</span>
-                          <div ref="chineseDirectionMenuRef" class="font-select"
-                            :class="{ open: chineseDirectionMenuOpen }">
-                            <button aria-haspopup="listbox" :aria-expanded="chineseDirectionMenuOpen"
-                              aria-labelledby="chinese-direction-label" class="font-select-trigger" type="button"
-                              @click="toggleChineseDirectionMenu"
-                              @keydown.down.prevent="chineseDirectionMenuOpen = true"
-                              @keydown.escape.stop.prevent="closeChineseDirectionMenu">
-                              <span>{{ selectedChineseDirectionOption.label }}</span>
-                              <span class="font-select-chevron" aria-hidden="true"></span>
-                            </button>
-                            <div v-if="chineseDirectionMenuOpen" aria-labelledby="chinese-direction-label"
-                              class="font-select-menu" role="listbox">
-                              <button v-for="option in chineseDirectionOptions" :key="option.value"
-                                :aria-selected="option.value === newTaskSettings.chineseDirection"
-                                class="font-select-option"
-                                :class="{ selected: option.value === newTaskSettings.chineseDirection }" role="option"
-                                type="button" @click="selectChineseDirection(option.value)">
-                                <span class="font-select-option-copy">
-                                  <strong>{{ option.label }}</strong>
-                                  <small>{{ option.description }}</small>
-                                </span>
-                                <span class="font-select-option-mark" aria-hidden="true"></span>
-                              </button>
-                            </div>
-                          </div>
-                        </div>
+                        <SettingSelect label="转换方向" :options="chineseDirectionOptions"
+                          v-model="newTaskSettings.chineseDirection" />
+                        <p class="muted">仅转换可见文本，保留路径、ID、CSS 和脚本。</p>
                       </div>
 
                     </div>
@@ -3112,12 +2466,6 @@ activeSection.value = normalizeSectionKey(activeSection.value);
 
           <section v-if="activeSection === 'engine'" class="settings-panel section-animated-panel">
             <section class="settings-block section-animated-block">
-              <div class="settings-block-head">
-                <div>
-                  <h2>Rust 处理引擎</h2>
-                  <p class="muted">所有平台都在应用进程内直接执行同一个 Rust 任务核心。</p>
-                </div>
-              </div>
               <div class="engine-control-grid">
                 <article class="engine-status-card" :class="`state-${engineStatus.state}`">
                   <strong class="engine-card-title">运行状态</strong>
@@ -3130,7 +2478,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                 </article>
                 <div class="settings-log-card">
                   <strong class="engine-card-title">执行模式</strong>
-                  <span class="engine-card-value">应用进程内执行</span>
+                  <span class="engine-card-value">Rust · 应用进程内执行</span>
                 </div>
               </div>
               <p v-if="engineStatus.lastError" class="engine-error-message">
@@ -3138,22 +2486,20 @@ activeSection.value = normalizeSectionKey(activeSection.value);
               </p>
             </section>
             <section class="settings-block section-animated-block">
-              <div class="settings-block-head settings-block-head-split">
-                <div>
-                  <p class="eyebrow">历史</p>
-                  <h2>最近任务</h2>
-                </div>
-                <button class="ghost-btn settings-action-btn history-action-btn" type="button" @click="clearHistory">
+              <div class="settings-block-head">
+                <h2>最近任务</h2>
+                <button v-if="recentHistory.length" class="ghost-btn danger-action history-action-btn"
+                  type="button" aria-describedby="clear-history-note" @click="clearHistory">
                   清空历史
                 </button>
-                <p class="muted">仅展示最近 {{ historyLimit }} 条任务记录。清空历史不会删除已保存的文件。</p>
               </div>
+              <p v-if="recentHistory.length" id="clear-history-note" class="muted">最多保留 {{ historyLimit }} 条。清空历史不会删除已保存的文件。</p>
               <div class="history-list">
                 <div v-if="recentHistory.length === 0" class="empty-state">
-                  还没有已完成任务记录。
+                  暂无任务记录
                 </div>
                 <div v-for="entry in recentHistory" :key="entry.id"
-                  class="history-row settings-interactive-card">
+                  class="history-row">
                   <div>
                     <strong>{{ formatTaskType(entry.taskType) }}</strong>
                     <p>
@@ -3161,7 +2507,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       {{ entry.summary.success }}/{{ entry.summary.total }}
                     </p>
                   </div>
-                  <button v-if="!isMobile && entry.firstOutput" class="ghost-btn settings-action-btn history-action-btn" type="button"
+                  <button v-if="!isMobile && entry.firstOutput" class="secondary-btn history-action-btn" type="button"
                     @click="openOutputFolder(entry.firstOutput)">
                     打开输出文件夹
                   </button>
@@ -3171,59 +2517,46 @@ activeSection.value = normalizeSectionKey(activeSection.value);
           </section>
 
           <section v-if="activeSection === 'settings'" class="settings-panel section-animated-panel">
-            <section class="settings-block section-animated-block">
-              <div class="settings-block-head">
-                <div>
-                  <p class="eyebrow">更新</p>
-                  <h2>版本更新</h2>
-                  <p class="muted">支持手动检查或启动时自动检查 GitHub Release；发现新版本后会在应用内提示，可点击下方版本卡片前往下载页。</p>
+            <section class="settings-block preferences section-animated-block" aria-labelledby="update-heading">
+              <div class="settings-row settings-update">
+                <div class="settings-version" aria-live="polite" aria-atomic="true">
+                  <div class="settings-block-head">
+                    <h2 id="update-heading">版本更新</h2>
+                    <span v-if="updateStatus === 'latest'" class="status-tag success">已是最新版本</span>
+                  </div>
+                  <dl>
+                    <dt>当前版本</dt>
+                    <dd>v{{ currentVersion }}</dd>
+                    <template v-if="updateStatus === 'available'">
+                      <dt>最新版本</dt>
+                      <dd class="new-version">v{{ latestVersion }}</dd>
+                    </template>
+                    <template v-if="updateCheckedAt">
+                      <dt>上次检查</dt>
+                      <dd><time :datetime="updateCheckedAt">{{ formatUpdateTime(updateCheckedAt) }}</time></dd>
+                    </template>
+                  </dl>
                 </div>
+                <div class="update-actions">
+                  <button class="secondary-btn" :disabled="updateStatus === 'checking'" type="button"
+                    @click="checkForUpdates()">
+                    {{ updateStatus === "checking" ? "检查中…" : "检查更新" }}
+                  </button>
+                  <button :class="updateStatus === 'available' ? 'primary-btn' : 'ghost-btn'"
+                    type="button" title="在 GitHub 打开发布页" @click="openLatestReleasePage">
+                    {{ updateStatus === "available" ? "下载新版" : "发布说明" }}
+                    <AppIcon name="external-link" :size="14" />
+                  </button>
+                </div>
+                <p v-if="updateStatus === 'error'" class="problem" role="alert">{{ updateMessage }}</p>
               </div>
-              <button class="settings-update-card settings-interactive-card settings-update-trigger" type="button"
-                title="打开 GitHub Release 页面" aria-label="打开 GitHub Release 页面下载最新版本"
-                @click="openLatestReleasePage">
-                <span class="settings-update-copy">
-                  <strong :key="`current-version-${currentVersion}`" class="content-animated-value">
-                    当前版本 v{{ currentVersion }}
-                  </strong>
-                  <span v-if="latestVersion" :key="`latest-version-${latestVersion}`" class="content-animated-value">
-                    最新版本：v{{ latestVersion }}
-                  </span>
-                  <span v-if="updateCheckedAt" :key="`checked-at-${updateCheckedAt}`" class="content-animated-value">
-                    最近检查：{{ formatUpdateTime(updateCheckedAt) }}
-                  </span>
-                  <span class="settings-update-action">打开 GitHub Release 页面 ↗</span>
-                </span>
-              </button>
-              <div class="settings-block-actions">
-                <label class="update-auto-check-toggle">
-                  <span>启动时自动检查</span>
-                  <span class="toggle-switch">
-                    <input v-model="settings.autoCheckUpdates" type="checkbox" />
-                    <span class="toggle-switch-track" aria-hidden="true"></span>
-                  </span>
-                </label>
-                <button class="ghost-btn settings-action-btn" :disabled="updateStatus === 'checking'" type="button"
-                  @click="checkForUpdates()">
-                  {{ updateStatus === "checking" ? "检查中..." : "检查更新" }}
-                </button>
-              </div>
+              <SettingToggle v-model="settings.autoCheckUpdates">启动时自动检查更新</SettingToggle>
             </section>
 
-            <section class="settings-block section-animated-block">
-              <div class="settings-block-head">
-                <div>
-                  <p class="eyebrow">外观</p>
-                  <h2>主题</h2>
-                  <p class="muted">选择浅色、深色，或跟随系统设置自动切换。</p>
-                </div>
-              </div>
-              <div class="settings-preference-card theme-preference-card settings-interactive-card">
-                <div class="theme-preference-copy">
-                  <strong>主题配色</strong>
-                  <p>当前显示：{{ resolvedThemeLabel }}</p>
-                </div>
-                <div class="segmented-control theme-segmented-control" role="group" aria-label="主题配色">
+            <section class="settings-block preferences section-animated-block" aria-label="使用偏好">
+              <div class="settings-row theme-block">
+                <strong id="theme-heading">主题</strong>
+                <div class="segmented-control theme-segmented-control" role="group" aria-labelledby="theme-heading">
                   <button v-for="option in themeModeOptions" :key="option.value"
                     :aria-pressed="settings.theme === option.value"
                     type="button" @click="settings.theme = option.value">
@@ -3231,141 +2564,67 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                   </button>
                 </div>
               </div>
+              <SettingToggle v-if="platformCapabilities.supportsOpenPath" v-model="settings.autoOpenOutputFolder">
+                完成后打开输出文件夹
+              </SettingToggle>
+              <SettingToggle v-if="platformCapabilities.supportsOpenPath" v-model="settings.autoOpenLogFile">
+                完成后打开处理日志
+              </SettingToggle>
+              <label class="settings-row history-limit">
+                <strong>历史记录上限（条）</strong>
+                <input v-model.number="settings.keepHistoryCount" min="1" max="30" type="number" />
+              </label>
             </section>
-
-            <section class="settings-block section-animated-block">
-              <div class="settings-block-head">
-                <div>
-                  <p class="eyebrow">偏好设置</p>
-                  <h2>使用偏好</h2>
-                  <p class="muted">控制任务完成后的自动行为和最近任务的保留数量。</p>
-                </div>
-              </div>
-              <div class="settings-preference-grid">
-                <label v-if="platformCapabilities.supportsOpenPath"
-                  class="settings-preference-card settings-interactive-card">
-                  <div>
-                    <strong>自动打开输出文件夹</strong>
-                    <p>任务完成后直接定位到输出目录。</p>
-                  </div>
-                  <span class="toggle-switch">
-                    <input v-model="settings.autoOpenOutputFolder" type="checkbox" />
-                    <span class="toggle-switch-track" aria-hidden="true"></span>
-                  </span>
-                </label>
-                <label v-if="platformCapabilities.supportsOpenPath"
-                  class="settings-preference-card settings-interactive-card">
-                  <div>
-                    <strong>自动打开处理日志</strong>
-                    <p>便于立刻回看处理细节。</p>
-                  </div>
-                  <span class="toggle-switch">
-                    <input v-model="settings.autoOpenLogFile" type="checkbox" />
-                    <span class="toggle-switch-track" aria-hidden="true"></span>
-                  </span>
-                </label>
-                <label
-                  class="settings-preference-card settings-preference-card-number settings-interactive-card">
-                  <div>
-                    <strong>历史记录条数</strong>
-                    <p>控制最近任务列表的保留上限。</p>
-                  </div>
-                  <input v-model.number="settings.keepHistoryCount" min="1" max="30" type="number" />
-                </label>
-              </div>
-            </section>
-
           </section>
 
           <section v-if="activeSection === 'about'" class="about-panel section-animated-panel">
-            <section class="about-hero section-animated-block">
-              <h2>Epub Tool 能做什么</h2>
-              <p class="muted">
-                应用围绕文件导入、任务执行、结果回看、日志与历史统计组织工作流，所有处理能力都通过同一套任务页交互完成。
-              </p>
-            </section>
-
-            <section class="about-summary-grid section-animated-block">
-              <article class="about-summary-card">
-                <strong>处理能力</strong>
-                <span>已启用 {{ availableTaskCount }} 项 EPUB 处理任务</span>
-              </article>
-              <article class="about-summary-card">
-                <strong>统一任务视图</strong>
-                <span>文件导入、任务队列、处理日志与结果摘要</span>
-              </article>
-              <article class="about-summary-card">
-                <strong>独立输出记忆</strong>
-                <span>每个子功能分别保存默认输出目录</span>
-              </article>
-            </section>
-
-            <section class="about-grid section-animated-block">
-              <article class="about-card">
-                <div class="about-card-head">
-                  <p class="eyebrow">任务体系</p>
-                  <h2>统一执行与按需扩展</h2>
+            <article class="about-card section-animated-block">
+              <h2>Epub Tool v{{ currentVersion }}</h2>
+              <dl class="about-list">
+                <div>
+                  <dt>处理能力</dt>
+                  <dd>{{ availableTaskCount }} 项工具，支持 EPUB 批量处理与单本编辑</dd>
                 </div>
-                <div class="about-list">
-                  <span>各项处理能力共用文件导入、任务队列、执行进度、处理日志和结果摘要。</span>
-                  <span>需要专属参数或交互的任务可在自身页面扩展，不影响其他功能的内容与布局。</span>
-                  <span>具体能力及使用说明以功能概览和对应任务页面为准。</span>
+                <div>
+                  <dt>任务流程</dt>
+                  <dd>各工具独立保存队列，共用导入、进度、日志与结果视图</dd>
                 </div>
-              </article>
-            </section>
+                <div>
+                  <dt>任务扩展</dt>
+                  <dd>通过统一协议接入 Rust 引擎，按任务扩展选项</dd>
+                </div>
+              </dl>
+            </article>
 
             <article class="about-card section-animated-block">
-              <div class="about-card-head">
-                <p class="eyebrow">输出规则</p>
-                <h2>子功能输出目录</h2>
-              </div>
-              <p v-if="isMobile" class="muted">结果默认保存到「下载/EpubTool」。可在「输出设置」中为单个子功能更换目录。</p>
-              <p v-else class="muted">每个子功能都会独立记住上一次输出位置，未设置时默认输出到源文件同级目录。</p>
-              <div class="about-path-grid">
-                <div v-for="item in outputDirectorySummary" :key="item.taskType" class="about-path-card">
-                  <strong>{{ item.label }}</strong>
-                  <p>{{ item.path }}</p>
+              <h2>输出目录</h2>
+              <dl class="about-list path-list">
+                <div>
+                  <dt>默认</dt>
+                  <dd>{{ defaultOutputLabel }}</dd>
                 </div>
-              </div>
+                <div v-for="item in customOutputDirectories" :key="item.taskType">
+                  <dt>{{ item.label }}</dt>
+                  <dd>{{ item.path }}</dd>
+                </div>
+              </dl>
             </article>
 
-            <article v-if="!isMobile" class="about-card section-animated-block">
-              <div class="about-card-head">
-                <p class="eyebrow">日志说明</p>
-                <h2>日志文件位置</h2>
-              </div>
-              <div class="about-list">
-                <span v-if="currentLogPath">当前实际日志文件：{{ currentLogPath }}</span>
-                <span v-else>开发环境默认写入仓库根目录的 log.txt，打包版按系统平台写入应用日志目录。</span>
-              </div>
-              <div class="about-path-grid about-path-grid-compact">
-                <div v-for="item in defaultLogPaths" :key="item.platform" class="about-path-card">
-                  <strong>{{ item.platform }}</strong>
-                  <p>{{ item.path }}</p>
-                </div>
-              </div>
-            </article>
-            <article v-if="!isMobile" class="about-card section-animated-block">
-              <div class="about-card-head">
-                <p class="eyebrow">持久化说明</p>
-                <h2>设置文件位置</h2>
-              </div>
-              <div class="about-list">
-                <span v-if="currentPersistedStorePath">
-                  当前实际持久化文件：{{ currentPersistedStorePath }}
-                </span>
-                <span v-else>
-                  开发环境默认写入仓库根目录的 app-state.json，打包版按系统平台写入应用配置目录。
-                </span>
-              </div>
-              <div class="about-path-grid about-path-grid-compact">
-                <div v-for="item in defaultPersistedStorePaths" :key="item.platform"
-                  class="about-path-card">
-                  <strong>{{ item.platform }}</strong>
-                  <p>{{ item.path }}</p>
-                </div>
-              </div>
-            </article>
+            <template v-if="!isMobile">
+              <article v-for="file in desktopFiles" :key="file.label" class="about-card section-animated-block">
+                <h2>{{ file.label }}</h2>
+                <dl class="about-list path-list">
+                  <div v-if="file.path">
+                    <dt>当前</dt>
+                    <dd>{{ file.path }}</dd>
+                  </div>
+                  <div v-for="item in file.defaults" :key="item.platform">
+                    <dt>{{ item.platform }}</dt>
+                    <dd>{{ item.path }}</dd>
+                  </div>
+                </dl>
+              </article>
+            </template>
           </section>
         </div>
       </main>
