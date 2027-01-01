@@ -3,7 +3,7 @@ import { computed, nextTick, ref, useId } from "vue";
 
 const props = defineProps<{
   label: string;
-  options: { label: string; value: T }[];
+  options: { label: string; value: T; description?: string }[];
   editable?: boolean;
 }>();
 const model = defineModel<T>({ required: true });
@@ -41,8 +41,10 @@ async function show(index = current.value) {
 }
 function keydown(event: KeyboardEvent) {
   if (event.isComposing) return;
-  if (event.key === "Escape" && open.value) close();
-  else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+  if (event.key === "Escape" && open.value) {
+    event.stopPropagation();
+    close();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     show(
       open.value
         ? active.value + (event.key === "ArrowDown" ? 1 : -1)
@@ -118,9 +120,10 @@ function typeSlot(event: Event) {
           @mousedown.prevent
           @click="choose(i)"
         >
-          <span class="font-select-option-copy"
-            ><strong>{{ item.label }}</strong></span
-          >
+          <span class="font-select-option-copy">
+            <strong>{{ item.label }}</strong>
+            <small v-if="item.description">{{ item.description }}</small>
+          </span>
           <span class="font-select-option-mark" aria-hidden="true"></span>
         </button>
       </div>
@@ -152,13 +155,12 @@ function typeSlot(event: Event) {
   pointer-events: none;
 }
 .font-select input.font-select-trigger {
-  padding: 10px 36px 10px 14px;
-  border-radius: var(--layout-radius-md);
-  border: 1px solid var(--border-control);
+  padding-right: 36px;
   cursor: text;
 }
-.font-select.open input.font-select-trigger {
-  border-color: var(--accent);
+.font-select-trigger > span:first-child,
+.font-select-option-copy {
+  overflow-wrap: anywhere;
 }
 @media (max-width: 900px) {
   .font-select-trigger,

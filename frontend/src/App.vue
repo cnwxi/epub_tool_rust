@@ -13,6 +13,7 @@ import TypesetBookPanel from "./components/TypesetBookPanel.vue";
 import TypesetPanel from "./components/TypesetPanel.vue";
 import { useTypeset } from "./composables/useTypeset";
 import DropZone from "./components/DropZone.vue";
+import SettingSelect from "./components/SettingSelect.vue";
 import SettingSlider from "./components/SettingSlider.vue";
 import AppHeader from "./components/AppHeader.vue";
 import AppIcon from "./components/AppIcon.vue";
@@ -526,22 +527,6 @@ const newTaskSettings = usePersistentState<NewTaskSettings>(
   "epub-tool.new-task-settings",
   defaultNewTaskSettings,
   normalizeNewTaskSettings,
-);
-const ocrPolicyMenuOpen = ref(false);
-const ocrPolicyMenuRef = ref<HTMLElement | null>(null);
-const chineseDirectionMenuOpen = ref(false);
-const chineseDirectionMenuRef = ref<HTMLElement | null>(null);
-const selectedOcrCharPolicyOption = computed(
-  () =>
-    ocrCharPolicyOptions.find(
-      (option) => option.value === fontDecryptSettings.value.ocrCharPolicy,
-    ) ?? ocrCharPolicyOptions[0],
-);
-const selectedChineseDirectionOption = computed(
-  () =>
-    chineseDirectionOptions.find(
-      (option) => option.value === newTaskSettings.value.chineseDirection,
-    ) ?? chineseDirectionOptions[0],
 );
 const formatOcrConfidenceValue = (value: number) =>
   `${Math.round(value * 100)}%`;
@@ -2029,55 +2014,11 @@ const normalizeFontDecryptSettingsInPlace = () => {
   fontDecryptSettings.value = normalizeFontDecryptSettings(fontDecryptSettings.value);
 };
 
-const closeOcrPolicyMenu = () => {
-  ocrPolicyMenuOpen.value = false;
-};
-
-const toggleOcrPolicyMenu = () => {
-  chineseDirectionMenuOpen.value = false;
-  ocrPolicyMenuOpen.value = !ocrPolicyMenuOpen.value;
-};
-
-const closeChineseDirectionMenu = () => {
-  chineseDirectionMenuOpen.value = false;
-};
-
-const toggleChineseDirectionMenu = () => {
-  ocrPolicyMenuOpen.value = false;
-  chineseDirectionMenuOpen.value = !chineseDirectionMenuOpen.value;
-};
-
-const selectChineseDirection = (value: NewTaskSettings["chineseDirection"]) => {
-  newTaskSettings.value.chineseDirection = value;
-  closeChineseDirectionMenu();
-};
-
 const selectOcrPolicy = (value: OcrCharPolicy) => {
   fontDecryptSettings.value = normalizeFontDecryptSettings({
     ...fontDecryptSettings.value,
     ocrCharPolicy: value,
   });
-  closeOcrPolicyMenu();
-};
-
-const handleOcrPolicyOutsidePointerDown = (event: PointerEvent) => {
-  if (!ocrPolicyMenuOpen.value && !chineseDirectionMenuOpen.value) {
-    return;
-  }
-
-  const target = event.target;
-  if (
-    target instanceof Node
-    && (
-      ocrPolicyMenuRef.value?.contains(target)
-      || chineseDirectionMenuRef.value?.contains(target)
-    )
-  ) {
-    return;
-  }
-
-  closeOcrPolicyMenu();
-  closeChineseDirectionMenu();
 };
 
 const formatTaskType = (taskType: TaskType): string => {
@@ -2575,7 +2516,6 @@ let unlistenDrop: (() => void) | null = null;
 
 onMounted(async () => {
   if (typeof window !== "undefined") {
-    document.addEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
     document.addEventListener("pointerdown", handleDocumentPointerDown);
     document.addEventListener("keydown", handleDocumentKeydown);
 
@@ -2680,7 +2620,6 @@ onBeforeUnmount(() => {
   removeSystemThemeListener?.();
   removeSystemThemeListener = null;
   if (typeof document !== "undefined") {
-    document.removeEventListener("pointerdown", handleOcrPolicyOutsidePointerDown);
     document.removeEventListener("pointerdown", handleDocumentPointerDown);
     document.removeEventListener("keydown", handleDocumentKeydown);
   }
@@ -2952,8 +2891,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     :running="taskRunning" />
 
                   <section v-if="isFontTargetTask(activeTask)"
-                    class="panel font-panel content-animated-block"
-                    :class="{ 'font-panel-menu-open': ocrPolicyMenuOpen }">
+                    class="panel font-panel content-animated-block">
                     <div class="panel-head">
                       <h2>文件级选择</h2>
                       <p class="muted font-panel-scope">
@@ -2968,32 +2906,8 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     </div>
                     <div v-if="activeTask === 'decrypt_font'" class="font-advanced-options">
                       <div class="font-setting-grid">
-                        <div class="font-setting-field">
-                          <span id="ocr-policy-label">OCR 字符范围</span>
-                          <div ref="ocrPolicyMenuRef" class="font-select" :class="{ open: ocrPolicyMenuOpen }">
-                            <button aria-haspopup="listbox" :aria-expanded="ocrPolicyMenuOpen"
-                              aria-labelledby="ocr-policy-label" class="font-select-trigger" type="button"
-                              @click="toggleOcrPolicyMenu" @keydown.down.prevent="ocrPolicyMenuOpen = true"
-                              @keydown.escape.stop.prevent="closeOcrPolicyMenu">
-                              <span>{{ selectedOcrCharPolicyOption.label }}</span>
-                              <span class="font-select-chevron" aria-hidden="true"></span>
-                            </button>
-                            <div v-if="ocrPolicyMenuOpen" aria-labelledby="ocr-policy-label" class="font-select-menu"
-                              role="listbox">
-                              <button v-for="option in ocrCharPolicyOptions" :key="option.value"
-                                :aria-selected="option.value === fontDecryptSettings.ocrCharPolicy"
-                                class="font-select-option"
-                                :class="{ selected: option.value === fontDecryptSettings.ocrCharPolicy }" role="option"
-                                type="button" @click="selectOcrPolicy(option.value)">
-                                <span class="font-select-option-copy">
-                                  <strong>{{ option.label }}</strong>
-                                  <small>{{ option.description }}</small>
-                                </span>
-                                <span class="font-select-option-mark" aria-hidden="true"></span>
-                              </button>
-                            </div>
-                          </div>
-                        </div>
+                        <SettingSelect label="OCR 字符范围" :options="ocrCharPolicyOptions"
+                          :model-value="fontDecryptSettings.ocrCharPolicy" @update:model-value="selectOcrPolicy" />
                         <SettingSlider label="OCR置信度阈值" v-model="fontDecryptSettings.minOcrConfidence"
                           :display-value="formattedMinOcrConfidence" :fill-percent="minOcrConfidencePercent"
                           :min="FRONTEND_MIN_OCR_CONFIDENCE" :max="FRONTEND_MAX_OCR_CONFIDENCE"
@@ -3024,8 +2938,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                     </div>
                   </section>
 
-                  <article v-if="hasTaskConfig" class="panel task-config content-animated-block"
-                    :class="{ 'task-panel-menu-open': chineseDirectionMenuOpen }">
+                  <article v-if="hasTaskConfig" class="panel task-config content-animated-block">
                     <div class="panel-head">
                       <div>
                         <h2>处理设置</h2>
@@ -3079,34 +2992,8 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       </div>
 
                       <div v-else-if="activeTask === 'chinese_convert'" class="font-advanced-options">
-                        <div class="font-setting-field">
-                          <span id="chinese-direction-label">转换方向</span>
-                          <div ref="chineseDirectionMenuRef" class="font-select"
-                            :class="{ open: chineseDirectionMenuOpen }">
-                            <button aria-haspopup="listbox" :aria-expanded="chineseDirectionMenuOpen"
-                              aria-labelledby="chinese-direction-label" class="font-select-trigger" type="button"
-                              @click="toggleChineseDirectionMenu"
-                              @keydown.down.prevent="chineseDirectionMenuOpen = true"
-                              @keydown.escape.stop.prevent="closeChineseDirectionMenu">
-                              <span>{{ selectedChineseDirectionOption.label }}</span>
-                              <span class="font-select-chevron" aria-hidden="true"></span>
-                            </button>
-                            <div v-if="chineseDirectionMenuOpen" aria-labelledby="chinese-direction-label"
-                              class="font-select-menu" role="listbox">
-                              <button v-for="option in chineseDirectionOptions" :key="option.value"
-                                :aria-selected="option.value === newTaskSettings.chineseDirection"
-                                class="font-select-option"
-                                :class="{ selected: option.value === newTaskSettings.chineseDirection }" role="option"
-                                type="button" @click="selectChineseDirection(option.value)">
-                                <span class="font-select-option-copy">
-                                  <strong>{{ option.label }}</strong>
-                                  <small>{{ option.description }}</small>
-                                </span>
-                                <span class="font-select-option-mark" aria-hidden="true"></span>
-                              </button>
-                            </div>
-                          </div>
-                        </div>
+                        <SettingSelect label="转换方向" :options="chineseDirectionOptions"
+                          v-model="newTaskSettings.chineseDirection" />
                       </div>
 
                     </div>

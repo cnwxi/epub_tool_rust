@@ -1133,7 +1133,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   color: var(--text-primary);
 }
 
-.font-setting-field span {
+.font-setting-field:where(:not(.setting-select)) span {
   color: var(--text-secondary);
   font-size: 12.5px;
 }
@@ -1152,7 +1152,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   line-height: 1.45;
 }
 
-.font-setting-field input:not([type="range"]) {
+.font-setting-field input:not([type="range"], .font-select-trigger) {
   width: 100%;
   min-width: 0;
   padding: 9px 11px;
@@ -1162,7 +1162,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   color: var(--text-primary);
 }
 
-.font-setting-field input:not([type="range"]):focus {
+.font-setting-field input:not([type="range"], .font-select-trigger):focus {
   border-color: var(--focus);
 }
 
@@ -1504,11 +1504,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   min-height: 34px;
   padding: 6px 14px;
   font-size: 12.5px;
-}
-
-.font-panel-menu-open,
-.task-panel-menu-open {
-  z-index: 60;
 }
 
 .font-grid {
@@ -1923,7 +1918,7 @@ button.result-output-row:hover {
   padding: 0;
 }
 
-.panel:has(.typeset-fields .font-select.open) {
+.panel:has(.font-select.open) {
   z-index: 60;
 }
 
