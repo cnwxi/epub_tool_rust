@@ -2189,6 +2189,79 @@ fn cover_preview_checks_member_size_before_reading_cover_bytes() {
 }
 
 #[test]
+fn typeset_skips_only_the_guided_cover_after_front_matter() {
+    use epub_tool_core::{read_book, typeset::*};
+    let dir = TestDirectory::new("guided-cover");
+    let path = dir.path().join("guided.epub");
+    let opf = r#"<package><metadata><title>样书</title></metadata><manifest>
+        <item id="start" href="start.xhtml"/>
+        <item id="cover" href="titlepage.xhtml"/>
+        <item id="plate" href="plate.xhtml"/>
+        <item id="art" href="Images/sample.png" media-type="image/png"/>
+        </manifest><spine><itemref idref="start"/><itemref idref="cover"/>
+        <itemref idref="plate"/></spine>
+        <guide><reference type="cover" href="titlepage.xhtml#front"/></guide></package>"#;
+    let page = br#"<body id="front"><img src="Images/sample.png"/></body>"#;
+    write_test_epub_with(
+        &path,
+        &[
+            ("OPS/start.xhtml", b"<p>Copyright</p>"),
+            ("OPS/titlepage.xhtml", page),
+            ("OPS/plate.xhtml", page),
+        ],
+        Some(("OPS/package.opf", opf)),
+    );
+    let book = read_book(ReadBookRequest {
+        path: path.display().to_string(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(book.chapters.len(), 2);
+    assert_eq!(book.chapters[0].text, "Copyright");
+    assert!(book.chapters[1].text.starts_with("{{图页:"));
+}
+
+#[test]
+fn typeset_preserves_image_volume_parent_on_round_trip() {
+    use epub_tool_core::{read_book, typeset::*};
+    let dir = TestDirectory::new("image-parent");
+    let path = dir.path().join("volume.epub");
+    let opf = r#"<package><metadata><title>样书</title></metadata><manifest>
+        <item id="nav" href="nav.xhtml" properties="nav"/>
+        <item id="vol" href="volume.xhtml"/><item id="ch" href="Text/chapter.xhtml"/>
+        </manifest><spine><itemref idref="vol"/><itemref idref="ch"/></spine></package>"#;
+    let nav = r#"<nav epub:type="toc"><ol><li><a href="volume.xhtml">卷一</a><ol>
+        <li><a href="Text/chapter.xhtml">第一章</a></li></ol></li></ol></nav>"#;
+    write_test_epub_with(
+        &path,
+        &[
+            ("OPS/nav.xhtml", nav.as_bytes()),
+            ("OPS/volume.xhtml", br#"<img src="Images/sample.png"/>"#),
+        ],
+        Some(("OPS/package.opf", opf)),
+    );
+    let (result, _) = run_task(
+        dir.path(),
+        "volume",
+        TaskType::Typeset,
+        path,
+        TaskOptions::Typeset(Box::default()),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let out = Path::new(&result.outputs[0]);
+    for file in ["nav.xhtml", "toc.ncx"] {
+        assert_eq!(archive_text(out, file).matches("卷一").count(), 1, "{file}");
+    }
+    let book = read_book(ReadBookRequest {
+        path: out.display().to_string(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(book.chapters[0].toc_parent);
+    assert_eq!(book.chapters[1].volume, "卷一");
+}
+
+#[test]
 fn typeset_epub_media_batch_preview_and_cover_choices() {
     use epub_tool_core::{preview_chapter, read_book, read_epub_cover, typeset::*, CoverPreview};
     let dir = TestDirectory::new("source-media");

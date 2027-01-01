@@ -1,7 +1,7 @@
 use super::media::{plate, MARKER};
 use crate::{
     backend::epub::{
-        cover::{cover_member, image_href},
+        cover::{cover_member, guide_cover, image_href},
         workspace::{media_type_for, resolve_reference},
         EpubWorkspace,
     },
@@ -832,6 +832,9 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
         .or(ncx.as_ref())
         .filter(|file| ws.contains_member(file));
     let cover = cover_member(&ws, &opf).unwrap_or_default();
+    let cover_page = guide_cover(&opf)
+        .and_then(|node| node.attribute("href"))
+        .and_then(|href| resolve_reference(&ws.opf_path, href).ok().flatten());
     let mut reader = ChapterReader::default();
     for item in opf.descendants().filter(|n| n.has_tag_name("itemref")) {
         let file = items
@@ -872,12 +875,13 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
                     continue;
                 }
                 if cover.as_ref() == Some(&member)
-                    && (file
-                        .rsplit('/')
-                        .next()
-                        .unwrap_or_default()
-                        .to_ascii_lowercase()
-                        .starts_with("cover.")
+                    && (cover_page.as_ref() == Some(file)
+                        || file
+                            .rsplit('/')
+                            .next()
+                            .unwrap_or_default()
+                            .to_ascii_lowercase()
+                            .starts_with("cover.")
                         || doc.select("[epub\\:type~=cover]").length() > 0
                         || images.length() == 1
                             && reader.chapters.is_empty()
@@ -942,7 +946,7 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
                 title: label.map_or_else(|| "插图".into(), |l| l.title.clone()),
                 text: plates.join("\n"),
                 volume: label.map_or_else(|| volume.clone(), |l| l.volume.clone()),
-                ..Default::default()
+                toc_parent: label.is_some_and(|l| l.parent),
             });
             reader.current.volume = volume;
         } else {

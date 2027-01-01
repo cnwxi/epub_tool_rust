@@ -11,6 +11,13 @@ pub(crate) fn image_href(node: &dom_query::NodeRef<'_>) -> Option<String> {
         .map(|v| v.trim().to_owned())
 }
 
+pub(crate) fn guide_cover<'a, 'input>(
+    opf: &'a roxmltree::Document<'input>,
+) -> Option<roxmltree::Node<'a, 'input>> {
+    opf.descendants()
+        .find(|n| n.has_tag_name("reference") && n.attribute("type") == Some("cover"))
+}
+
 // Prefer explicit OPF metadata. Only infer a cover from a dedicated single-image
 // cover page, never from an arbitrary first illustration.
 pub(crate) fn cover_member(
@@ -30,9 +37,7 @@ pub(crate) fn cover_member(
                 .any(|v| v == "cover-image")
         })
         .or_else(|| items().find(|n| cover_id.is_some() && n.attribute("id") == cover_id));
-    let guide = opf
-        .descendants()
-        .find(|n| n.has_tag_name("reference") && n.attribute("type") == Some("cover"));
+    let guide = guide_cover(opf);
     let named = items().find(|n| {
         n.attribute("href").is_some_and(|s| {
             matches!(

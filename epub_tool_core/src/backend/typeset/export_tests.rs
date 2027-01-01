@@ -368,9 +368,14 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
         initial_indent: 1.5,
         css: "p{line-height:2}".into(),
         header_rotation: 1,
+        edge: "云边".into(),
         ..Default::default()
     };
     let mut artwork = vec![
+        Artwork {
+            chapters: "1-3".into(),
+            ..image("header")
+        },
         image("header"),
         image("header"),
         plate.clone(),
@@ -401,6 +406,15 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
 
     // Preview must not read the cover or other chapters.
     artwork.last_mut().unwrap().path.clear();
+    artwork[0].source_key = "1-00000000".into();
+    for (role, chapters) in [("toc", ""), ("inline", "5")] {
+        artwork.push(Artwork {
+            role: role.into(),
+            chapters: chapters.into(),
+            source_key: "1-00000000".into(),
+            ..Default::default()
+        });
+    }
     let preview = preview_chapter(
         ChapterPreviewRequest {
             source_path: String::new(),
@@ -447,7 +461,7 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
         .iter()
         .map(|asset| asset.name.as_str())
         .collect();
-    assert_eq!(names, ["img1.png", "img3.png", "img4.png", "note.png"]);
+    assert_eq!(names, ["img2.png", "img4.png", "img5.png", "note.png"]);
     assert_eq!(preview.omitted_assets, 0);
     for asset in preview.assets {
         assert_eq!(asset.data, ws.read_member(&asset.name).unwrap());

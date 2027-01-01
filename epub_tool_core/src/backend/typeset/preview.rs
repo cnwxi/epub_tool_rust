@@ -35,35 +35,37 @@ pub fn preview_chapter(
         manifest: String::new(),
         spine: String::new(),
     };
-    let artwork = if super::media::plate(&chapter.text) {
-        vec![]
-    } else {
-        artwork
-    };
+    // Keep export filenames and header effect seeds even when earlier images are skipped.
+    let mut selected = Vec::new();
+    let mut positions = Vec::new();
+    if !super::media::plate(&chapter.text) {
+        let mut header_index = 0;
+        for (i, image) in artwork.into_iter().enumerate() {
+            let seed = header_index;
+            if image.role == "header" {
+                header_index += 1;
+            }
+            if matches!(image.role.as_str(), "header" | "inline" | "full")
+                && art::applies(&image, number)?
+            {
+                positions.push((i, seed));
+                selected.push(image);
+            }
+        }
+    }
     let media = super::media::Media::prepare(
         Path::new(&source_path),
         std::slice::from_ref(&chapter),
-        &artwork,
+        &selected,
         false,
         temp_dir,
         |_| {},
     )?;
-    let artwork = &media.artwork;
     let styles = Typography::new(&options, &fonts.css(), &mut pkg)?;
     let mut images = Vec::new();
-    let mut header_index = 0;
-    for (i, image) in artwork.iter().enumerate() {
-        let seed = header_index;
-        if image.role == "header" {
-            header_index += 1;
-        }
-        if !matches!(
-            image.role.as_str(),
-            "header" | "inline" | "full" | "source-page"
-        ) || !art::applies(image, number)?
-        {
-            continue;
-        }
+    for (slot, image) in media.artwork.iter().enumerate() {
+        // Pure image pages supply their own artwork without manual selections.
+        let (i, seed) = positions.get(slot).copied().unwrap_or((slot, 0));
         let (ext, data) = art::encode(image, &options, 0, seed)?;
         let name = format!("img{i}.{ext}");
         stage_artwork(pkg.ws, &name, data)?;
