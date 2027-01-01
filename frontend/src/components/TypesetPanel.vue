@@ -280,6 +280,7 @@ async function addFont() {
           <h3 class="group-title">插入顺序</h3>
           <SettingToggle v-model="s.inlineBefore">正文插图放在段前</SettingToggle>
           <SettingToggle v-model="s.fullPageAfter">全屏插图放在章节或定位段落之后</SettingToggle>
+          <p class="muted">章头图和独立图片页不受页面边距影响。章头图宽度设为 100%，上、左、右间距设为 0，即可贴边显示。</p>
           <h3 class="group-title">章头边缘</h3>
           <div class="edges">
             <button

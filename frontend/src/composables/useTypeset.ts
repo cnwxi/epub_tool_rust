@@ -265,7 +265,7 @@ export function useTypeset() {
       top, right, bottom, left, spacing, line, indent, drop, dropSize, initialPosition,
       dropKeepIndent, titleSize, titleBold, noteBold, noteItalic, ...wire
     } = settings;
-    const layout = `body{margin:${top}% ${right}% ${bottom}% ${left}%;line-height:${line}}`
+    const layout = `body{line-height:${line}}.chapter,.book-matter,nav{margin:${top}% ${right}% ${bottom}% ${left}%}`
       + `p{text-indent:${indent}em;margin:${spacing}em 0}`;
     return {
       ...wire,

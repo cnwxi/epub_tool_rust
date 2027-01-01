@@ -1,6 +1,11 @@
 body {
   font-family: f-body, serif;
   line-height: 1.5;
+  margin: 0;
+}
+.chapter,
+.book-matter,
+nav {
   margin: 3%;
 }
 p {
@@ -26,6 +31,14 @@ img {
 }
 .full img {
   max-height: 95vh;
+}
+body > .full {
+  line-height: 0;
+}
+body > .full img {
+  vertical-align: middle;
+  max-height: 100vh;
+  object-fit: contain;
 }
 .ref img {
   height: 1em;

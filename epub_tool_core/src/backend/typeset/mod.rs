@@ -534,7 +534,7 @@ impl<'a> ChapterLayout<'a> {
             let group = index.checked_div(o.header_rotation as usize).unwrap_or(0);
             html += &headers[group % headers.len()]
         }
-        html += &format!("<h1>{}</h1>", escape(&c.title));
+        html += &format!(r#"<div class="chapter"><h1>{}</h1>"#, escape(&c.title));
         let mut notes = vec![];
         let mut opening = true;
         for (p, line) in c
@@ -556,6 +556,7 @@ impl<'a> ChapterLayout<'a> {
             html += &after;
         }
         html += &notes.join("");
+        html.push_str("</div>");
         let chapter = format!("c{n}.xhtml");
         let mut pages = Vec::new();
         full.sort_by_key(|((_, _, before), _, _)| !before);

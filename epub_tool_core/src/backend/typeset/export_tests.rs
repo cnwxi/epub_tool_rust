@@ -429,7 +429,11 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
         preview.html,
         content("plate4-0.xhtml") + &content("c4.xhtml")
     );
-    assert!(preview.html.contains("&lt;第四章&gt;"));
+    let chapter = content("c4.xhtml");
+    assert!(chapter.starts_with(r#"<img class="header""#));
+    assert!(chapter.contains(r#"/><div class="chapter"><h1>&lt;第四章&gt;</h1>"#));
+    assert!(chapter.ends_with("</div>"));
+    assert!(content("plate4-0.xhtml").starts_with(r#"<div class="full">"#));
     assert!(preview.html.contains(r#"class="initial""#));
     assert!(preview.css.contains("p.opening{text-indent:1.5em}"));
     assert!(preview
