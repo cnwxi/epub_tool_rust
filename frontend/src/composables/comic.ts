@@ -28,10 +28,46 @@ export function validComic(book?: ComicBook) {
   return book && book.title.trim() && book.pages.length && /^[a-z]{2,8}(-[a-z0-9]{1,8})*$/i.test(book.language);
 }
 
-export function movePage(pages: ComicPage[], from: number, to: number) {
-  if (from < 0 || from >= pages.length || to < 0 || to >= pages.length) return;
-  pages.splice(to, 0, ...pages.splice(from, 1));
-}
-
 // Browser development mode has File objects but no local filesystem paths.
 export const previewFiles = new WeakMap<ComicPage, File>();
+
+export type DraftBook = { path: string; comic: ComicBook };
+
+export function readComicDraft(json: string): DraftBook[] {
+  const books: DraftBook[] = JSON.parse(json);
+  const paths = new Set<string>();
+  if (!Array.isArray(books)) throw Error("漫画草稿格式错误");
+  for (const { path, comic: b } of books) {
+    if (typeof path !== "string" || !path.trim() || paths.has(path) ||
+      ![b.title, b.language, b.author, b.publisher, b.description].every(v => typeof v === "string") ||
+      ![b.rtl, b.spread, b.splitWide].every(v => typeof v === "boolean") ||
+      !Number.isInteger(b.jpegQuality) || b.jpegQuality < 0 || b.jpegQuality > 100 ||
+      !Number.isInteger(b.maxWidth) || b.maxWidth < 0 ||
+      !Array.isArray(b.pages) || !b.pages.length || b.pages.some(p =>
+        typeof p.path !== "string" || !p.path || typeof p.member !== "string" || typeof p.chapter !== "string")) {
+      throw Error("漫画草稿内容不完整");
+    }
+    paths.add(path);
+  }
+  return books;
+}
+
+// A drop targets the final position of the dragged page. Keep the selection in book order.
+export function reorderPages<T>(pages: T[], selected: Set<T>, from: number, to: number) {
+  if (from === to || from < 0 || to < 0 || from >= pages.length || to >= pages.length || !selected.has(pages[from]) || selected.has(pages[to])) return pages;
+  const moving = pages.filter(p => selected.has(p));
+  const rest = pages.filter(p => !selected.has(p));
+  const at = rest.indexOf(pages[to]) + Number(from < to);
+  return [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+}
+
+export function shiftPages<T>(pages: T[], selected: Set<T>, direction: 1 | -1) {
+  const result = pages.slice();
+  for (let i = direction === 1 ? pages.length - 2 : 1; i >= 0 && i < pages.length; i -= direction) {
+    const j = i + direction;
+    if (selected.has(result[i]) && !selected.has(result[j])) {
+      [result[i], result[j]] = [result[j], result[i]];
+    }
+  }
+  return result;
+}

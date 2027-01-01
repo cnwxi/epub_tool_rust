@@ -593,22 +593,6 @@ async function addIllustration(fromLibrary = false) {
 </template>
 
 <style scoped>
-.typeset-current {
-  display: flex;
-  align-items: center;
-  gap: var(--layout-gap-2);
-  min-width: 0;
-  padding: var(--layout-gap-2) var(--layout-pad-md);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--layout-radius-md);
-  background: var(--surface-muted);
-}
-
-.typeset-current strong {
-  min-width: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-}
 
 .draft-card .file-path {
   font-size: 12px;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from "vue";
 import { getVersion } from "@tauri-apps/api/app";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 
+import { useComicWorkspace } from "./composables/useComicWorkspace";
 import ComicPanel from "./components/ComicPanel.vue";
 import { previewFiles, comicExtensions, looseImage, newComic, validComic, type ComicPage, type ComicBook } from "./composables/comic";
 import MetadataFields from "./components/MetadataFields.vue";
@@ -396,8 +397,17 @@ const comicBusy = ref(false);
 const comicError = ref("");
 const studio = useTypeset();
 watch(() => taskFilesByType.value.typeset.map(file => file.path), paths => studio.discardRemoved(paths));
+const confirmMerge = ref(false);
+const comicWorkspace = useComicWorkspace(
+  toRef(taskFilesByType.value, "create_comic_epub"),
+  toRef(selectedFilePathByType.value, "create_comic_epub"),
+  isTauriRuntime(), createQueuedFile, () => runningTaskType.value === "create_comic_epub",
+);
+watch([() => selectedFilePathByType.value.create_comic_epub, () => taskFilesByType.value.create_comic_epub.length],
+  () => { confirmMerge.value = false; });
 const retainedCachePaths = (): string[] => {
   const retained = new Set<string>();
+  comicWorkspace.retain(retained);
   for (const queue of Object.values(taskFilesByType.value)) {
     for (const item of queue) {
       retained.add(item.path);
@@ -420,7 +430,7 @@ const retainedCachePaths = (): string[] => {
 };
 const pruneCachedFiles = async () => {
   const drafts = studio.drafts.state;
-  if (!isTauriRuntime() || comicBusy.value || taskRunning.value || !drafts.ready || drafts.pending || drafts.error) {
+  if (!isTauriRuntime() || comicWorkspace.error.value || comicBusy.value || taskRunning.value || !drafts.ready || drafts.pending || drafts.error) {
     return;
   }
   try {
@@ -446,6 +456,7 @@ const scheduleCachePrune = () => {
   }, 400);
 };
 watch(studio.presets.fontPaths, scheduleCachePrune);
+watch([comicWorkspace.past, comicWorkspace.future], scheduleCachePrune);
 const runningTaskContext = ref<TaskRunContext | null>(null);
 const runningTaskType = computed(() => runningTaskContext.value?.taskType ?? null);
 const taskStatus = ref("待命");
@@ -552,6 +563,13 @@ const handleDocumentPointerDown = (event: PointerEvent) => {
 };
 
 const handleDocumentKeydown = (event: KeyboardEvent) => {
+  if (activeTask.value === "create_comic_epub" && !taskRunning.value && !comicBusy.value &&
+    !event.defaultPrevented && !event.isComposing && !event.altKey && (event.ctrlKey || event.metaKey) &&
+    event.key.toLowerCase() === "z" && !(event.target instanceof HTMLInputElement) &&
+    !(event.target instanceof HTMLTextAreaElement)) {
+    event.preventDefault();
+    comicWorkspace.travel(event.shiftKey);
+  }
   if (event.key === "Escape" && outputMenuRef.value?.open) {
     closeOutputMenu();
   }
@@ -1045,6 +1063,24 @@ const dismissUpdateNotice = () => {
   updateNoticeVisible.value = false;
 };
 
+function createQueuedFile(path: string, comic?: ComicBook): QueuedFile {
+  return {
+    comic, path,
+    name: path.split(/[\\/]/).pop() ?? path,
+    fontFamilies: [],
+    selectedFontFamilies: [],
+    fontLoadStatus: "idle",
+    fontLoadError: "",
+    coverPath: "",
+    coverPreviewUrl: "",
+    metadata: { metadataXml: "", metadataEntries: [], duokanEnabled: false, duokanBookId: "", opfXml: "", originalOpfXml: "", xmlDraft: "", xmlError: "", pending: false, revision: 0, source: "fields" },
+    originalEntryCount: 0,
+    metadataStatus: "idle",
+    originalCoverPreviewUrl: "",
+    originalCoverPreviewStatus: "idle",
+  };
+}
+
 const queuePaths = (paths: string[], comic?: ComicBook) => {
   const hadSelectedFile = files.value.some(
     (item) => item.path === selectedFilePath.value,
@@ -1059,21 +1095,7 @@ const queuePaths = (paths: string[], comic?: ComicBook) => {
     if (files.value.some((item) => item.path === path)) {
       continue;
     }
-    files.value.push({
-      comic, path,
-      name: path.split(/[\\/]/).pop() ?? path,
-      fontFamilies: [],
-      selectedFontFamilies: [],
-      fontLoadStatus: "idle",
-      fontLoadError: "",
-      coverPath: "",
-      coverPreviewUrl: "",
-      metadata: { metadataXml: "", metadataEntries: [], duokanEnabled: false, duokanBookId: "", opfXml: "", originalOpfXml: "", xmlDraft: "", xmlError: "", pending: false, revision: 0, source: "fields" },
-      originalEntryCount: 0,
-      metadataStatus: "idle",
-      originalCoverPreviewUrl: "",
-      originalCoverPreviewStatus: "idle",
-    });
+    files.value.push(createQueuedFile(path, comic));
     addedPaths.push(path);
     if (!firstQueuedPath) {
       firstQueuedPath = path;
@@ -2003,6 +2025,8 @@ const runSelectedTask = async () => {
     }
     taskResultByType.value[taskType] = taskResult;
     syncQueueWithResult(taskType, taskResult);
+    // Apply automatic queue removal before the editor starts recording changes again.
+    if (taskType === "create_comic_epub") await nextTick();
     rememberTask(taskType, taskResult);
     maybeOpenFollowUpTargets(taskResult);
     taskStatus.value = taskResult.ok ? "任务完成" : "任务结束，但存在失败项";
@@ -2375,16 +2399,36 @@ onBeforeUnmount(() => {
               </p>
             </section>
 
-            <div class="workbench" aria-label="任务工作区">
+            <div class="workbench" :class="{ 'comic-workbench': activeTask === 'create_comic_epub' }" aria-label="任务工作区">
               <div class="workbench-main">
                 <article class="panel content-animated-block">
                   <div class="panel-head">
                     <div>
                       <h2>{{ activeTask === 'create_comic_epub' ? '漫画队列' : '文件队列' }}</h2>
                     </div>
+                    <div v-if="activeTask === 'create_comic_epub'" class="panel-actions">
+                      <span v-if="comicWorkspace.status.value" class="muted" role="status">{{ comicWorkspace.status.value }}</span>
+                      <button class="ghost-btn compact-btn" :disabled="taskRunning || comicBusy || !comicWorkspace.past.value.length"
+                        @click="comicWorkspace.travel(false)">撤销</button>
+                      <button class="ghost-btn compact-btn" :disabled="taskRunning || comicBusy || !comicWorkspace.future.value.length"
+                        @click="comicWorkspace.travel(true)">重做</button>
+                      <button v-if="files.length > 1" class="secondary-btn compact-btn" :disabled="taskRunning || comicBusy"
+                        :aria-expanded="confirmMerge" @click="confirmMerge = !confirmMerge">合并队列</button>
+                    </div>
                     <span class="status-tag">{{ files.length }} {{ activeTask === 'create_comic_epub' ? '本漫画' : '个文件' }}</span>
                   </div>
 
+                  <template v-if="activeTask === 'create_comic_epub'">
+                    <p v-if="comicWorkspace.error.value" class="problem" role="alert">
+                      {{ comicWorkspace.error.value }}
+                      <button v-if="files.length" class="ghost-btn" @click="comicWorkspace.save">重试保存</button>
+                    </p>
+                    <div v-if="confirmMerge && files.length > 1" class="panel-head">
+                      <span class="muted">按队列顺序合为一本，仅保留当前书籍的书名和设置。</span>
+                      <button class="primary-btn compact-btn" :disabled="taskRunning || comicBusy" @click="mergeComics">确认合并</button>
+                      <button class="ghost-btn compact-btn" @click="confirmMerge = false">取消</button>
+                    </div>
+                  </template>
                   <div class="file-table">
                     <div v-if="files.length === 0" class="empty-state">
                       暂无文件
@@ -2394,6 +2438,7 @@ onBeforeUnmount(() => {
                       <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
                         <span class="file-row-head">
                           <strong>{{ file.comic?.title || file.name }}</strong>
+                          <span v-if="file.comic && !validComic(file.comic)" class="status-tag error">请检查书名和语言</span>
                           <span v-if="file.comic" class="status-tag">{{ file.comic.pages.length }} 张</span>
                           <span v-if="activeTask === 'edit_metadata' && file.metadata.xmlError" class="status-tag error">请检查 OPF</span>
                           <span v-if="file.path === selectedFilePath" class="status-tag current">当前</span>
@@ -2412,7 +2457,7 @@ onBeforeUnmount(() => {
                 </article>
 
                 <ComicPanel v-if="selectedFile?.comic" :key="selectedFile.path" :book="selectedFile.comic"
-                  :running="taskRunning || comicBusy" :can-merge="files.length > 1" @merge="mergeComics" @append="appendComic" />
+                  :running="taskRunning || comicBusy" @append="appendComic" />
                 <article v-if="activeTask === 'edit_metadata'" class="panel metadata-panel content-animated-block">
                   <div class="panel-head">
                     <h2 id="metadata-heading">书籍元数据</h2>
@@ -2542,14 +2587,18 @@ onBeforeUnmount(() => {
                   </article>
               </div>
 
-              <aside class="workbench-side">
-                <TaskResultPanel :result="result" :is-mobile="isMobile"
-                  @open-output="openOutputFolder" />
+              <component :is="activeTask === 'create_comic_epub' ? 'details' : 'aside'" class="workbench-feedback"
+                :open="activeTask === 'create_comic_epub' && (!!result || isViewingRunningTask)">
+                <summary v-if="activeTask === 'create_comic_epub'">执行结果与处理日志</summary>
+                <div class="workbench-side">
+                  <TaskResultPanel :result="result" :is-mobile="isMobile"
+                    @open-output="openOutputFolder" />
 
-                <TaskLogPanel :logs="logs"
-                  :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
-                  @export-log="exportTaskLog" @clear-log="clearLogs" />
-              </aside>
+                  <TaskLogPanel :logs="logs"
+                    :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
+                    @export-log="exportTaskLog" @clear-log="clearLogs" />
+                </div>
+              </component>
             </div>
           </template>
 
