@@ -2,11 +2,26 @@
 
 [默认样式模板](typeset-default.css)收录了应用初始设置下的样式，方便查找选择器和默认值。简排会自动生成这些样式。**只把想改的规则粘贴到「追加 CSS」**，整份粘贴会把部分界面设置覆盖回默认值。
 
-如果有不懂的地方，可以把本页链接复制给 AI，告诉它你想要的排版效果。如果 AI 打不开链接，就把相关段落一起贴给它。
+如果有不懂的地方，可以把下面的示例复制给 AI，把章标题的例子换成自己的问题。如果 AI 打不开链接，就把相关教程和样式代码一起贴给它。
 
 **提问示例：给章标题加四边距**
 
-> 请参考这份书籍简排教程（<https://github.com/cnwxi/epub_tool_rust/blob/main/assets/docs/features/TYPESET_CSS.md>），帮我给章标题设置四边距。上边距要 2em，下边距要 1em，左右自适应。请保持正文、目录和书前书后说明的样式不变。请给我一段能直接粘贴到「追加 CSS」里的代码，并解释四个值分别控制哪一边，以及左右自适应有什么效果。
+```text
+我正在用 Epub Tool 的「书籍简排」功能制作 EPUB，项目仓库是
+https://github.com/cnwxi/epub_tool_rust
+
+我想单独调整章标题的外边距，上边距要 2em，下边距要 1em，左右自适应。怎么设置才能保持正文、目录和书前书后说明的样式不变？
+
+请参考项目里的这两份资料。
+
+自定义追加 CSS 教程
+https://github.com/cnwxi/epub_tool_rust/blob/main/assets/docs/features/TYPESET_CSS.md
+
+默认 CSS 样式模板
+https://github.com/cnwxi/epub_tool_rust/blob/main/assets/docs/features/typeset-default.css
+
+请给我一段能直接粘贴到「追加 CSS」里的代码，只写需要修改的规则。请解释四个值分别控制哪一边，以及左右自适应有什么效果。
+```
 
 ## 第一次尝试，让章标题靠左
 
