@@ -20,7 +20,7 @@ https://github.com/cnwxi/epub_tool_rust/blob/main/assets/docs/features/TYPESET_C
 默认 CSS 样式模板
 https://github.com/cnwxi/epub_tool_rust/blob/main/assets/docs/features/typeset-default.css
 
-请给我一段能直接粘贴到「追加 CSS」里的代码，只写需要修改的规则。请解释四个值分别控制哪一边，以及左右自适应有什么效果。
+请给我一段能直接粘贴到「追加 CSS」里的代码，只写需要修改的规则。请用通俗的语言说明每条规则会影响哪些内容、能实现什么效果，以及如何调整参数来改变效果。
 ```
 
 ## 第一次尝试，让章标题靠左
