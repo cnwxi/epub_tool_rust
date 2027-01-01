@@ -536,7 +536,13 @@ fn nav_labels(toc: &mut Toc, file: &str, doc: &Document) -> Result<(), String> {
 }
 
 fn ncx_labels(toc: &mut Toc, file: &str, xml: &str) -> Result<(), String> {
-    let Ok(tree) = roxmltree::Document::parse(xml) else {
+    // EPUB 2 NCX often declares the DAISY doctype. Keep custom entities
+    // disabled and never resolve external resources.
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: !xml.contains("<!ENTITY"),
+        ..Default::default()
+    };
+    let Ok(tree) = roxmltree::Document::parse_with_options(xml, options) else {
         return Ok(());
     };
     let label = |point: roxmltree::Node<'_, '_>| {
@@ -640,8 +646,18 @@ impl ChapterReader {
                 self.current.volume = volume;
             }
         } else if !self.in_toc {
-            // Discover the fallback heading while walking the untargeted prefix.
-            self.finish();
+            // Without a TOC, join a heading-only page to its following prose.
+            // A new heading or navigation target still starts a separate chapter.
+            let continues_title = anchors.is_none()
+                && !self.current.title.is_empty()
+                && strip_opening_title(self.current.text.trim(), &self.current.title) == Some("")
+                && doc
+                    .select("body h1, body h2, body h3, body h4, body h5, body h6")
+                    .length()
+                    == 0;
+            if !continues_title {
+                self.finish();
+            }
         }
         let mut newline = true;
         let mut pending_space = false;
@@ -1247,6 +1263,51 @@ mod tests {
         assert_eq!(toc["a.xhtml"][""].title, "第一章");
         assert_eq!(toc["a.xhtml"][""].volume, "部 › 卷");
         assert_eq!(toc["b.xhtml"][""].volume, "另一部 › 卷");
+    }
+
+    #[test]
+    fn ncx_doctype_keeps_title_and_continuations_in_their_volume() {
+        let mut toc = Toc::new();
+        ncx_labels(&mut toc, "toc.ncx", r#"<!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "ncx.dtd"[]>
+          <ncx><navMap><navPoint><navLabel><text>上册</text></navLabel><content src="volume.xhtml"/>
+            <navPoint><navLabel><text>第一章 初见</text></navLabel><content src="title.xhtml"/></navPoint>
+            <navPoint><navLabel><text>第二章</text></navLabel><content src="next.xhtml"/></navPoint>
+          </navPoint></navMap></ncx>"#).unwrap();
+        let mut reader = ChapterReader::default();
+        reader.read(
+            &Document::from("<h2>第一章<br/>初见</h2>"),
+            toc.get("title.xhtml"),
+        );
+        reader.read(&Document::from("<p>甲</p>"), None);
+        reader.read(&Document::from("<p>乙</p>"), None);
+        reader.read(&Document::from("<p>丙</p>"), toc.get("next.xhtml"));
+        reader.finish();
+        assert_eq!(reader.chapters.len(), 2);
+        assert_eq!(reader.chapters[0].volume, "上册");
+        assert_eq!(reader.chapters[0].title, "第一章 初见");
+        assert_eq!(reader.chapters[0].text, "甲\n乙");
+        assert_eq!(reader.chapters[1].text, "丙");
+    }
+
+    #[test]
+    fn without_toc_only_join_a_heading_only_page_to_untitled_prose() {
+        let mut reader = ChapterReader::default();
+        for html in [
+            "<h1>上卷</h1>",
+            "<h2>第一章</h2>",
+            "<p>甲</p>",
+            "<p>乙</p>",
+            "<h2>第二章</h2><p>丙</p>",
+        ] {
+            reader.read(&Document::from(html), None);
+        }
+        reader.finish();
+        assert_eq!(reader.chapters.len(), 4);
+        assert_eq!(reader.chapters[0].title, "上卷");
+        assert_eq!(reader.chapters[1].title, "第一章");
+        assert_eq!(reader.chapters[1].text, "甲");
+        assert_eq!(reader.chapters[2].text, "乙");
+        assert_eq!(reader.chapters[3].title, "第二章");
     }
 
     #[test]
