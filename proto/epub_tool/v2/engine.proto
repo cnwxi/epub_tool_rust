@@ -88,6 +88,8 @@ message Book {
   repeated string languages = 11;
   repeated MetadataEntry metadata_entries = 12;
   string metadata_xml = 13;
+  bool duokan_enabled = 14;
+  string duokan_book_id = 15;
 }
 
 message BookEdit {

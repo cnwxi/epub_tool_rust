@@ -728,7 +728,7 @@ fn write_test_epub_with(path: &Path, extras: &[(&str, &[u8])], replacement: Opti
         ),
         (
             "OPS/toc.ncx",
-            r#"<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap><navPoint id="chapter"><navLabel><text>汉语</text></navLabel><content src="Text/chapter.xhtml"/></navPoint></navMap></ncx>"#,
+            r#"<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><head><meta name="dtb:uid" content="old"/></head><navMap><navPoint id="chapter"><navLabel><text>汉语</text></navLabel><content src="Text/chapter.xhtml"/></navPoint></navMap></ncx>"#,
         ),
     ] {
         archive
@@ -1950,6 +1950,67 @@ fn metadata_preserves_order_attributes_and_repeated_roles() {
     assert_eq!(output.metadata_entries[5].value, "© A & B <$1>");
     assert_eq!(output.metadata_entries[6].value, "系列 \"A\"");
     assert_eq!(output.metadata_entries[8].value, "许可说明");
+}
+
+#[test]
+fn metadata_duokan_adaptation_reuses_identifier_and_is_idempotent() {
+    use epub_tool_core::typeset::ReadBookRequest;
+    use epub_tool_core::{read_book, TaskOptions};
+    let opf = r##"<package version="2.0" unique-identifier="old" xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="old">easypub-d955e62e</dc:identifier><dc:identifier id="isbn">9781234567890</dc:identifier></metadata><manifest/><spine/></package>"##;
+    let dir = TestDirectory::new("metadata-duokan-adaptation");
+    let path = dir.path().join("duokan.epub");
+    let ncx = r#"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><head><meta name="dtb:uid" content="old"/></head></ncx>"#;
+    let opf_with_ncx = opf.replace(
+        "<manifest/>",
+        r#"<manifest><item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>"#,
+    );
+    let _ = ncx;
+    write_test_epub_with(&path, &[], Some(("OPS/package.opf", &opf_with_ncx)));
+    let mut book = read_book(ReadBookRequest {
+        path: path.to_string_lossy().into(),
+        action: "metadata".into(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(!book.duokan_enabled);
+    book.duokan_enabled = true;
+    let (result, _) = run_task(
+        dir.path(),
+        "edit",
+        TaskType::EditMetadata,
+        path.clone(),
+        TaskOptions::EditMetadata(EditMetadataOptions {
+            metadata_by_file: BTreeMap::from([(path.to_string_lossy().into_owned(), book)]),
+            ..Default::default()
+        }),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let output = std::fs::read(&result.outputs[0]).unwrap();
+    let zip = zip::ZipArchive::new(std::io::Cursor::new(output)).unwrap();
+    let mut archive = zip;
+    let mut content = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("OPS/package.opf").unwrap(),
+        &mut content,
+    )
+    .unwrap();
+    assert!(content.contains(r#"unique-identifier="duokan-book-id""#));
+    assert!(
+        content.contains(r#"<dc:identifier id="duokan-book-id">easypub-d955e62e</dc:identifier>"#)
+    );
+    assert!(content.contains(r#"<dc:identifier id="isbn">9781234567890</dc:identifier>"#));
+    assert!(content.contains(r#"<meta name="duokan-body-font" content="DK-SONGTI"/>"#));
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(
+        std::fs::read(&result.outputs[0]).unwrap(),
+    ))
+    .unwrap();
+    let mut ncx_output = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("OPS/toc.ncx").unwrap(),
+        &mut ncx_output,
+    )
+    .unwrap();
+    assert!(ncx_output.contains(r#"name="dtb:uid" content="easypub-d955e62e""#));
 }
 
 #[test]

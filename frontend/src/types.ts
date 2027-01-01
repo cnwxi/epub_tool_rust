@@ -42,7 +42,7 @@ export interface QueuedFile {
   fontLoadError: string;
   coverPath: string;
   coverPreviewUrl: string;
-  metadata: { metadataXml: string; metadataEntries: Required<MetadataEntryJson>[] };
+  metadata: { metadataXml: string; metadataEntries: Required<MetadataEntryJson>[]; duokanEnabled: boolean; duokanBookId: string };
   originalEntryCount: number;
   metadataStatus: "idle" | "loading" | "loaded" | "error";
   originalCoverPreviewUrl: string;

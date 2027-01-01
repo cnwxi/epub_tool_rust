@@ -1486,7 +1486,7 @@ const queuePaths = (paths: string[]) => {
       fontLoadError: "",
       coverPath: "",
       coverPreviewUrl: "",
-      metadata: { metadataXml: "", metadataEntries: [] },
+      metadata: { metadataXml: "", metadataEntries: [], duokanEnabled: false, duokanBookId: "" },
       originalEntryCount: 0,
       metadataStatus: "idle",
       originalCoverPreviewUrl: "",

@@ -31,6 +31,18 @@ function remove(index: number) {
 <template>
   <fieldset class="entries" :disabled="running">
     <legend>全部元数据（{{ file.metadata.metadataEntries.filter(item => !item.removed).length }}）</legend>
+    <section class="duokan">
+      <label class="duokan-toggle">
+        <input v-model="file.metadata.duokanEnabled" type="checkbox" />
+        <strong>应用多看元数据规则</strong>
+      </label>
+      <p>设置多看主标识符并启用 DK-SONGTI 正文字体替换声明。不会修改 CSS。</p>
+      <label class="duokan-id">
+        <span>书籍 ID</span>
+        <input v-model="file.metadata.duokanBookId" :disabled="!file.metadata.duokanEnabled"
+          placeholder="沿用原书唯一标识符" />
+      </label>
+    </section>
     <details v-if="file.metadata.metadataXml">
       <summary>查看原始 XML</summary>
       <pre>{{ file.metadata.metadataXml }}</pre>
@@ -75,6 +87,11 @@ function remove(index: number) {
 <style scoped>
 .entries, .entry { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; }
 .entries { container-type: inline-size; border: 0; padding: 0; margin: 18px 0 0; }
+.duokan { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-control); border-radius: var(--layout-radius-sm); }
+.duokan-toggle, .duokan-id { display: flex; align-items: center; gap: 8px; }
+.duokan-toggle input { width: auto; }
+.duokan-id span { flex: 0 0 auto; }
+.duokan p { margin: 0; color: var(--text-secondary); font-size: 13px; }
 legend { font-weight: 600; padding: 0; margin-bottom: 8px; }
 summary { cursor: pointer; font-size: 13px; color: var(--accent-dark); }
 pre { white-space: pre-wrap; max-height: 260px; overflow: auto; }

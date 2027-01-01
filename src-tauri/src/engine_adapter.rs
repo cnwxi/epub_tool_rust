@@ -48,6 +48,8 @@ impl From<wire::Book> for core::Book {
             back_matter: value.back_matter,
             languages: value.languages,
             metadata_xml: value.metadata_xml,
+            duokan_enabled: value.duokan_enabled,
+            duokan_book_id: value.duokan_book_id,
             metadata_entries: value
                 .metadata_entries
                 .into_iter()
@@ -77,6 +79,8 @@ impl From<core::Book> for wire::Book {
             back_matter: value.back_matter,
             languages: value.languages,
             metadata_xml: value.metadata_xml,
+            duokan_enabled: value.duokan_enabled,
+            duokan_book_id: value.duokan_book_id,
             metadata_entries: value
                 .metadata_entries
                 .into_iter()

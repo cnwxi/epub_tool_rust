@@ -79,10 +79,19 @@ impl EpubTask for EditMetadataTask {
         let opf_path = workspace.opf_path.clone();
         let original_opf = workspace.read_member(&opf_path)?;
         let opf = decode_epub_text(&original_opf, TextKind::Xml, &opf_path)?;
-        let opf = match metadata {
-            Some(book) => crate::backend::metadata::update(&opf, &book)?,
+        let opf = match metadata.as_ref() {
+            Some(book) => crate::backend::metadata::update(&opf, book)?,
             None => opf,
         };
+        if metadata.as_ref().is_some_and(|book| book.duokan_enabled) {
+            let effective_id = duokan_identifier(&opf)?;
+            for member in duokan_ncx_paths(&opf, &opf_path)? {
+                let bytes = workspace.read_member(&member)?;
+                let text = decode_epub_text(&bytes, TextKind::Xml, &member)?;
+                let updated = update_ncx_uid(&text, &effective_id)?;
+                workspace.insert_member(member, encode_epub_text(&updated, TextKind::Xml))?;
+            }
+        }
         let existing_cover = if cover_path.is_some() {
             find_cover_item(&opf, &opf_path)?
         } else {
@@ -145,6 +154,71 @@ impl EpubTask for EditMetadataTask {
         }
         Ok(TaskOutcome::Success)
     }
+}
+
+fn duokan_identifier(opf: &str) -> Result<String, String> {
+    let doc = roxmltree::Document::parse(opf).map_err(|error| error.to_string())?;
+    let package = doc.root_element();
+    let id = package
+        .attribute("unique-identifier")
+        .unwrap_or("duokan-book-id");
+    doc.descendants()
+        .find(|node| {
+            node.has_tag_name(("http://purl.org/dc/elements/1.1/", "identifier"))
+                && node.attribute("id") == Some(id)
+        })
+        .and_then(|node| node.text())
+        .map(str::to_owned)
+        .ok_or("无法读取多看书籍标识符".into())
+}
+
+fn duokan_ncx_paths(opf: &str, opf_path: &str) -> Result<Vec<String>, String> {
+    let doc = roxmltree::Document::parse(opf).map_err(|error| error.to_string())?;
+    let mut paths = Vec::new();
+    if let Some(manifest) = doc
+        .root_element()
+        .children()
+        .find(|node| node.has_tag_name("manifest"))
+    {
+        for item in manifest.children().filter(|node| {
+            node.has_tag_name("item")
+                && node.attribute("media-type") == Some("application/x-dtbncx+xml")
+        }) {
+            if let Some(href) = item.attribute("href") {
+                if let Some(path) = resolve_reference(opf_path, href)? {
+                    paths.push(path);
+                }
+            }
+        }
+    }
+    Ok(paths)
+}
+
+fn update_ncx_uid(ncx: &str, identifier: &str) -> Result<String, String> {
+    let doc = roxmltree::Document::parse(ncx).map_err(|error| error.to_string())?;
+    let uid = doc
+        .descendants()
+        .find(|node| node.has_tag_name("meta") && node.attribute("name") == Some("dtb:uid"));
+    let Some(uid) = uid else {
+        return Ok(ncx.to_owned());
+    };
+    let value = uid
+        .attribute_node("content")
+        .ok_or("NCX dtb:uid 缺少 content 属性")?;
+    if value.value() == identifier {
+        return Ok(ncx.to_owned());
+    }
+    let mut output = ncx.to_owned();
+    output.replace_range(
+        value.range_value(),
+        &identifier
+            .replace('&', "&amp;")
+            .replace('"', "&quot;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;"),
+    );
+    roxmltree::Document::parse(&output).map_err(|error| error.to_string())?;
+    Ok(output)
 }
 
 fn metadata_for(input: &Path, options: &TaskOptions) -> Option<crate::typeset::Book> {
