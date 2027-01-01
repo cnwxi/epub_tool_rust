@@ -761,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "epub_tool_core"
-version = "27.1.1"
+version = "27.1.2"
 dependencies = [
  "ab_glyph",
  "allsorts",
