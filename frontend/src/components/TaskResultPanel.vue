@@ -42,7 +42,7 @@ const detailGroups = computed<DetailGroup[]>(() => {
       </div>
     </div>
 
-    <div v-if="!result" class="result-empty">还没有可展示的执行结果。</div>
+    <div v-if="!result" class="result-empty">暂无执行结果</div>
     <div v-else class="result-block">
       <div class="result-metrics">
         <div class="result-metric-card total">

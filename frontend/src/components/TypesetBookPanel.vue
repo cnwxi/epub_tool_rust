@@ -270,7 +270,7 @@ async function addIllustration() {
     <fieldset class="typeset-fields typeset-book" :disabled="busy || running" aria-labelledby="typeset-book">
       <p v-if="error" class="problem" role="alert">{{ error }}</p>
       <p v-if="drafts.state.error" class="problem" role="alert">{{ drafts.state.error }}</p>
-      <div v-if="!path" class="empty-state">添加 TXT 或 EPUB 后，可编辑章节、书籍信息和插图。</div>
+      <div v-if="!path" class="empty-state">未选择书籍</div>
       <template v-else>
         <div class="typeset-current">
           <span class="status-tag current">当前</span>

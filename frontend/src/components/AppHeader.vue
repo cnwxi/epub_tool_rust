@@ -8,7 +8,7 @@ import type { SectionKey, TaskType } from "../types";
 import { isTaskType } from "../types";
 
 type NavItem = { key: SectionKey; label: string; description: string };
-type NavGroup = { label: string; description: string; items: NavItem[] };
+type NavGroup = { label: string; items: NavItem[] };
 
 const props = defineProps<{
   active: SectionKey;

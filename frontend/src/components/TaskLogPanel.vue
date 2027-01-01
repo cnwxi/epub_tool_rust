@@ -36,7 +36,7 @@ const visibleLogs = computed(() => [...props.logs].reverse());
       </div>
     </div>
     <div class="log-list">
-      <div v-if="logs.length === 0" class="log-empty">尚未执行任务。</div>
+      <div v-if="logs.length === 0" class="log-empty">暂无日志</div>
       <div v-for="(log, index) in visibleLogs" :key="`${log.event}-${index}`" class="log-row"
         :class="log.level || log.status">
         <span class="log-event">{{ log.event }}</span>

@@ -93,7 +93,7 @@ onScopeDispose(() => {
       <button type="button" :aria-pressed="!narrow" @click="narrow = false">宽屏</button>
       <button type="button" :aria-pressed="narrow" @click="narrow = true">窄屏</button>
     </div>
-    <p class="muted">预览当前章与相关插图。阅读器分页、字体回退和目标体积压缩效果可能不同。</p>
+    <p class="muted">实际分页、字体回退和压缩效果可能与预览不同。</p>
     <p v-if="pending" class="muted" role="status">正在更新预览…</p>
     <p v-else-if="paused && !documentHtml" class="muted" role="status">任务结束后更新预览。</p>
     <p v-if="error" class="problem" role="alert">{{ error }}</p>

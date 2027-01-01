@@ -261,7 +261,6 @@ async function addFont() {
         <p class="typeset-menu-label">图片与目录</p>
         <TypesetSection label="图片布局与尺寸" icon="image" :value="'章头图 · ' + s.edge">
           <h3 class="group-title">插入顺序</h3>
-          <p class="muted">在「单本编辑」中为每本书添加图片。以下参数统一控制排版和处理方式。</p>
           <SettingToggle v-model="s.inlineBefore">正文插图放在段前</SettingToggle>
           <SettingToggle v-model="s.fullPageAfter">全屏插图放在章节或定位段落之后</SettingToggle>
           <h3 class="group-title">章头边缘</h3>
