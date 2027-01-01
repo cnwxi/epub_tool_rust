@@ -12,6 +12,7 @@ const taskIconNames: Record<TaskType, string> = {
   image_to_webp: "img-to-webp",
   edit_metadata: "metadata",
   chinese_convert: "chinese-convert",
+  create_comic_epub: "comic",
   typeset: "typeset",
 };
 

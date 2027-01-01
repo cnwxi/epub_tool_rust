@@ -23,6 +23,7 @@ enum TaskType {
   TASK_TYPE_CHINESE_CONVERT = 9;
   TASK_TYPE_EDIT_METADATA = 10;
   TASK_TYPE_TYPESET = 11;
+  TASK_TYPE_CREATE_COMIC_EPUB = 12;
 }
 
 message EmptyOptions {}
@@ -210,6 +211,30 @@ message ChapterPreview {
   uint32 omitted_assets = 5;
 }
 
+message ComicPage {
+  string path = 1;
+  string member = 2;
+  string chapter = 3;
+}
+
+message ComicBook {
+  repeated ComicPage pages = 1;
+  string title = 2;
+  string author = 3;
+  string language = 4;
+  bool rtl = 5;
+  bool spread = 6;
+  bool split_wide = 7;
+  uint32 jpeg_quality = 8;
+  uint32 max_width = 9;
+  string publisher = 10;
+  string description = 11;
+}
+
+message ComicOptions {
+  map<string, ComicBook> books = 1;
+}
+
 message TaskOptions {
   oneof kind {
     EmptyOptions empty = 1;
@@ -219,6 +244,7 @@ message TaskOptions {
     ChineseConvertOptions chinese_convert = 5;
     EditMetadataOptions edit_metadata = 6;
     TypesetOptions typeset = 7;
+    ComicOptions create_comic_epub = 8;
   }
 }
 

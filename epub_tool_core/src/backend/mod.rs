@@ -1,3 +1,4 @@
+pub(crate) mod comic;
 pub(crate) mod epub;
 #[cfg(feature = "font")]
 pub(crate) mod font;
@@ -39,7 +40,6 @@ impl TaskUpdate {
         }
     }
 
-    #[cfg(any(feature = "font", test))]
     pub fn progress(message: impl Into<String>, file_progress: f64) -> Self {
         Self {
             message: message.into(),
@@ -145,7 +145,11 @@ pub(crate) fn run(
     let mut outputs = Vec::new();
     let mut errors = Vec::new();
     let mut skipped = Vec::new();
-    let mut typeset_paths = (request.task_type == TaskType::Typeset).then(|| TypesetPaths {
+    let mut batch_paths = matches!(
+        request.task_type,
+        TaskType::Typeset | TaskType::CreateComicEpub
+    )
+    .then(|| BatchPaths {
         inputs: request.input_files.iter().map(PathBuf::as_path).collect(),
         outputs: HashSet::new(),
     });
@@ -173,7 +177,7 @@ pub(crate) fn run(
             input,
             &output,
             &output_suffix,
-            typeset_paths.as_mut(),
+            batch_paths.as_mut(),
             config,
             log_path,
             request,
@@ -285,28 +289,26 @@ pub(crate) fn run(
     Ok(result)
 }
 
-struct TypesetPaths<'a> {
+struct BatchPaths<'a> {
     inputs: HashSet<&'a Path>,
     outputs: HashSet<PathBuf>,
 }
 
-impl TypesetPaths<'_> {
-    fn reserve(&mut self, output: &Path) -> Result<(), String> {
+impl BatchPaths<'_> {
+    fn reserve(&mut self, output: &Path, comic: bool) -> Result<(), String> {
         // Protect skipped inputs and missing draft sources too. Existing paths
         // can also alias through case folding, Unicode normalization or links.
         let exists = output.exists();
         let alias = |path: &Path| same_file::is_same_file(path, output).unwrap_or(false);
         if self.inputs.contains(output) || (exists && self.inputs.iter().copied().any(alias)) {
-            return Err(format!(
-                "简排输出与本批次输入文件冲突：{}",
-                output.display()
-            ));
+            return Err(format!("输出与本批次输入文件冲突：{}", output.display()));
         }
         if self.outputs.contains(output)
             || (exists && self.outputs.iter().map(PathBuf::as_path).any(alias))
         {
             return Err(format!(
-                "本批次已有同名简排输出，请修改输入文件名：{}",
+                "本批次已有同名{}输出，请修改输入文件名：{}",
+                if comic { "漫画" } else { "简排" },
                 output.display()
             ));
         }
@@ -321,7 +323,7 @@ fn run_file(
     input: &Path,
     output: &Path,
     output_suffix: &str,
-    typeset_paths: Option<&mut TypesetPaths<'_>>,
+    batch_paths: Option<&mut BatchPaths<'_>>,
     config: &EngineConfig,
     log_path: &Path,
     request: &TaskSpec,
@@ -330,13 +332,16 @@ fn run_file(
     emit: &mut dyn FnMut(TaskEvent) -> Result<(), String>,
 ) -> Result<TaskOutcome, String> {
     let options = &request.options;
-    if input
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_none_or(|extension| {
-            !(extension.eq_ignore_ascii_case("epub")
-                || (task.task_type() == TaskType::Typeset && extension.eq_ignore_ascii_case("txt")))
-        })
+    let comic = task.task_type() == TaskType::CreateComicEpub;
+    if !comic
+        && input
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_none_or(|extension| {
+                !(extension.eq_ignore_ascii_case("epub")
+                    || (task.task_type() == TaskType::Typeset
+                        && extension.eq_ignore_ascii_case("txt")))
+            })
     {
         return Err(if task.task_type() == TaskType::Typeset {
             "书籍简排仅支持 .txt 或 .epub 文件"
@@ -347,14 +352,16 @@ fn run_file(
     }
     // A stored edit contains the entire book even if Android evicted the source.
     let has_book = matches!(options, TaskOptions::Typeset(o) if o.edited_book(input).is_some());
-    if !input.is_file() && !(has_book && matches!(input.try_exists(), Ok(false))) {
+    if !(input.is_file() || comic && input.is_dir())
+        && !(has_book && matches!(input.try_exists(), Ok(false)))
+    {
         return Err(format!("EPUB文件不存在: {}", input.display()));
     }
     if input_has_output_suffix(input, output_suffix) {
         return Ok(TaskOutcome::Skip);
     }
-    if let Some(paths) = typeset_paths {
-        paths.reserve(output)?;
+    if let Some(paths) = batch_paths {
+        paths.reserve(output, comic)?;
     }
     let last_file_progress = std::cell::Cell::new(0.0);
     let update_error = std::cell::RefCell::new(None);
@@ -391,7 +398,7 @@ fn run_file(
             *update_error.borrow_mut() = Some(error);
         }
     };
-    let mut workspace = if task.task_type() == TaskType::Typeset {
+    let mut workspace = if comic || task.task_type() == TaskType::Typeset {
         epub::EpubWorkspace::empty(config.temp_dir())
     } else {
         epub::EpubWorkspace::load(input, config.temp_dir(), |message| {
@@ -447,6 +454,7 @@ fn task_for(task_type: TaskType) -> Option<Box<dyn EpubTask>> {
         TaskType::ImageCompress => Some(Box::new(image::image_compress::task())),
         TaskType::ImageToWebp => Some(Box::new(image::image_to_webp::task())),
         TaskType::WebpToImg => Some(Box::new(image::webp_to_img::task())),
+        TaskType::CreateComicEpub => Some(Box::new(comic::ComicTask)),
         TaskType::Typeset => Some(Box::new(typeset::TypesetTask)),
         TaskType::EditMetadata => Some(Box::new(EditMetadataTask)),
         TaskType::ChineseConvert => Some(Box::new(ChineseConvertTask)),
@@ -458,10 +466,13 @@ fn output_path(input: &Path, output_dir: Option<&Path>, suffix: &str) -> Result<
         .map(Path::to_path_buf)
         .or_else(|| input.parent().map(Path::to_path_buf))
         .ok_or_else(|| format!("无法确定输出目录: {}", input.display()))?;
-    let stem = input
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .ok_or_else(|| format!("无效 EPUB 文件名: {}", input.display()))?;
+    let stem = if input.is_dir() {
+        input.file_name()
+    } else {
+        input.file_stem()
+    }
+    .and_then(|stem| stem.to_str())
+    .ok_or_else(|| format!("无效 EPUB 文件名: {}", input.display()))?;
     Ok(parent.join(format!("{stem}{suffix}")))
 }
 
@@ -477,6 +488,7 @@ fn task_label(task_type: TaskType) -> String {
         TaskType::ImageCompress => "图片压缩".to_string(),
         TaskType::ImageToWebp => "图片转 WebP".to_string(),
         TaskType::WebpToImg => "WebP 转图片".to_string(),
+        TaskType::CreateComicEpub => "漫画制作".into(),
         TaskType::Typeset => "书籍简排".into(),
         TaskType::EditMetadata => "元数据编辑".to_string(),
         TaskType::ChineseConvert => "简繁转换".to_string(),

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   typeset?: boolean;
+  comic?: boolean;
   isActive: boolean;
   fileCount: number;
   supportsDirectoryScan: boolean;
@@ -51,7 +52,7 @@ const handleDrop = (event: DragEvent) => {
         </svg>
       </span>
       <div>
-        <h2>{{ (isActive ? "松开以添加 " : "添加 ") + (typeset ? "TXT 或 EPUB" : "EPUB") }}</h2>
+        <h2>{{ (isActive ? "松开以添加 " : "添加 ") + (comic ? "图片、ZIP 或 CBZ" : typeset ? "TXT 或 EPUB" : "EPUB") }}</h2>
         <p class="muted">
           <slot>{{ supportsDirectoryScan ? "可拖入文件或文件夹" : "可多选" }}</slot>
         </p>

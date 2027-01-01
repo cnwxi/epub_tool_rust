@@ -2,7 +2,9 @@
 
 ### 未发布
 
-暂无待发布更新。
+1. **可以把图片和漫画压缩包制作为固定版式 EPUB。**<br>
+   在「漫画制作」中选择散图、ZIP 或 CBZ，桌面还可添加图片目录。可以逐本调整封面、页序和章节，也可以合并成一本。同时开启「拆分横图」和「从右向左阅读」后，横图会先显示右半页。<br>
+   *开发说明*　新增 `create_comic_epub` 任务。共享核心调用方使用 `TaskType::CreateComicEpub` 和 `TaskOptions::CreateComicEpub`，按输入路径提供 `ComicBook`。每本的 `ComicPage` 列表确定阅读顺序，支持混合本地图片与 ZIP 成员。运行时按页处理并复用工作区暂存图片，输出为 `{stem}_create_comic_epub.epub`。已有任务参数无需迁移。
 
 ### 27.1.2
 

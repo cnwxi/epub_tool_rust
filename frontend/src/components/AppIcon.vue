@@ -108,6 +108,7 @@ const icons: Record<string, IconDefinition> = {
   type: {
     paths: ["M4 6V4h11v2", "M9.5 4v16", "M6 20h7", "M14 12v-2h7v2", "M17.5 10v10", "M16 20h3"],
   },
+  comic: { paths: ["M4 3h16v18H4z", "M4 11h16", "M12 11v10", "m4 9 5-4 4 3 3-2 4 3"] },
   typeset: {
     paths: [
       "M4 5h7a2 2 0 0 1 2 2v12H6a2 2 0 0 1-2-2V5Z",

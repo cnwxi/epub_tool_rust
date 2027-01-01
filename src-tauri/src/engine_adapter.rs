@@ -377,6 +377,40 @@ fn task_options(
         (TaskType::Typeset, task_options::Kind::Typeset(options)) => {
             Ok(TaskOptions::Typeset(Box::new(options.clone().into())))
         }
+        (TaskType::CreateComicEpub, task_options::Kind::CreateComicEpub(options)) => {
+            Ok(TaskOptions::CreateComicEpub(
+                options
+                    .books
+                    .iter()
+                    .map(|(key, b)| {
+                        (
+                            key.clone(),
+                            epub_tool_core::ComicBook {
+                                pages: b
+                                    .pages
+                                    .iter()
+                                    .map(|p| epub_tool_core::ComicPage {
+                                        path: p.path.clone(),
+                                        member: p.member.clone(),
+                                        chapter: p.chapter.clone(),
+                                    })
+                                    .collect(),
+                                title: b.title.clone(),
+                                author: b.author.clone(),
+                                language: b.language.clone(),
+                                publisher: b.publisher.clone(),
+                                description: b.description.clone(),
+                                rtl: b.rtl,
+                                spread: b.spread,
+                                split_wide: b.split_wide,
+                                jpeg_quality: b.jpeg_quality,
+                                max_width: b.max_width,
+                            },
+                        )
+                    })
+                    .collect(),
+            ))
+        }
         (TaskType::EditMetadata, task_options::Kind::EditMetadata(options)) => {
             Ok(TaskOptions::EditMetadata(edit_metadata_options(
                 options.cover_path_by_file.clone().into_iter().collect(),
@@ -426,6 +460,7 @@ fn task_type(value: i32) -> Result<TaskType, String> {
         Some(WireTaskType::ImageToWebp) => Ok(TaskType::ImageToWebp),
         Some(WireTaskType::ChineseConvert) => Ok(TaskType::ChineseConvert),
         Some(WireTaskType::Typeset) => Ok(TaskType::Typeset),
+        Some(WireTaskType::CreateComicEpub) => Ok(TaskType::CreateComicEpub),
         Some(WireTaskType::EditMetadata) => Ok(TaskType::EditMetadata),
         _ => Err("任务请求使用了不支持的 taskType".to_string()),
     }
@@ -613,6 +648,11 @@ mod tests {
                 11,
                 json!({"typeset":{"edits":[{"path":"book.txt","book":{"chapters":[{"title":"第一章","text":"正文"}]}}],"fonts":[{"slot":"body","path":"font.ttf"}],"targetKb":2048}}),
             ),
+            (
+                "CREATE_COMIC_EPUB",
+                12,
+                json!({"createComicEpub":{"books":{"book.cbz":{"title":"漫画","rtl":true,"splitWide":true,"pages":[{"path":"book.cbz","member":"01.png"}]}}}}),
+            ),
             ("REFORMAT_EPUB", 1, json!({"empty": {}})),
             ("DECRYPT_EPUB", 2, json!({"empty": {}})),
             ("ENCRYPT_EPUB", 3, json!({"empty": {}})),
@@ -650,6 +690,10 @@ mod tests {
             assert_eq!(wire.task_type, number);
             let task = task_spec(&wire).unwrap();
             assert_eq!(task.task_type.as_str(), name.to_ascii_lowercase());
+            if let TaskOptions::CreateComicEpub(books) = &task.options {
+                assert!(books["book.cbz"].rtl && books["book.cbz"].split_wide);
+                assert_eq!(books["book.cbz"].pages[0].member, "01.png");
+            }
             if let TaskOptions::Image(options) = task.options {
                 assert_eq!(options.png_quantize, Some(false));
                 if number == 7 {

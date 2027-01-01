@@ -19,6 +19,7 @@ pub enum TaskType {
     ImageToWebp,
     ChineseConvert,
     Typeset,
+    CreateComicEpub,
     EditMetadata,
 }
 
@@ -35,6 +36,7 @@ impl TaskType {
             Self::ImageToWebp => "image_to_webp",
             Self::ChineseConvert => "chinese_convert",
             Self::Typeset => "typeset",
+            Self::CreateComicEpub => "create_comic_epub",
             Self::EditMetadata => "edit_metadata",
         }
     }
@@ -104,6 +106,7 @@ pub enum TaskOptions {
         direction: Option<ChineseConversionDirection>,
     },
     Typeset(Box<crate::typeset::TypesetOptions>),
+    CreateComicEpub(BTreeMap<String, crate::ComicBook>),
     EditMetadata(EditMetadataOptions),
 }
 

@@ -75,6 +75,8 @@ pub fn run() {
             commands::files::list_epub_images,
             commands::files::preview_epub_image,
             commands::files::resolve_input_sources,
+            commands::tasks::comic_pages,
+            commands::tasks::comic_preview,
             commands::tasks::read_book,
             commands::tasks::preview_chapter,
             commands::tasks::run_epub_task,

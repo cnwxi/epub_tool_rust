@@ -2571,3 +2571,113 @@ fn typeset_library_includes_unused_assets_and_checks_selection() {
     fs::remove_file(src).unwrap();
     assert!(preview(&key).unwrap_err().contains("恢复源 EPUB"));
 }
+
+#[test]
+fn comic_cbz_rtl_split_and_chapters() {
+    use epub_tool_core::{comic_pages, comic_preview, ComicBook};
+    let dir = TestDirectory::new("comic");
+    let input = dir.path().join("漫画.cbz");
+    let mut archive = ZipWriter::new(fs::File::create(&input).unwrap());
+    let mut bytes = Cursor::new(Vec::new());
+    RgbImage::from_fn(5, 3, |x, _| Rgb([x as u8, 0, 0]))
+        .write_to(&mut bytes, ImageFormat::Png)
+        .unwrap();
+    for name in ["章/1.png", "__MACOSX/junk.png", "章/.DS_Store", "note.txt"] {
+        archive
+            .start_file(name, SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(bytes.get_ref()).unwrap();
+    }
+    archive.finish().unwrap();
+    let mut pages = comic_pages(&input).unwrap();
+    assert_eq!(pages.len(), 1);
+    assert!(comic_preview(&pages[0]).unwrap().starts_with(b"\x89PNG"));
+    let cover = dir.path().join("cover.png");
+    fs::write(&cover, fixture_png(12, 18)).unwrap();
+    pages[0].chapter = "第 1 话 & <续>".into();
+    pages.insert(0, comic_pages(&cover).unwrap().remove(0));
+    let book = ComicBook {
+        pages,
+        title: "A & B".into(),
+        author: "<作者>".into(),
+        language: "ja".into(),
+        rtl: true,
+        spread: true,
+        split_wide: true,
+        ..Default::default()
+    };
+    let options =
+        TaskOptions::CreateComicEpub(BTreeMap::from([(input.display().to_string(), book)]));
+    let (result, events) = run_task(
+        dir.path(),
+        "comic",
+        TaskType::CreateComicEpub,
+        input,
+        options,
+    );
+    assert_event_contract(&events, "comic");
+    assert!(result.ok, "{:?}", result.errors);
+    let output = dir.path().join("漫画_create_comic_epub.epub");
+    let opf = archive_text(&output, "book.opf");
+    roxmltree::Document::parse(&opf).unwrap();
+    for text in [
+        "A &amp; B",
+        "pre-paginated",
+        "cover-image",
+        "page-progression-direction=\"rtl\"",
+        "rendition:page-spread-center",
+    ] {
+        assert!(opf.contains(text), "{opf}")
+    }
+    assert_eq!(opf.matches("<itemref ").count(), 3);
+    assert!(archive_text(&output, "nav.xhtml").contains("pages/2.xhtml\">第 1 话 &amp; &lt;续&gt;"));
+    assert_eq!(
+        archive_bytes(&output, "images/1.png"),
+        fs::read(cover).unwrap()
+    );
+    for (n, w, x) in [(2, 3, 2), (3, 2, 0)] {
+        let image = image::load_from_memory(&archive_bytes(&output, &format!("images/{n}.png")))
+            .unwrap()
+            .to_rgb8();
+        assert_eq!(image.width(), w);
+        assert_eq!(image.get_pixel(0, 0)[0], x);
+    }
+}
+
+#[test]
+fn comic_folder_resizes_and_rejects_invalid_pages() {
+    use epub_tool_core::{comic_pages, ComicBook};
+    let dir = TestDirectory::new("comic-folder");
+    let input = dir.path().join("Book.01");
+    fs::create_dir_all(input.join("chapter")).unwrap();
+    let page = input.join("chapter/1.webp");
+    RgbImage::new(10, 20).save(&page).unwrap();
+    let pages = comic_pages(&input).unwrap();
+    assert_eq!(pages.len(), 1);
+    for bad in [false, true] {
+        if bad {
+            fs::write(&page, b"bad").unwrap()
+        }
+        let book = ComicBook {
+            pages: pages.clone(),
+            title: "Book".into(),
+            language: "zh-CN".into(),
+            max_width: 5,
+            jpeg_quality: 85,
+            ..Default::default()
+        };
+        let options =
+            TaskOptions::CreateComicEpub(BTreeMap::from([(input.display().to_string(), book)]));
+        let (result, _) = run_task(
+            dir.path(),
+            "folder",
+            TaskType::CreateComicEpub,
+            input.clone(),
+            options,
+        );
+        assert_eq!(result.ok, !bad, "{:?}", result.errors);
+        let output = dir.path().join("Book.01_create_comic_epub.epub");
+        assert!(archive_text(&output, "pages/1.xhtml").contains("width=5, height=10"));
+        assert!(archive_bytes(&output, "images/1.jpg").starts_with(&[255, 216]));
+    }
+}

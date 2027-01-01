@@ -36,6 +36,8 @@ impl Default for EngineStatus {
 }
 
 pub trait EngineRuntime: Send + Sync {
+    fn comic_pages(&self, path: PathBuf) -> Result<Vec<epub_tool_core::ComicPage>, String>;
+    fn comic_preview(&self, page: epub_tool_core::ComicPage) -> Result<Vec<u8>, String>;
     fn read_book(
         &self,
         request: epub_tool_core::typeset::ReadBookRequest,
@@ -96,6 +98,16 @@ impl InProcessRuntime {
 }
 
 impl EngineRuntime for InProcessRuntime {
+    fn comic_pages(&self, path: PathBuf) -> Result<Vec<epub_tool_core::ComicPage>, String> {
+        epub_tool_core::comic_pages(&path)
+    }
+    fn comic_preview(&self, page: epub_tool_core::ComicPage) -> Result<Vec<u8>, String> {
+        let _execution = self
+            .execution
+            .lock()
+            .map_err(|_| "进程内 Rust 引擎执行锁已损坏")?;
+        epub_tool_core::comic_preview(&page)
+    }
     fn read_book(
         &self,
         request: epub_tool_core::typeset::ReadBookRequest,
@@ -173,6 +185,61 @@ impl TaskReporter for EventReporter<'_> {
 mod tests {
     use super::{create, EngineStatus};
     use crate::runtime::RuntimeResources;
+
+    #[test]
+    fn comic_staged_image_roundtrip_through_runtime() {
+        use crate::{engine_adapter, engine_protocol::v2 as wire};
+        use std::{
+            fs,
+            time::{SystemTime, UNIX_EPOCH},
+        };
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("comic-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let original = include_bytes!("../../../assets/img/icon.png");
+        let path = crate::runtime::files::staging::stage_reader(
+            &root,
+            "content://provider/1",
+            "comic",
+            &mut original.as_slice(),
+        )
+        .unwrap();
+        let runtime = create(RuntimeResources {
+            opencc_dir: None,
+            ocr_model_dir: None,
+            temp_dir: Some(root.clone()),
+        });
+        let pages = runtime.comic_pages(path.clone()).unwrap();
+        assert!(!runtime.comic_preview(pages[0].clone()).unwrap().is_empty());
+        let key = path.to_string_lossy().to_string();
+        let request:wire::RunTaskRequest=serde_json::from_value(serde_json::json!({
+            "taskId":"comic-runtime","taskType":"TASK_TYPE_CREATE_COMIC_EPUB","inputFiles":[key],
+            "options":{"createComicEpub":{"books":{(key):{"pages":pages,"title":"测试","language":"zh-CN"}}}}
+        })).unwrap();
+        let result = runtime
+            .execute(
+                super::ExecutionRequest {
+                    task: engine_adapter::task_spec(&request).unwrap(),
+                    log_path: root.join("run.log"),
+                    #[cfg(target_os = "android")]
+                    publish_output: Box::new(|path| Ok(path.to_string_lossy().into_owned())),
+                },
+                &mut |_| Ok(()),
+            )
+            .unwrap();
+        assert!(result.ok, "{:?}", result.errors);
+        let output = path.with_file_name("1_create_comic_epub.epub");
+        let epub_tool_core::CoverPreview::Image(cover) =
+            epub_tool_core::read_epub_cover(&output, original.len() as u64).unwrap()
+        else {
+            panic!("missing comic cover")
+        };
+        assert_eq!(cover.as_slice(), original.as_slice());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn typeset_wire_roundtrip_through_runtime() {

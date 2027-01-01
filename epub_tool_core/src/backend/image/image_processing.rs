@@ -233,7 +233,11 @@ fn convert_image(
     }
 }
 
-fn encode_image(image: &DynamicImage, format: ImageFormat, quality: u8) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_image(
+    image: &DynamicImage,
+    format: ImageFormat,
+    quality: u8,
+) -> Result<Vec<u8>, String> {
     let mut output = Cursor::new(Vec::new());
     if format == ImageFormat::Jpeg {
         let rgb = image.to_rgb8();

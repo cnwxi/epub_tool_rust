@@ -90,6 +90,30 @@ fn truncate_task_log_message(message: &mut String) {
 }
 
 #[tauri::command]
+pub async fn comic_pages(
+    services: State<'_, RuntimeServices>,
+    path: String,
+) -> Result<Vec<epub_tool_core::ComicPage>, String> {
+    let engine = services.engine();
+    tauri::async_runtime::spawn_blocking(move || engine.comic_pages(path.into()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn comic_preview(
+    services: State<'_, RuntimeServices>,
+    page: epub_tool_core::ComicPage,
+) -> Result<tauri::ipc::Response, String> {
+    let engine = services.engine();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.comic_preview(page).map(tauri::ipc::Response::new)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn read_book(
     services: State<'_, RuntimeServices>,
     request: EngineRequest,

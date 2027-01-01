@@ -7,6 +7,8 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 
+import ComicPanel from "./components/ComicPanel.vue";
+import { previewFiles, comicExtensions, looseImage, newComic, validComic, type ComicPage, type ComicBook } from "./composables/comic";
 import MetadataFields from "./components/MetadataFields.vue";
 import { formatOpfXml } from "./composables/formatOpfXml";
 import TypesetBookPanel from "./components/TypesetBookPanel.vue";
@@ -87,6 +89,7 @@ const wireTaskTypeByTask: Record<TaskType, WireTaskType> = {
   image_to_webp: "TASK_TYPE_IMAGE_TO_WEBP",
   chinese_convert: "TASK_TYPE_CHINESE_CONVERT",
   typeset: "TASK_TYPE_TYPESET",
+  create_comic_epub: "TASK_TYPE_CREATE_COMIC_EPUB",
   edit_metadata: "TASK_TYPE_EDIT_METADATA",
 };
 
@@ -389,6 +392,8 @@ const progress = ref(0);
 const taskRunning = ref(false);
 const outputError = ref("");
 let cachePruneTimer = 0;
+const comicBusy = ref(false);
+const comicError = ref("");
 const studio = useTypeset();
 watch(() => taskFilesByType.value.typeset.map(file => file.path), paths => studio.discardRemoved(paths));
 const retainedCachePaths = (): string[] => {
@@ -396,6 +401,7 @@ const retainedCachePaths = (): string[] => {
   for (const queue of Object.values(taskFilesByType.value)) {
     for (const item of queue) {
       retained.add(item.path);
+      item.comic?.pages.forEach(page => retained.add(page.path));
       if (item.coverPath) {
         retained.add(item.coverPath);
       }
@@ -414,7 +420,7 @@ const retainedCachePaths = (): string[] => {
 };
 const pruneCachedFiles = async () => {
   const drafts = studio.drafts.state;
-  if (!isTauriRuntime() || taskRunning.value || !drafts.ready || drafts.pending || drafts.error) {
+  if (!isTauriRuntime() || comicBusy.value || taskRunning.value || !drafts.ready || drafts.pending || drafts.error) {
     return;
   }
   try {
@@ -712,6 +718,7 @@ const canRunTask = computed(
     !taskRunning.value
     && !outputBusy.value
     && !(activeTask.value === "typeset" && studio.busy.value)
+    && !(activeTask.value === "create_comic_epub" && (comicBusy.value || files.value.some(f => !validComic(f.comic))))
     && !isViewingFontLoad.value
     && files.value.length > 0
     && !(activeTask.value === "edit_metadata" && files.value.some((file) => file.metadataStatus === "loading" || file.metadataStatus === "error" || file.metadata.pending || file.metadata.xmlError))
@@ -739,6 +746,7 @@ const commandSummary = computed(() => {
   if (files.value.length === 0) {
     return "等待添加文件";
   }
+  if (activeTask.value === "create_comic_epub") return `${files.value.length} 本漫画 · ${taskStatus.value}`;
   return `${files.value.length} 个文件 · ${taskStatus.value}`;
 });
 
@@ -766,6 +774,7 @@ const activeTitle = computed(() => {
       return "图片转 WebP";
     case "chinese_convert":
       return "简繁转换";
+    case "create_comic_epub": return "漫画制作";
     case "typeset":
       return "书籍简排";
     case "edit_metadata":
@@ -1036,7 +1045,7 @@ const dismissUpdateNotice = () => {
   updateNoticeVisible.value = false;
 };
 
-const queuePaths = (paths: string[]) => {
+const queuePaths = (paths: string[], comic?: ComicBook) => {
   const hadSelectedFile = files.value.some(
     (item) => item.path === selectedFilePath.value,
   );
@@ -1044,14 +1053,14 @@ const queuePaths = (paths: string[]) => {
   const addedPaths: string[] = [];
   const valid = paths
     .map((path) => path.trim())
-    .filter((path) => path.toLowerCase().endsWith(".epub") || (activeTask.value === "typeset" && /\.txt$/i.test(path)));
+    .filter((path) => comic || path.toLowerCase().endsWith(".epub") || (activeTask.value === "typeset" && /\.txt$/i.test(path)));
 
   for (const path of valid) {
     if (files.value.some((item) => item.path === path)) {
       continue;
     }
     files.value.push({
-      path,
+      comic, path,
       name: path.split(/[\\/]/).pop() ?? path,
       fontFamilies: [],
       selectedFontFamilies: [],
@@ -1087,12 +1096,91 @@ const queuePaths = (paths: string[]) => {
   }
 };
 
+const previewComicFiles = (files: File[]) => {
+  const pages = files.filter(file => looseImage.test(file.name)).map(file => {
+    const page = { path: file.name, member: "", chapter: "" };
+    previewFiles.set(page, file);
+    return page;
+  });
+  comicError.value = "浏览器模式仅预览散图，处理压缩包和生成 EPUB 请使用应用。";
+  if (pages.length) {
+    const book = newComic(pages[0].path, pages);
+    queuePaths([pages[0].path], book);
+  }
+};
+
+const importComics = async (sources: string[], appendTo?: ComicBook) => {
+  if (comicBusy.value || taskRunning.value) return;
+  comicBusy.value = true;
+  comicError.value = "";
+  const errors: string[] = [];
+  const loose: ComicPage[] = [];
+  const add = (path: string, book: ComicBook) => {
+    if (activeTask.value !== "create_comic_epub") return;
+    if (appendTo) {
+      for (const page of book.pages) appendTo.pages.push(page);
+    } else if (files.value.some(f => f.path === path)) {
+      errors.push("已在队列中，请使用「追加素材」添加到本书。");
+    } else {
+      queuePaths([path], book);
+    }
+  };
+  try {
+    for (const source of sources) {
+      try {
+        const path = isMobile.value ? await stageSourceForTask(source, "comic") : source;
+        if (looseImage.test(path)) {
+          loose.push({ path, member: "", chapter: "" });
+        } else {
+          const pages = await invoke<ComicPage[]>("comic_pages", { path });
+          add(path, newComic(path, pages, !pages[0].member));
+        }
+      } catch (error) {
+        errors.push(String(error));
+      }
+    }
+    if (loose.length) {
+      const book = newComic(loose[0].path, loose);
+      add(loose[0].path, book);
+    }
+  } finally {
+    comicError.value = errors.join(" · ");
+    comicBusy.value = false;
+    scheduleCachePrune();
+  }
+};
+
+const appendComic = async () => {
+  const book = selectedFile.value?.comic;
+  if (!book) return;
+  if (!isTauriRuntime()) {
+    comicError.value = "追加素材请使用应用。";
+    return;
+  }
+  const selected = await open({ multiple: true, filters: [{ name: "漫画素材", extensions: comicExtensions }] });
+  if (selected) await importComics(Array.isArray(selected) ? selected : [selected], book);
+};
+
+const mergeComics = () => {
+  const target = selectedFile.value;
+  if (!target?.comic) return;
+  const pages: ComicPage[] = [];
+  for (const file of files.value) {
+    if (!file.comic) continue;
+    file.comic.pages[0].chapter ||= file.comic.title;
+    for (const page of file.comic.pages) pages.push(page);
+  }
+  target.comic.pages = pages;
+  files.value = [target];
+};
+
 const resolveAndQueuePaths = async (paths: string[]) => {
   const normalized = paths.map((path) => path.trim()).filter(Boolean);
   if (normalized.length === 0) {
     return;
   }
 
+  if (activeTask.value === "create_comic_epub") return importComics(normalized);
   if (isTauriRuntime()) {
     const resolved = await resolveInputSources(normalized, activeTask.value === "typeset");
     queuePaths(resolved);
@@ -1111,7 +1199,7 @@ const pickFiles = async () => {
   const selected = await open({
     multiple: true,
     directory: false,
-    filters: activeTask.value === "typeset" ? [{name: "书籍", extensions: ["epub", "txt"]}] : [{ name: "EPUB", extensions: ["epub"] }],
+    filters: activeTask.value === "create_comic_epub" ? [{name: "漫画素材", extensions: comicExtensions}] : activeTask.value === "typeset" ? [{name: "书籍", extensions: ["epub", "txt"]}] : [{ name: "EPUB", extensions: ["epub"] }],
   });
   if (selected == null) {
     return;
@@ -1131,6 +1219,7 @@ const scanInputDirectory = async () => {
   });
 
   if (typeof selected === "string") {
+    if (activeTask.value === "create_comic_epub") return importComics([selected]);
     const found = await collectEpubFiles(selected, activeTask.value === "typeset");
     queuePaths(found);
   }
@@ -1227,7 +1316,8 @@ const handleBrowserFiles = (event: Event) => {
   if (!input.files) {
     return;
   }
-  queuePaths(Array.from(input.files).map((file) => file.name));
+  if (activeTask.value === "create_comic_epub") previewComicFiles(Array.from(input.files));
+  else queuePaths(Array.from(input.files).map((file) => file.name));
   input.value = "";
 };
 
@@ -1236,6 +1326,7 @@ const handleDropZoneFiles = (droppedFiles: File[]) => {
     return;
   }
 
+  if (activeTask.value === "create_comic_epub") return previewComicFiles(droppedFiles);
   queuePaths(droppedFiles.map((file) => file.name));
 };
 
@@ -1501,6 +1592,8 @@ const buildRequest = (taskType: TaskType, requestId: string): TaskRequest => {
     runTask.options = {
       chineseConvert: { direction: newTaskSettings.value.chineseDirection },
     };
+  } else if (taskType === "create_comic_epub") {
+    runTask.options = { createComicEpub: { books: Object.fromEntries(taskFiles.map(f => [f.path, f.comic!])) } };
   } else if (taskType === "typeset") {
     runTask.options = { typeset: studio.options(taskFiles.map(file => file.path)) };
   } else if (taskType === "edit_metadata") {
@@ -2210,13 +2303,15 @@ onBeforeUnmount(() => {
           </section>
 
           <template v-if="isTaskSection">
-            <DropZone :typeset="activeTask === 'typeset'" :supports-directory-scan="platformCapabilities.supportsDirectoryScan" :is-active="dragActive"
+            <DropZone :comic="activeTask === 'create_comic_epub'" :typeset="activeTask === 'typeset'" :supports-directory-scan="platformCapabilities.supportsDirectoryScan" :is-active="dragActive"
               :file-count="files.length" @drag-state="dragActive = $event" @drop-files="handleDropZoneFiles"
               @pick-files="pickFiles" @scan-directory="scanInputDirectory" @clear="clearFiles">
-              <template v-if="activeTask === 'decrypt_epub'">仅还原文件名与资源引用，不支持 DRM 解密。</template>
+              <template v-if="activeTask === 'create_comic_epub'">{{ comicBusy ? '正在整理漫画页面…' : '每次选择的散图合为一本，压缩包' + (isMobile ? '' : '和目录') + '各自成书。首图作为封面。' }}</template>
+              <template v-else-if="activeTask === 'decrypt_epub'">仅还原文件名与资源引用，不支持 DRM 解密。</template>
               <template v-else-if="activeTask === 'encrypt_epub'">仅混淆文件名与资源引用。</template>
               <template v-else-if="activeTask === 'typeset'">EPUB 自动保留封面和纯图片页。正文中的图片请从原书素材库添加。请保留源书。</template>
             </DropZone>
+            <p v-if="activeTask === 'create_comic_epub' && comicError" role="alert" class="status-tag error">{{ comicError }}</p>
 
             <section class="task-command-bar" aria-label="输出与执行">
               <div class="task-command-status">
@@ -2285,9 +2380,9 @@ onBeforeUnmount(() => {
                 <article class="panel content-animated-block">
                   <div class="panel-head">
                     <div>
-                      <h2>文件队列</h2>
+                      <h2>{{ activeTask === 'create_comic_epub' ? '漫画队列' : '文件队列' }}</h2>
                     </div>
-                    <span class="status-tag">{{ files.length }} 个文件</span>
+                    <span class="status-tag">{{ files.length }} {{ activeTask === 'create_comic_epub' ? '本漫画' : '个文件' }}</span>
                   </div>
 
                   <div class="file-table">
@@ -2298,7 +2393,8 @@ onBeforeUnmount(() => {
                       :class="{ active: file.path === selectedFilePath }">
                       <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
                         <span class="file-row-head">
-                          <strong>{{ file.name }}</strong>
+                          <strong>{{ file.comic?.title || file.name }}</strong>
+                          <span v-if="file.comic" class="status-tag">{{ file.comic.pages.length }} 张</span>
                           <span v-if="activeTask === 'edit_metadata' && file.metadata.xmlError" class="status-tag error">请检查 OPF</span>
                           <span v-if="file.path === selectedFilePath" class="status-tag current">当前</span>
                           <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="status-tag">
@@ -2315,6 +2411,8 @@ onBeforeUnmount(() => {
                   </div>
                 </article>
 
+                <ComicPanel v-if="selectedFile?.comic" :key="selectedFile.path" :book="selectedFile.comic"
+                  :running="taskRunning || comicBusy" :can-merge="files.length > 1" @merge="mergeComics" @append="appendComic" />
                 <article v-if="activeTask === 'edit_metadata'" class="panel metadata-panel content-animated-block">
                   <div class="panel-head">
                     <h2 id="metadata-heading">书籍元数据</h2>
@@ -2621,5 +2719,5 @@ onBeforeUnmount(() => {
       </main>
     </div>
   </div>
-  <input ref="browserFileInput" :accept="activeTask === 'typeset' ? '.epub,.txt' : '.epub'" hidden multiple type="file" @change="handleBrowserFiles" />
+  <input ref="browserFileInput" :accept="activeTask === 'create_comic_epub' ? '.jpg,.jpeg,.png,.webp' : activeTask === 'typeset' ? '.epub,.txt' : '.epub'" hidden multiple type="file" @change="handleBrowserFiles" />
 </template>

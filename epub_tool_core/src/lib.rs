@@ -28,6 +28,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub use backend::comic::{comic_pages, comic_preview, ComicBook, ComicPage};
 pub use task::{
     ChineseConversionDirection, EditMetadataOptions, FileIssue, FontTaskOptions, ImageTaskOptions,
     OcrCharPolicy, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskSummary, TaskType,

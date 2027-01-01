@@ -185,7 +185,7 @@ impl EpubTask for TypesetTask {
     }
 }
 
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     text.chars()
         .filter(|c| {
             matches!(c, '\n' | '\t' | '\r') || (*c >= ' ' && *c < '\u{fffe}') || *c > '\u{ffff}'

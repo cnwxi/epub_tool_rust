@@ -61,12 +61,19 @@ pub fn stage_reader(
     reader: &mut impl Read,
 ) -> Result<PathBuf, String> {
     let mut prefix = Vec::new();
-    let extension = if matches!(extension, "book" | "font" | "image") {
+    let extension = if matches!(extension, "book" | "font" | "image" | "comic") {
         reader
             .take(12)
             .read_to_end(&mut prefix)
             .map_err(|e| e.to_string())?;
+        let extension = if extension == "comic" && !prefix.starts_with(b"PK\x03\x04") {
+            "image"
+        } else {
+            extension
+        };
         match extension {
+            "comic" if source.to_ascii_lowercase().ends_with(".cbz") => "cbz",
+            "comic" => "zip",
             "book" if prefix.starts_with(b"PK\x03\x04") => "epub",
             "book" => "txt",
             "font" if prefix.starts_with(b"OTTO") => "otf",
@@ -118,6 +125,27 @@ mod tests {
     impl Drop for Scratch {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn comic_staging_recognizes_opaque_uris() {
+        let dir = Scratch::new();
+        for (bytes, ext) in [
+            (b"PK\x03\x04data".as_slice(), "zip"),
+            (b"\x89PNG\r\n\x1a\n", "png"),
+            (b"\xff\xd8\xff", "jpg"),
+            (b"RIFF1234WEBPdata", "webp"),
+        ] {
+            let staged = stage_reader(
+                &dir.0,
+                "content://provider/34",
+                "comic",
+                &mut Cursor::new(bytes),
+            )
+            .unwrap();
+            assert_eq!(staged.extension().unwrap(), ext);
+            assert_eq!(fs::read(staged).unwrap(), bytes);
         }
     }
 
