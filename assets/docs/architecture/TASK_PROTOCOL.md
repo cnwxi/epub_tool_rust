@@ -62,7 +62,7 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 - 图片压缩：`imageCompress.jpegQuality`、`webpQuality`、`pngToJpg`、`pngQuantize`
 - 图片格式转换：`imageConversion.quality`、`pngQuantize`
 - 简繁转换：`chineseConvert.direction`，值为 `s2t` 或 `t2s`
-- 元数据编辑：`editMetadata.metadataByFile`，按输入 EPUB 路径提供独立字段，`readBook.action = "metadata"` 返回原始 `metadataXml` 和按文档顺序排列的 `metadataEntries`。编辑时保留原顺序，以 `removed` 标记删除，新增条目追加到末尾；`duokanEnabled` 可启用多看主标识符及正文字体声明，`duokanBookId` 可覆盖沿用的原标识符值；封面可选使用 `editMetadata.coverPathByFile`。
+- 元数据编辑：`editMetadata.metadataByFile`，按输入 EPUB 路径提供独立字段，`readBook.action = "metadata"` 返回完整 `opfXml`、读取时的 `originalOpfXml`、原始 `metadataXml` 和按文档顺序排列的 `metadataEntries`。`parse_opf` 校验完整 OPF 并刷新结构化字段，`preview_opf` 用相同核心编辑规则生成结构化字段的 XML 预览。完整 XML 与 OPF 读取基线必须一致，导出使用最后一次有效的完整 OPF；`duokanEnabled` 可启用多看主标识符及正文字体声明，`duokanBookId` 可覆盖沿用的原标识符值；封面可选使用 `editMetadata.coverPathByFile`。
 
 `targetFontFamiliesByFile` 的 map value 是 `FontFamilies`，JSON 形式为 `{ "values": ["Family"] }`。任务类型和 option kind 不匹配时 adapter 直接拒绝请求，不让无效组合进入核心。
 

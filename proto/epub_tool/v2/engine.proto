@@ -90,6 +90,8 @@ message Book {
   string metadata_xml = 13;
   bool duokan_enabled = 14;
   string duokan_book_id = 15;
+  string opf_xml = 16;
+  string original_opf_xml = 17;
 }
 
 message BookEdit {

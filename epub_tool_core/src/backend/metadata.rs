@@ -78,9 +78,31 @@ pub(crate) fn read(doc: &Document<'_>) -> Book {
     }
 }
 
+fn validate_package(doc: &Document<'_>) -> Result<(), String> {
+    let root = doc.root_element();
+    if !root.has_tag_name("package")
+        || root
+            .children()
+            .filter(|n| n.has_tag_name("metadata"))
+            .count()
+            != 1
+    {
+        return Err("OPF 必须包含 package 根节点和唯一的 metadata 子节点".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_opf(xml: String) -> Result<Book, String> {
+    let doc = Document::parse(&xml).map_err(|error| error.to_string())?;
+    validate_package(&doc)?;
+    let mut book = read(&doc);
+    book.opf_xml = xml;
+    Ok(book)
+}
+
 fn apply_duokan(xml: &str, book: &Book) -> Result<String, String> {
     if !book.duokan_enabled {
-        return Ok(xml.to_owned());
+        return remove_duokan(xml, &book.original_opf_xml);
     }
     let doc = Document::parse(xml).map_err(|e| e.to_string())?;
     let package = doc.root_element();
@@ -181,6 +203,106 @@ fn apply_duokan(xml: &str, book: &Book) -> Result<String, String> {
     Ok(output)
 }
 
+fn remove_duokan(xml: &str, original: &str) -> Result<String, String> {
+    if original.is_empty() {
+        return Ok(xml.to_owned());
+    }
+    let original_doc = Document::parse(original).map_err(|error| error.to_string())?;
+    let original_package = original_doc.root_element();
+    let Some(original_meta) = original_package
+        .children()
+        .find(|node| node.has_tag_name("metadata"))
+    else {
+        return Ok(xml.to_owned());
+    };
+    let original_unique = original_package
+        .attribute("unique-identifier")
+        .unwrap_or_default();
+    let original_identifier = original_meta.children().find(|node| {
+        node.has_tag_name((DC, "identifier")) && node.attribute("id") == Some(original_unique)
+    });
+    let Some(original_identifier) = original_identifier else {
+        return Ok(xml.to_owned());
+    };
+
+    let doc = Document::parse(xml).map_err(|error| error.to_string())?;
+    let package = doc.root_element();
+    let meta = package
+        .children()
+        .find(|node| node.has_tag_name("metadata"))
+        .ok_or("OPF 缺少 metadata 节点")?;
+    let identifier = meta.children().find(|node| {
+        node.has_tag_name((DC, "identifier")) && node.attribute("id") == Some("duokan-book-id")
+    });
+    let mut edits = Vec::new();
+    if let Some(attr) = package.attribute_node("unique-identifier") {
+        edits.push((attr.range_value(), original_unique.to_owned()));
+    }
+    if let Some(identifier) = identifier {
+        if let Some(original_id) = original_identifier.attribute("id") {
+            if let Some(attr) = identifier.attribute_node("id") {
+                edits.push((attr.range_value(), original_id.to_owned()));
+            }
+        } else if let Some(attr) = identifier.attribute_node("id") {
+            let mut range = attr.range();
+            if xml[..range.start].ends_with(' ') {
+                range.start -= 1;
+            }
+            edits.push((range, String::new()));
+        }
+        let current_text = identifier.first_child().filter(|node| node.is_text());
+        let original_text = original_identifier.text().unwrap_or_default();
+        if let Some(text) = current_text {
+            if text.text().unwrap_or_default() != original_text {
+                edits.push((text.range(), escape(original_text)));
+            }
+        }
+    }
+    let original_font = original_meta.children().find(|node| {
+        node.has_tag_name("meta")
+            && (node.attribute("name") == Some("duokan-body-font")
+                || node.attribute("property") == Some("duokan-body-font"))
+    });
+    let current_font = meta.children().find(|node| {
+        node.has_tag_name("meta")
+            && (node.attribute("name") == Some("duokan-body-font")
+                || node.attribute("property") == Some("duokan-body-font"))
+    });
+    if let Some(current) = current_font {
+        if let Some(original) = original_font {
+            for key in ["name", "property", "content"] {
+                match (current.attribute_node(key), original.attribute(key)) {
+                    (Some(current_attr), Some(value)) if current_attr.value() != value => {
+                        edits.push((current_attr.range_value(), escape(value)))
+                    }
+                    (Some(current_attr), None) => {
+                        let mut range = current_attr.range();
+                        if xml[..range.start].ends_with(' ') {
+                            range.start -= 1;
+                        }
+                        edits.push((range, String::new()));
+                    }
+                    (None, Some(value)) => {
+                        let close =
+                            xml[current.range()].rfind('>').unwrap() + current.range().start;
+                        edits.push((close..close, format!(" {key}=\"{}\"", escape(value))));
+                    }
+                    _ => {}
+                }
+            }
+        } else {
+            edits.push((current.range(), String::new()));
+        }
+    }
+    edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    let mut output = xml.to_owned();
+    for (range, replacement) in edits {
+        output.replace_range(range, &replacement);
+    }
+    Document::parse(&output).map_err(|error| error.to_string())?;
+    Ok(output)
+}
+
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -190,7 +312,22 @@ fn escape(text: &str) -> String {
 }
 
 pub(crate) fn update(xml: &str, book: &Book) -> Result<String, String> {
+    if !book.original_opf_xml.is_empty() {
+        if xml != book.original_opf_xml {
+            return Err("OPF 与读取时不一致，请重新加载书籍".into());
+        }
+        if book.metadata_xml.is_empty() || book.opf_xml != book.original_opf_xml {
+            let doc = Document::parse(&book.opf_xml).map_err(|error| error.to_string())?;
+            validate_package(&doc)?;
+            return Ok(book.opf_xml.clone());
+        }
+    }
+    preview(book, xml)
+}
+
+pub(crate) fn preview(book: &Book, xml: &str) -> Result<String, String> {
     let doc = Document::parse(xml).map_err(|e| e.to_string())?;
+    validate_package(&doc)?;
     let meta = doc
         .root_element()
         .children()
@@ -301,4 +438,28 @@ pub(crate) fn update(xml: &str, book: &Book) -> Result<String, String> {
     }
     Document::parse(&output).map_err(|e| e.to_string())?;
     apply_duokan(&output, book)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disabling_duokan_restores_the_original_identifier_and_font() {
+        let original = r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book">original-id</dc:identifier><meta name="duokan-body-font" content="CUSTOM"/></metadata><manifest/><spine/></package>"#;
+        let mut enabled = parse_opf(original.to_owned()).unwrap();
+        enabled.original_opf_xml = original.to_owned();
+        enabled.duokan_enabled = true;
+        enabled.duokan_book_id = "duokan-id".to_owned();
+        let duokan_xml = preview(&enabled, original).unwrap();
+        assert!(duokan_xml.contains(r#"unique-identifier="duokan-book-id""#));
+        assert!(duokan_xml.contains(r#"id="duokan-book-id">duokan-id"#));
+        assert!(duokan_xml.contains(r#"content="DK-SONGTI""#));
+
+        let mut disabled = parse_opf(duokan_xml.clone()).unwrap();
+        disabled.original_opf_xml = original.to_owned();
+        disabled.duokan_enabled = false;
+        let restored = preview(&disabled, &duokan_xml).unwrap();
+        assert_eq!(restored, original);
+    }
 }

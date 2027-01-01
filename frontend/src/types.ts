@@ -33,6 +33,15 @@ export interface AndroidOutputDirectory {
 }
 export type TaskOutputDirectoryMap = Record<TaskType, string | AndroidOutputDirectory>;
 
+export interface MetadataBook {
+  metadataXml: string;
+  metadataEntries: Required<MetadataEntryJson>[];
+  duokanEnabled: boolean;
+  duokanBookId: string;
+  opfXml: string;
+  originalOpfXml: string;
+}
+
 export interface QueuedFile {
   path: string;
   name: string;
@@ -42,7 +51,13 @@ export interface QueuedFile {
   fontLoadError: string;
   coverPath: string;
   coverPreviewUrl: string;
-  metadata: { metadataXml: string; metadataEntries: Required<MetadataEntryJson>[]; duokanEnabled: boolean; duokanBookId: string };
+  metadata: MetadataBook & {
+    xmlDraft: string;
+    xmlError: string;
+    pending: boolean;
+    revision: number;
+    source: "fields" | "xml" | "sync";
+  };
   originalEntryCount: number;
   metadataStatus: "idle" | "loading" | "loaded" | "error";
   originalCoverPreviewUrl: string;

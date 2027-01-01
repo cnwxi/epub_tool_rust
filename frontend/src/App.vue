@@ -8,6 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 
 import MetadataFields from "./components/MetadataFields.vue";
+import { formatOpfXml } from "./composables/formatOpfXml";
 import TypesetBookPanel from "./components/TypesetBookPanel.vue";
 import TypesetPanel from "./components/TypesetPanel.vue";
 import { useTypeset } from "./composables/useTypeset";
@@ -22,7 +23,7 @@ import { compareVersions, latestFallbackVersion, normalizeVersion } from "./comp
 import { createPersistentState, usePersistentState } from "./composables/usePersistentState";
 import { changeAndroidOutputDirectory } from "./composables/outputDirectory";
 import { isMobileFrontendMode, useTaskBridge } from "./composables/useTaskBridge";
-import { normalizeTaskResult, TASK_TYPES } from "./types";
+import { normalizeTaskResult, TASK_TYPES, type MetadataBook } from "./types";
 import type {
   AppSettings,
   FontDecryptSettings,
@@ -1042,7 +1043,7 @@ const canRunTask = computed(
     && !(activeTask.value === "typeset" && studio.busy.value)
     && !isViewingFontLoad.value
     && files.value.length > 0
-    && !(activeTask.value === "edit_metadata" && files.value.some((file) => file.metadataStatus === "loading" || file.metadataStatus === "error"))
+    && !(activeTask.value === "edit_metadata" && files.value.some((file) => file.metadataStatus === "loading" || file.metadataStatus === "error" || file.metadata.pending || file.metadata.xmlError))
     && !(activeTask.value === "decrypt_font" && !platformCapabilities.value.supportsFontOcr),
 );
 const runButtonLabel = computed(() => {
@@ -1486,7 +1487,7 @@ const queuePaths = (paths: string[]) => {
       fontLoadError: "",
       coverPath: "",
       coverPreviewUrl: "",
-      metadata: { metadataXml: "", metadataEntries: [], duokanEnabled: false, duokanBookId: "" },
+      metadata: { metadataXml: "", metadataEntries: [], duokanEnabled: false, duokanBookId: "", opfXml: "", originalOpfXml: "", xmlDraft: "", xmlError: "", pending: false, revision: 0, source: "fields" },
       originalEntryCount: 0,
       metadataStatus: "idle",
       originalCoverPreviewUrl: "",
@@ -1938,7 +1939,14 @@ const buildRequest = (taskType: TaskType, requestId: string): TaskRequest => {
         ),
         metadataByFile: Object.fromEntries(taskFiles
           .filter(item => item.metadataStatus === "loaded")
-          .map(item => [item.path, item.metadata])),
+          .map(({ path, metadata }) => [path, {
+            originalOpfXml: metadata.originalOpfXml,
+            opfXml: metadata.xmlDraft,
+            duokanEnabled: metadata.duokanEnabled,
+            duokanBookId: metadata.duokanBookId,
+            metadataXml: metadata.metadataXml,
+            metadataEntries: metadata.metadataEntries,
+          }])),
       },
     };
   }
@@ -1980,10 +1988,11 @@ const loadBookMetadata = async (file: QueuedFile) => {
   if (file.metadataStatus !== "idle") return;
   file.metadataStatus = "loading";
   try {
-    const response = await invoke<{ book: QueuedFile["metadata"] }>("read_book", {
+    const response = await invoke<{ book: MetadataBook }>("read_book", {
       request: { protocolVersion: "PROTOCOL_VERSION_V2", requestId: crypto.randomUUID(), readBook: { path: file.path, action: "metadata" } },
     });
-    file.metadata = response.book;
+    const formattedOpf = formatOpfXml(response.book.opfXml);
+    file.metadata = { ...file.metadata, ...response.book, xmlDraft: formattedOpf };
     file.originalEntryCount = file.metadata.metadataEntries.length;
     file.metadataStatus = "loaded";
     try {
@@ -2875,6 +2884,7 @@ activeSection.value = normalizeSectionKey(activeSection.value);
                       <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
                         <span class="file-row-head">
                           <strong>{{ file.name }}</strong>
+                          <span v-if="activeTask === 'edit_metadata' && file.metadata.xmlError" class="file-tag">请检查 OPF</span>
                           <span v-if="file.path === selectedFilePath" class="file-tag">当前</span>
                           <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="file-tag">
                             {{ studio.imagesByPath.get(file.path)?.length }} 张图片

@@ -2,7 +2,7 @@ pub(crate) mod epub;
 #[cfg(feature = "font")]
 pub(crate) mod font;
 pub(crate) mod image;
-mod metadata;
+pub(crate) mod metadata;
 pub(crate) mod text;
 pub(crate) mod typeset;
 pub(crate) mod util;

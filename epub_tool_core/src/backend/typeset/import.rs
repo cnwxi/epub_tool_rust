@@ -723,10 +723,12 @@ impl ChapterReader {
 fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
     let ws = EpubWorkspace::open_for_typesetting(path)?;
     let xml = decode_epub_text(&ws.read_member(&ws.opf_path)?, TextKind::Xml, &ws.opf_path)?;
-    let opf = roxmltree::Document::parse(&xml).map_err(|e| e.to_string())?;
     if metadata_only {
-        return Ok(crate::backend::metadata::read(&opf));
+        let mut book = crate::backend::metadata::parse_opf(xml)?;
+        book.original_opf_xml = book.opf_xml.clone();
+        return Ok(book);
     }
+    let opf = roxmltree::Document::parse(&xml).map_err(|e| e.to_string())?;
     let meta = |name: &str| {
         opf.descendants()
             .filter(|n| n.tag_name().name() == name)
@@ -853,6 +855,16 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
 
 pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
     let path = Path::new(&req.path);
+    if matches!(req.action.as_str(), "parse_opf" | "preview_opf") {
+        let book = req.book.ok_or("缺少 OPF 编辑内容")?;
+        if req.action == "parse_opf" {
+            let mut parsed = crate::backend::metadata::parse_opf(book.opf_xml)?;
+            parsed.original_opf_xml = book.original_opf_xml;
+            return Ok(parsed);
+        }
+        let opf_xml = crate::backend::metadata::preview(&book, &book.opf_xml)?;
+        return crate::backend::metadata::parse_opf(opf_xml);
+    }
     if req.action == "metadata" {
         return epub(path, true);
     }
