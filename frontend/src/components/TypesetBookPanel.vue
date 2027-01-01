@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { chapterRules, type Artwork, type Book, type useTypeset } from "../composables/useTypeset";
+import { chapterRules, type Artwork, type Book, type ImagePlacement, type useTypeset } from "../composables/useTypeset";
 import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v2/engine_pb";
 import { isImagePage, restoreVolumeEdits, volumePaths, wireBook, wireChapter } from "../composables/typesetVolumes";
 import TypesetSection from "./TypesetSection.vue";
@@ -42,6 +42,9 @@ const placement = [
   { value: "after", label: "之后" },
 ];
 
+const epub = computed(() => !!props.path && /\.epub$/i.test(props.path));
+const useLibrary = ref(false);
+const picker = ref<ImagePlacement>();
 const images = computed(() => props.path ? imagesByPath.get(props.path) ?? [] : []);
 const cover = computed(() => images.value.find(image => image.role === "cover"));
 const illustrations = computed(() => images.value.filter(image => image.role !== "cover"));
@@ -52,7 +55,7 @@ const removedCover = computed(() => !!props.path && removedCovers.has(props.path
 function resetCover(remove: boolean) {
   if (!props.path) return;
   if (cover.value) removeImage(cover.value);
-  if (remove && /\.epub$/i.test(props.path)) removedCovers.add(props.path);
+  if (remove && epub.value) removedCovers.add(props.path);
   else removedCovers.delete(props.path);
 }
 
@@ -106,6 +109,8 @@ watch(
   () => {
     index.value = drafts.positions.get(props.path || "") ?? 0;
     error.value = scan.value = selection.value = "";
+    picker.value = undefined;
+    useLibrary.value = false;
   },
 );
 const adPattern = computed(() => profile.ads
@@ -237,30 +242,25 @@ const metadata = {
   tags: "标签（逗号分隔）",
 };
 
-const useLibrary = ref(false);
-const picker = ref<{ role: string; anchor: string; chapterNumber: number; paragraph: number }>();
-watch(() => props.path, () => {
-  picker.value = undefined;
-  useLibrary.value = false;
-});
 function chooseSource(key: string, name: string) {
   if (!props.path || !picker.value) return;
-  const { role, anchor, chapterNumber, paragraph } = picker.value;
-  props.studio.addImage(props.path, role, name, key, anchor, chapterNumber, paragraph);
+  props.studio.addImage(props.path, picker.value, name, key);
   picker.value = undefined;
 }
 
-async function addImage(role: string, anchor = "", chapterNumber = 0, paragraph = 1, fromLibrary = useLibrary.value) {
+async function addImage(role: string, fromLibrary = useLibrary.value, anchor = "", paragraph = 1) {
   const path = props.path;
   if (!path) return;
   error.value = "";
+  const placement = { role, anchor, paragraph, chapters: anchor ? String(index.value + 1) : "" };
   if (role !== "cover" && fromLibrary) {
-    picker.value = { role, anchor, chapterNumber, paragraph };
+    picker.value = placement;
     return;
   }
   busy.value = true;
   try {
-    await props.studio.addAsset(role, props.mobile, path, anchor, chapterNumber, paragraph);
+    const file = await props.studio.pickAsset("image", props.mobile);
+    if (file) props.studio.addImage(path, placement, file);
   } catch (e) {
     error.value = String(e);
   } finally {
@@ -271,7 +271,6 @@ async function addImage(role: string, anchor = "", chapterNumber = 0, paragraph 
 async function addIllustration(fromLibrary = false) {
   let anchor = selection.value;
   let paragraph = 1;
-  const chapterNumber = index.value + 1;
   if (anchor && editor.value) {
     const el = editor.value;
     const first = anchor.search(/\S/);
@@ -281,7 +280,7 @@ async function addIllustration(fromLibrary = false) {
     paragraph = prefix.split("\n").filter(line => line.trim()).length;
     anchor = anchor.trim().split("\n", 1)[0].trim();
   }
-  await addImage("inline", anchor, chapterNumber, paragraph, fromLibrary);
+  await addImage("inline", fromLibrary, anchor, paragraph);
 }
 </script>
 
@@ -357,7 +356,7 @@ async function addIllustration(fromLibrary = false) {
             label="插图与背景" icon="image" :value="illustrations.length + ' 张手动配图'"
             v-if="canEditImages" :key="path"
           >
-            <div v-if="/\.epub$/i.test(path)" class="segmented-control typeset-modes" role="group" aria-label="图片来源">
+            <div v-if="epub" class="segmented-control typeset-modes" role="group" aria-label="图片来源">
               <button :aria-pressed="!useLibrary" @click="useLibrary = false">本地图片</button>
               <button :aria-pressed="useLibrary" @click="useLibrary = true">原书素材库</button>
             </div>
@@ -505,7 +504,7 @@ async function addIllustration(fromLibrary = false) {
                   ><button class="secondary-btn" @click="addIllustration()">
                     {{ s.inlineBefore ? "选段前插图" : "选段后插图" }}
                   </button>
-                  <button v-if="/\.epub$/i.test(path)" class="secondary-btn" @click="addIllustration(true)">从原书选图</button>
+                  <button v-if="epub" class="secondary-btn" @click="addIllustration(true)">从原书选图</button>
                 </div>
               </template>
               <h3 class="group-title">章节操作</h3>

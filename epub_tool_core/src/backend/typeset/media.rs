@@ -1,17 +1,15 @@
 use super::{Artwork, Chapter, EpubWorkspace};
-use regex::Regex;
-use std::sync::LazyLock;
-
 use crate::backend::epub::{
     cover::cover_member,
     workspace::{media_type_for, resolve_reference},
 };
-use crate::encoding::{decode_epub_text, TextKind};
+use regex::Regex;
 use std::{
     collections::{BTreeMap, HashSet},
     fs::File,
     io::Read,
     path::Path,
+    sync::LazyLock,
 };
 
 pub(super) static MARKER: LazyLock<Regex> =
@@ -66,7 +64,7 @@ pub fn list_epub_images(
     temp: Option<&Path>,
 ) -> Result<Vec<(String, String)>, String> {
     let ws = EpubWorkspace::open_for_typesetting(input)?;
-    let xml = decode_epub_text(&ws.read_member(&ws.opf_path)?, TextKind::Xml, &ws.opf_path)?;
+    let xml = ws.read_opf_xml()?;
     let opf = roxmltree::Document::parse(&xml).map_err(|e| e.to_string())?;
     let declared: HashSet<_> = opf
         .descendants()
@@ -168,32 +166,30 @@ impl Media {
         if selected || (cover && input.is_file()) {
             let ws = EpubWorkspace::open_for_typesetting(input)
                 .map_err(|e| format!("无法读取原书图片，请恢复源 EPUB：{e}"))?;
-            let mut paths = BTreeMap::new();
+            let mut paths = BTreeMap::<String, std::path::PathBuf>::new();
+            let mut stage = |name: String| -> Result<_, String> {
+                if let Some(path) = paths.get(&name) {
+                    return Ok(path.clone());
+                }
+                let path = staging.stage_source_image(&ws, &name)?;
+                paths.insert(name, path.clone());
+                Ok(path)
+            };
             for image in artwork.iter_mut().filter(|a| !a.source_key.is_empty()) {
                 let name = ws.source_image_member(&image.source_key)?;
                 if image.role != "source-page" && name != image.path {
                     return Err(format!("原书图片已变更：{}，请重新选择", image.path));
                 }
-                let path = match paths.entry(name.clone()) {
-                    std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
-                    std::collections::btree_map::Entry::Vacant(e) => {
-                        e.insert(staging.stage_source_image(&ws, &name)?)
-                    }
-                };
-                image.path = path.to_string_lossy().into_owned();
+                image.path = stage(name)?.to_string_lossy().into_owned();
             }
             if cover {
-                let xml =
-                    decode_epub_text(&ws.read_member(&ws.opf_path)?, TextKind::Xml, &ws.opf_path)?;
+                let xml = ws.read_opf_xml()?;
                 let opf = roxmltree::Document::parse(&xml).map_err(|e| e.to_string())?;
-                let load = || -> Result<Option<Artwork>, String> {
+                let mut load = || -> Result<Option<Artwork>, String> {
                     let Some(name) = cover_member(&ws, &opf)? else {
                         return Ok(None);
                     };
-                    let path = match paths.get(&name) {
-                        Some(path) => path.clone(),
-                        None => staging.stage_source_image(&ws, &name)?,
-                    };
+                    let path = stage(name)?;
                     check_cover(&path).map_err(|e| e.to_string())?;
                     Ok(Some(Artwork {
                         role: "cover".into(),

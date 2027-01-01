@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch, type ComputedRef } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 
 type Entry = [key: string, name: string];
@@ -12,8 +12,9 @@ const page = ref(0);
 const size = 12;
 const current = computed(() => entries.value.slice(page.value * size, (page.value + 1) * size));
 const selected = ref<Entry>();
-const urls = ref<Record<string, string>>({});
-const enlarged = ref("");
+const urls = usePreviews(current, false);
+const largeUrls = usePreviews(computed(() => selected.value ? [selected.value] : []), true);
+const enlarged = computed(() => selected.value && largeUrls.value[selected.value[0]]);
 
 onMounted(async () => {
   dialog.value?.showModal();
@@ -25,40 +26,24 @@ onMounted(async () => {
   }
 });
 
-async function preview(key: string, large: boolean) {
-  const bytes = await invoke<ArrayBuffer>("preview_epub_image", { path: props.path, key, large });
-  return URL.createObjectURL(new Blob([bytes]));
-}
-
-// Decode one thumbnail at a time and release the previous page on navigation.
-watch(current, async (items, _, cleanup) => {
-  let stopped = false;
-  urls.value = {};
-  cleanup(() => {
-    stopped = true;
-    for (const url of Object.values(urls.value)) if (url) URL.revokeObjectURL(url);
-  });
-  for (const [key] of items) {
-    const url = await preview(key, false).catch(() => "");
-    if (stopped) {
-      if (url) URL.revokeObjectURL(url);
-      return;
+// Decode sequentially and release the previous selection on navigation.
+function usePreviews(items: ComputedRef<Entry[]>, large: boolean) {
+  const urls = ref<Record<string, string>>({});
+  watch(items, async (entries, _, cleanup) => {
+    let stopped = false;
+    urls.value = {};
+    cleanup(() => {
+      stopped = true;
+      for (const url of Object.values(urls.value)) if (url) URL.revokeObjectURL(url);
+    });
+    for (const [key] of entries) {
+      const bytes = await invoke<ArrayBuffer>("preview_epub_image", { path: props.path, key, large }).catch(() => null);
+      if (stopped) return;
+      urls.value[key] = bytes ? URL.createObjectURL(new Blob([bytes])) : "";
     }
-    urls.value[key] = url;
-  }
-});
-watch(selected, async (entry, _, cleanup) => {
-  if (!entry) return;
-  let stopped = false;
-  cleanup(() => {
-    stopped = true;
-    if (enlarged.value) URL.revokeObjectURL(enlarged.value);
-    enlarged.value = "";
   });
-  const url = await preview(entry[0], true).catch(() => "");
-  if (stopped) URL.revokeObjectURL(url);
-  else enlarged.value = url;
-});
+  return urls;
+}
 </script>
 
 <template>

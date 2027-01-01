@@ -5,7 +5,6 @@ mod export_tests;
 mod fonts;
 mod import;
 mod media;
-pub use media::{list_epub_images, preview_epub_image};
 mod navigation;
 mod preview;
 mod typography;
@@ -13,6 +12,7 @@ mod typography;
 use super::{epub::EpubWorkspace, EpubTask, TaskOutcome, TaskUpdate};
 use crate::{typeset::*, EngineConfig, TaskOptions, TaskType};
 pub use import::read_book;
+pub use media::{list_epub_images, preview_epub_image};
 pub use preview::preview_chapter;
 use std::path::Path;
 

@@ -404,10 +404,14 @@ impl EpubWorkspace {
         self.members.get(name).map(MemberStorage::size)
     }
 
+    pub(crate) fn read_opf_xml(&self) -> Result<String, String> {
+        self.with_member_bytes(&self.opf_path, |data| {
+            decode_epub_text(data, TextKind::Xml, &self.opf_path)
+        })
+    }
+
     pub fn mark_generated_by_tool(&mut self) -> Result<(), String> {
-        let opf = self.read_member(&self.opf_path.clone())?;
-        let text = decode_epub_text(&opf, TextKind::Xml, &self.opf_path)?;
-        let updated = add_tool_metadata(&text)?;
+        let updated = add_tool_metadata(&self.read_opf_xml()?)?;
         let opf_path = self.opf_path.clone();
         self.insert_member(opf_path, encode_epub_text(&updated, TextKind::Xml))
     }

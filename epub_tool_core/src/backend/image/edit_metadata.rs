@@ -13,9 +13,7 @@ pub struct EditMetadataTask;
 
 pub(crate) fn read_epub_cover(input: &Path, max_bytes: u64) -> Result<crate::CoverPreview, String> {
     let workspace = EpubWorkspace::open_for_typesetting(input)?;
-    let opf_path = workspace.opf_path.clone();
-    let bytes = workspace.read_member(&opf_path)?;
-    let opf = decode_epub_text(&bytes, TextKind::Xml, &opf_path)?;
+    let opf = workspace.read_opf_xml()?;
     let doc = roxmltree::Document::parse(&opf).map_err(|e| e.to_string())?;
     let Some(member) = crate::backend::epub::cover::cover_member(&workspace, &doc)? else {
         return Ok(crate::CoverPreview::Missing);
@@ -72,8 +70,7 @@ impl EpubTask for EditMetadataTask {
             .transpose()?;
         let extension = raw_cover.as_deref().map(cover_extension).transpose()?;
         let opf_path = workspace.opf_path.clone();
-        let original_opf = workspace.read_member(&opf_path)?;
-        let original_xml = decode_epub_text(&original_opf, TextKind::Xml, &opf_path)?;
+        let original_xml = workspace.read_opf_xml()?;
         let final_xml = metadata.as_ref().is_some_and(|book| {
             !book.original_opf_xml.is_empty()
                 && (book.metadata_xml.is_empty() || book.opf_xml != book.original_opf_xml)

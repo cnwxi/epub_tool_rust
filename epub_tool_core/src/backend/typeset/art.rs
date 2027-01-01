@@ -309,7 +309,7 @@ pub(super) fn encode(
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
     let format = reader.format().ok_or("无法识别图片格式")?;
-    if a.role == "source-page" {
+    if a.role == "source-page" || format == ImageFormat::Gif {
         let ext = match format {
             ImageFormat::Png => "png",
             ImageFormat::Jpeg => "jpg",
@@ -320,10 +320,6 @@ pub(super) fn encode(
         };
         input.rewind().map_err(|e| e.to_string())?;
         return Ok((ext, ImageData::Original(input, size)));
-    }
-    if format == ImageFormat::Gif {
-        input.rewind().map_err(|e| e.to_string())?;
-        return Ok(("gif", ImageData::Original(input, size)));
     }
     let original_ext = match format {
         ImageFormat::Png => Some("png"),

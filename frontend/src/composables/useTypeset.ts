@@ -18,6 +18,7 @@ export type Book = Required<Omit<BookJson, "chapters">> & {
   chapters: (Required<ChapterJson> & { endVolume?: boolean })[];
 };
 export type Artwork = Required<ArtworkJson>;
+export type ImagePlacement = Pick<Artwork, "role" | "anchor" | "chapters" | "paragraph">;
 
 const number = "[零〇一二三四五六七八九十百千万两0-9０-９]+";
 export const chapterRules = [
@@ -123,44 +124,38 @@ export function useTypeset() {
   const busy = ref(false);
   const slot = ref("body");
   const { stageSourceForTask } = useTaskBridge();
-  async function addAsset(role: string, mobile: boolean, source?: string, anchor = "", chapterNumber = 0, paragraph = 1) {
-    const font = role === "font";
+  async function pickAsset(kind: "font" | "image", mobile: boolean) {
     const selected = await open({
       multiple: false,
       filters: [
-        font
+        kind === "font"
           ? { name: "字体", extensions: ["ttf", "otf"] }
           : { name: "图片", extensions: ["jpg", "jpeg", "png", "webp"] },
       ],
     });
     if (!selected) return;
-    const path = mobile
-      ? await stageSourceForTask(selected, font ? "font" : "image")
-      : selected;
-    if (font) {
-      const used = settings.fonts.find((f) => f.slot === slot.value);
-      if (used) used.path = path;
-      else settings.fonts.push({ slot: slot.value, path });
-    } else if (source) {
-      addImage(source, role, path, "", anchor, chapterNumber, paragraph);
-    }
+    return mobile ? stageSourceForTask(selected, kind) : selected;
   }
-  function addImage(source: string, role: string, path: string, sourceKey: string, anchor: string, chapterNumber: number, paragraph: number) {
+  async function addFont(mobile: boolean) {
+    const path = await pickAsset("font", mobile);
+    if (!path) return;
+    const used = settings.fonts.find(f => f.slot === slot.value);
+    if (used) used.path = path;
+    else settings.fonts.push({ slot: slot.value, path });
+  }
+  function addImage(source: string, placement: ImagePlacement, path: string, sourceKey = "") {
     const current = imagesByPath.get(source) ?? [];
-    const images = role === "cover" ? current.filter(image => image.role !== "cover") : [...current];
+    const images = placement.role === "cover" ? current.filter(image => image.role !== "cover") : [...current];
     images.push({
-      role,
+      ...placement,
       path,
       sourceKey,
-      chapters: anchor ? String(chapterNumber) : "",
-      anchor,
-      paragraph,
       width: 100,
       align: "none",
       every: 0,
       placement: "",
     });
-    if (role === "cover") removedCovers.delete(source);
+    if (placement.role === "cover") removedCovers.delete(source);
     imagesByPath.set(source, images);
   }
 
@@ -294,5 +289,5 @@ export function useTypeset() {
       }
   }
   const presets = { entries, fontPaths, error: presetError, save: savePreset, apply: applyPreset, remove: removePreset };
-  return { books, imagesByPath, removedCovers, hasEdit, settings, chapter, busy, slot, addAsset, addImage, options, discardRemoved, drafts, profile, presets };
+  return { books, imagesByPath, removedCovers, hasEdit, settings, chapter, busy, slot, addFont, pickAsset, addImage, options, discardRemoved, drafts, profile, presets };
 }

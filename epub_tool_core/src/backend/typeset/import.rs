@@ -728,7 +728,7 @@ impl ChapterReader {
 
 fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
     let ws = EpubWorkspace::open_for_typesetting(path)?;
-    let xml = decode_epub_text(&ws.read_member(&ws.opf_path)?, TextKind::Xml, &ws.opf_path)?;
+    let xml = ws.read_opf_xml()?;
     if metadata_only {
         let mut book = crate::backend::metadata::parse_opf(xml)?;
         book.original_opf_xml = book.opf_xml.clone();
@@ -826,17 +826,13 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
             .remove();
         // A navigation document can itself contain chapters and local targets.
         // Remove navigation before checking which anchors still exist.
-        if doc.select("nav").length() > 0 {
-            doc.select("nav").remove();
-            if doc.select("body").text().trim().is_empty()
-                && doc.select("body img, body image").length() == 0
-            {
-                continue;
-            }
-        }
+        let navigation = doc.select("nav");
+        let had_nav = navigation.length() > 0;
+        navigation.remove();
         doc.select("body script, body style").remove();
         let images = doc.select("body img, body image");
-        let standalone = images.length() > 0 && doc.select("body").text().trim().is_empty();
+        let has_images = images.length() > 0;
+        let standalone = (had_nav || has_images) && doc.select("body").text().trim().is_empty();
         let mut plates = Vec::new();
         if standalone {
             for node in images.nodes() {
@@ -871,9 +867,9 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
                 let key = ws.image_key(&member)?;
                 plates.push(format!("{{{{图页:{key}}}}}"));
             }
-        }
-        if standalone && plates.is_empty() {
-            continue;
+            if plates.is_empty() {
+                continue;
+            }
         }
         let matter = doc.select_single("body > section.book-matter:only-child");
         if let Some(kind) = matter.attr("epub:type").filter(|_| !standalone) {
@@ -998,25 +994,19 @@ pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
                 }
                 return Ok(book);
             }
+            // A pure image page contains no editable prose. Keep its keys intact
+            // even for patterns matching digits or empty strings.
             for c in &mut book.chapters {
-                for s in [&mut c.title, &mut c.text] {
-                    let replace = |part: &str| {
-                        if req.regex {
-                            re.replace_all(part, &req.replacement).into_owned()
-                        } else {
-                            re.replace_all(part, regex::NoExpand(&req.replacement))
-                                .into_owned()
-                        }
+                let body = (!plate(&c.text)).then_some(&mut c.text);
+                for text in std::iter::once(&mut c.title).chain(body) {
+                    let updated = if req.regex {
+                        re.replace_all(text, &req.replacement)
+                    } else {
+                        re.replace_all(text, regex::NoExpand(&req.replacement))
                     };
-                    let mut out = String::new();
-                    let mut start = 0;
-                    for marker in MARKER.find_iter(s) {
-                        out += &replace(&s[start..marker.start()]);
-                        out += marker.as_str();
-                        start = marker.end();
+                    if let std::borrow::Cow::Owned(value) = updated {
+                        *text = value;
                     }
-                    out += &replace(&s[start..]);
-                    *s = out;
                 }
             }
         }

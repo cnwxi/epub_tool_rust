@@ -116,7 +116,7 @@ const snippets = {
 async function addFont() {
   error.value = "";
   try {
-    await props.studio.addAsset("font", props.mobile);
+    await props.studio.addFont(props.mobile);
   } catch (e) {
     error.value = String(e);
   }

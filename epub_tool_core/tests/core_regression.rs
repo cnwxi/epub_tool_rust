@@ -2452,7 +2452,7 @@ fn typeset_library_includes_unused_assets_and_checks_selection() {
     assert_eq!(book.chapters.len(), 4);
     assert_eq!(book.chapters[1].text, book.chapters[2].text);
     let mut edited = book.clone();
-    for action in ["merge", "split", "clean_ads"] {
+    for action in ["merge", "split", "clean_ads", "replace"] {
         edited = read_book(ReadBookRequest {
             book: Some(edited),
             action: action.into(),
@@ -2465,7 +2465,7 @@ fn typeset_library_includes_unused_assets_and_checks_selection() {
             edited
                 .chapters
                 .iter()
-                .filter(|c| c.text.starts_with("{{图页:"))
+                .filter(|c| c.text == book.chapters[1].text)
                 .count(),
             2
         );
