@@ -14,7 +14,11 @@ const current = computed(() => entries.value.slice(page.value * size, (page.valu
 const selected = ref<Entry>();
 const urls = usePreviews(current, false);
 const largeUrls = usePreviews(computed(() => selected.value ? [selected.value] : []), true);
-const enlarged = computed(() => selected.value && largeUrls.value[selected.value[0]]);
+const selectedUrl = computed(() => {
+  if (!selected.value) return;
+  const [key] = selected.value;
+  return largeUrls.value[key] || urls.value[key];
+});
 
 onMounted(async () => {
   dialog.value?.showModal();
@@ -54,8 +58,8 @@ function usePreviews(items: ComputedRef<Entry[]>, large: boolean) {
     </header>
     <p v-if="status" class="muted">{{ status }}</p>
     <template v-else-if="selected">
-      <img v-if="enlarged || urls[selected[0]]" class="large" :src="enlarged || urls[selected[0]]" :alt="selected[1]" />
-      <p v-else class="muted">{{ urls[selected[0]] === '' ? '暂时无法预览' : '正在读取…' }}</p>
+      <img v-if="selectedUrl" class="large" :src="selectedUrl" :alt="selected[1]" />
+      <p v-else class="muted">{{ selectedUrl === '' ? '暂时无法预览' : '正在读取…' }}</p>
       <p class="muted">{{ selected[1] }}</p>
       <footer>
         <button class="ghost-btn" @click="selected = undefined">返回</button>

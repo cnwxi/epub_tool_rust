@@ -1,64 +1,54 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { invoke } from "@tauri-apps/api/core";
 import { useTaskBridge } from "../composables/useTaskBridge";
+import type { CoverPreviewStatus } from "../types";
 import type { Artwork } from "../composables/useTypeset";
 import TypesetSection from "./TypesetSection.vue";
 
-const props = defineProps<{ cover?: Artwork; path?: string; removed: boolean }>();
+const props = defineProps<{ cover?: Artwork; epubPath?: string; removed: boolean }>();
 defineEmits<{ choose: []; remove: []; restore: [] }>();
 
-const { readImagePreview } = useTaskBridge();
+const { readImagePreview, readEpubCoverPreview } = useTaskBridge();
 const expanded = ref(false);
-const original = ref("");
-const replacement = ref("");
-const epub = computed(() => !!props.path && /\.epub$/i.test(props.path));
-const status = ref<"unknown" | "missing" | "large" | "ready" | "error">("unknown");
-const inherits = computed(() => epub.value && !props.cover && !props.removed && status.value !== "missing");
-const preview = computed(() => props.cover ? replacement.value : inherits.value ? original.value : "");
 const failed = ref(false);
+const status = ref<CoverPreviewStatus>("idle");
+const original = useCoverPreview(() => props.epubPath);
+const replacement = useCoverPreview(() => props.cover);
+const inherits = computed(() => !!props.epubPath && !props.cover && !props.removed && status.value !== "missing");
+const preview = computed(() => props.cover ? replacement.value : inherits.value ? original.value : "");
 const label = computed(() => {
   if (props.cover) return "已设置";
   if (props.removed) return "已移除";
   if (!inherits.value) return "未设置";
-  return status.value === "unknown" ? "自动继承" : "原书封面";
+  return status.value === "idle" ? "自动继承" : "原书封面";
 });
-type ImageData = { bytes: number[]; mimeType: string };
-function imageUrl({ bytes, mimeType }: ImageData) {
-  return URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: mimeType }));
+
+function useCoverPreview(source: () => string | Artwork | undefined) {
+  const url = ref("");
+  watch(() => expanded.value && source(), async (item, _, onCleanup) => {
+    if (!item) return;
+    let cancelled = false;
+    onCleanup(() => {
+      cancelled = true;
+      if (url.value) URL.revokeObjectURL(url.value);
+      url.value = "";
+    });
+    try {
+      const result = typeof item === "string"
+        ? await readEpubCoverPreview(item)
+        : { blob: await readImagePreview(item.path) };
+      if (cancelled) return;
+      if (result.blob) url.value = URL.createObjectURL(result.blob);
+      if ("status" in result) status.value = result.status;
+    } catch {
+      if (cancelled) return;
+      if (typeof item === "string") status.value = "error";
+      else failed.value = true;
+    }
+  });
+  return url;
 }
-watch(() => expanded.value && epub.value && props.path, async (path, _, onCleanup) => {
-  if (!path) return;
-  let cancelled = false;
-  onCleanup(() => {
-    cancelled = true;
-    if (original.value) URL.revokeObjectURL(original.value);
-    original.value = "";
-  });
-  try {
-    const result = await invoke<{ preview: ImageData | null; tooLarge: boolean }>("read_epub_cover_preview", { path });
-    if (cancelled) return;
-    if (result.preview) original.value = imageUrl(result.preview);
-    status.value = result.preview ? "ready" : result.tooLarge ? "large" : "missing";
-  } catch {
-    if (!cancelled) status.value = "error";
-  }
-});
-watch(() => expanded.value && props.cover, async (cover, _, onCleanup) => {
-  if (!cover) return;
-  let cancelled = false;
-  onCleanup(() => {
-    cancelled = true;
-    if (replacement.value) URL.revokeObjectURL(replacement.value);
-    replacement.value = "";
-  });
-  try {
-    const data = await readImagePreview(cover.path);
-    if (!cancelled) replacement.value = imageUrl(data);
-  } catch {
-    if (!cancelled) failed.value = true;
-  }
-});
+
 watch([preview, () => props.cover, expanded], () => { failed.value = false; }, { flush: "sync" });
 </script>
 
@@ -70,7 +60,7 @@ watch([preview, () => props.cover, expanded], () => { failed.value = false; }, {
     <div class="cover-row">
       <div v-if="cover || inherits" class="metadata-cover-preview">
         <img v-if="preview && !failed" :src="preview" alt="本书封面预览" @error="failed = true" />
-        <span v-else-if="inherits && status === 'large'" class="metadata-cover-empty">封面过大，仅导出</span>
+        <span v-else-if="inherits && status === 'too_large'" class="metadata-cover-empty">封面过大，仅导出</span>
         <span v-else class="metadata-cover-empty">{{ failed || (inherits && status === "error") ? "无法预览" : "正在读取…" }}</span>
       </div>
       <div class="metadata-cover-actions">
@@ -81,7 +71,7 @@ watch([preview, () => props.cover, expanded], () => { failed.value = false; }, {
         <div class="actions">
           <button class="secondary-btn" @click="$emit('choose')">{{ cover || inherits ? "更换封面" : "添加封面" }}</button>
           <button v-if="cover || inherits" class="ghost-btn" @click="$emit('remove')">移除封面</button>
-          <button v-if="epub && (cover || removed) && status !== 'missing'" class="ghost-btn" @click="$emit('restore')">恢复原封面</button>
+          <button v-if="epubPath && (cover || removed) && status !== 'missing'" class="ghost-btn" @click="$emit('restore')">恢复原封面</button>
         </div>
       </div>
     </div>

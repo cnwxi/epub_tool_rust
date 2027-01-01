@@ -190,6 +190,7 @@ const {
   platformCapabilities,
   pruneCache,
   readImagePreview,
+  readEpubCoverPreview,
   refreshPlatformCapabilities,
   resolveInputSources,
   runTask,
@@ -1535,8 +1536,7 @@ const pickCoverForFiles = async (targetFiles: QueuedFile[]) => {
     });
     if (typeof selected !== "string") return;
     const coverPath = isMobile.value ? await stageSourceForTask(selected, "cover") : selected;
-    const preview = await readImagePreview(coverPath);
-    const blob = new Blob([new Uint8Array(preview.bytes)], { type: preview.mimeType });
+    const blob = await readImagePreview(coverPath);
     for (const file of targetFiles) {
       if (file.coverPreviewUrl) URL.revokeObjectURL(file.coverPreviewUrl);
       file.coverPath = coverPath;
@@ -1567,21 +1567,12 @@ const loadBookMetadata = async (file: QueuedFile) => {
     file.originalEntryCount = file.metadata.metadataEntries.length;
     file.metadataStatus = "loaded";
     try {
-      const response = await invoke<{
-        preview: { bytes: number[]; mimeType: string } | null;
-        tooLarge: boolean;
-      }>("read_epub_cover_preview", { path: file.path });
-      if (response.preview?.bytes?.length) {
+      const { blob, status } = await readEpubCoverPreview(file.path);
+      if (blob) {
         if (file.originalCoverPreviewUrl) URL.revokeObjectURL(file.originalCoverPreviewUrl);
-        file.originalCoverPreviewUrl = URL.createObjectURL(new Blob([
-          new Uint8Array(response.preview.bytes),
-        ], { type: response.preview.mimeType }));
-        file.originalCoverPreviewStatus = "available";
-      } else if (response.tooLarge) {
-        file.originalCoverPreviewStatus = "too_large";
-      } else {
-        file.originalCoverPreviewStatus = "missing";
+        file.originalCoverPreviewUrl = URL.createObjectURL(blob);
       }
+      file.originalCoverPreviewStatus = status;
     } catch {
       file.originalCoverPreviewUrl = "";
       file.originalCoverPreviewStatus = "error";

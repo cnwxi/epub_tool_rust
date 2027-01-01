@@ -42,6 +42,8 @@ export interface MetadataBook {
   originalOpfXml: string;
 }
 
+export type CoverPreviewStatus = "idle" | "available" | "missing" | "too_large" | "error";
+
 export interface QueuedFile {
   path: string;
   name: string;
@@ -61,7 +63,7 @@ export interface QueuedFile {
   originalEntryCount: number;
   metadataStatus: "idle" | "loading" | "loaded" | "error";
   originalCoverPreviewUrl: string;
-  originalCoverPreviewStatus: "idle" | "available" | "missing" | "too_large" | "error";
+  originalCoverPreviewStatus: CoverPreviewStatus;
 }
 
 export interface ImagePreviewResponse {

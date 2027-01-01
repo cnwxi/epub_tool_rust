@@ -343,7 +343,7 @@ async function addIllustration(fromLibrary = false) {
             <label>简介<textarea v-model="book.description" rows="2" /></label>
           </TypesetSection>
           <TypesetCover
-            v-if="canEditImages" :key="path" :cover="cover" :path="path" :removed="removedCover"
+            v-if="canEditImages" :key="path" :cover="cover" :epub-path="epub ? path : undefined" :removed="removedCover"
             @choose="addImage('cover')" @remove="resetCover(true)" @restore="resetCover(false)"
           />
           <TypesetSection v-if="book" label="书前与书后说明" icon="file">

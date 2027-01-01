@@ -76,16 +76,13 @@ pub fn list_epub_images(
         })
         .collect();
     let mut result = Vec::new();
-    let mut candidates: BTreeMap<(String, u64), Vec<String>> = BTreeMap::new();
+    let mut candidates: BTreeMap<(u32, u64), Vec<String>> = BTreeMap::new();
     'files: for name in ws.member_names() {
         if !raster(media_type_for(&name)) && !declared.contains(&name) {
             continue;
         }
-        let key = ws.image_key(&name)?;
-        let crc = key.split_once('-').ok_or("原图编号无效")?.1.to_owned();
-        let group = candidates
-            .entry((crc, ws.member_size(&name).ok_or("原图不存在")?))
-            .or_default();
+        let (key, crc, size) = ws.source_image(&name)?;
+        let group = candidates.entry((crc, size)).or_default();
         // Compare only CRC/size collisions, streaming to temporary files.
         for other in group.iter() {
             let staging = EpubWorkspace::empty(temp);

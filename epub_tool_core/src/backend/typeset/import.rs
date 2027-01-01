@@ -480,6 +480,13 @@ fn add_label(
     Ok(())
 }
 
+// Both NAV and NCX yield ancestors from the nearest parent outwards.
+fn volume_path(labels: impl Iterator<Item = String>) -> String {
+    let mut parts: Vec<_> = labels.filter(|v| !v.is_empty()).collect();
+    parts.reverse();
+    parts.join(" › ")
+}
+
 fn nav_labels(toc: &mut Toc, file: &str, doc: &Document) -> Result<(), String> {
     let navs = doc.select("nav");
     let root = navs
@@ -508,22 +515,17 @@ fn nav_labels(toc: &mut Toc, file: &str, doc: &Document) -> Result<(), String> {
         let Some(href) = a.attr("href") else {
             continue;
         };
-        let volume = a
-            .ancestors_it(None)
-            .take_while(|n| n.id != root.id)
-            .filter(|n| n.node_name().as_deref() == Some("li"))
-            .skip(1)
-            .filter_map(|n| {
-                n.children_it(false)
-                    .find(|child| matches!(child.node_name().as_deref(), Some("a" | "span")))
-            })
-            .map(|n| n.text().trim().to_owned())
-            .filter(|v| !v.is_empty())
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>()
-            .join(" › ");
+        let volume = volume_path(
+            a.ancestors_it(None)
+                .take_while(|n| n.id != root.id)
+                .filter(|n| n.node_name().as_deref() == Some("li"))
+                .skip(1)
+                .filter_map(|n| {
+                    n.children_it(false)
+                        .find(|child| matches!(child.node_name().as_deref(), Some("a" | "span")))
+                })
+                .map(|n| n.text().trim().to_owned()),
+        );
         let parent = a.parent().is_some_and(|li| {
             li.node_name().as_deref() == Some("li")
                 && li
@@ -568,17 +570,13 @@ fn ncx_labels(toc: &mut Toc, file: &str, xml: &str) -> Result<(), String> {
         else {
             continue;
         };
-        let volume = point
-            .ancestors()
-            .skip(1)
-            .filter(|n| n.has_tag_name("navPoint"))
-            .map(label)
-            .filter(|v| !v.is_empty())
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>()
-            .join(" › ");
+        let volume = volume_path(
+            point
+                .ancestors()
+                .skip(1)
+                .filter(|n| n.has_tag_name("navPoint"))
+                .map(label),
+        );
         let parent = point.children().any(|n| n.has_tag_name("navPoint"));
         add_label(toc, file, src, &label(point), volume, parent)?;
     }
@@ -887,7 +885,7 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
                 {
                     continue;
                 }
-                let key = ws.image_key(&member)?;
+                let (key, ..) = ws.source_image(&member)?;
                 plates.push(format!("{{{{图页:{key}}}}}"));
             }
             if plates.is_empty() {
@@ -931,8 +929,8 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
         if standalone {
             let volume = reader.current.volume.clone();
             reader.finish();
-            let label = labels.and_then(|a| a.get("")).or_else(|| {
-                labels.and_then(|a| {
+            let label = labels.and_then(|a| {
+                a.get("").or_else(|| {
                     doc.select("body")
                         .nodes()
                         .iter()

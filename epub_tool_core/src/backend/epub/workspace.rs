@@ -52,6 +52,10 @@ impl MemberStorage {
     }
 }
 
+fn image_key(index: usize, crc: u32) -> String {
+    format!("{index}-{crc:08x}")
+}
+
 pub struct EpubWorkspace {
     members: BTreeMap<String, MemberStorage>,
     pub opf_path: String,
@@ -491,13 +495,14 @@ impl EpubWorkspace {
     }
 
     // Typeset image keys identify a member of this archive, never a filesystem path.
-    pub(crate) fn image_key(&self, name: &str) -> Result<String, String> {
-        let Some(MemberStorage::Zip { index, .. }) = self.members.get(name) else {
+    pub(crate) fn source_image(&self, name: &str) -> Result<(String, u32, u64), String> {
+        let Some(MemberStorage::Zip { index, size }) = self.members.get(name) else {
             return Err(format!("原书图片不存在：{name}"));
         };
         self.with_input_archive(|zip| {
             let entry = zip.by_index_raw(*index).map_err(|e| e.to_string())?;
-            Ok(format!("{index}-{:08x}", entry.crc32()))
+            let crc = entry.crc32();
+            Ok((image_key(*index, crc), crc, *size))
         })
     }
 
@@ -509,7 +514,7 @@ impl EpubWorkspace {
             .ok_or_else(changed)?;
         self.with_input_archive(|zip| {
             let entry = zip.by_index_raw(index).map_err(|_| changed())?;
-            if entry.is_dir() || key != format!("{index}-{:08x}", entry.crc32()) {
+            if entry.is_dir() || key != image_key(index, entry.crc32()) {
                 return Err(changed());
             }
             decode_zip_member_name(entry.name_raw(), entry.name())

@@ -13,6 +13,9 @@ import type {
   TaskRequest,
 } from "../types";
 
+const previewBlob = ({ bytes, mimeType }: ImagePreviewResponse) =>
+  new Blob([new Uint8Array(bytes)], { type: mimeType });
+
 const isTauriRuntime = (): boolean =>
   typeof window !== "undefined" &&
   ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
@@ -161,11 +164,20 @@ export function useTaskBridge() {
     await invoke("open_path", { path });
   };
 
-  const readImagePreview = async (path: string): Promise<ImagePreviewResponse> => {
+  const readImagePreview = async (path: string): Promise<Blob> => {
     if (!isTauriRuntime()) {
       throw new Error("当前环境不支持本地图片预览。");
     }
-    return invoke<ImagePreviewResponse>("read_image_preview", { path });
+    return previewBlob(await invoke<ImagePreviewResponse>("read_image_preview", { path }));
+  };
+
+  const readEpubCoverPreview = async (path: string) => {
+    const { preview, tooLarge } = await invoke<{
+      preview: ImagePreviewResponse | null;
+      tooLarge: boolean;
+    }>("read_epub_cover_preview", { path });
+    const blob = preview?.bytes.length ? previewBlob(preview) : null;
+    return { blob, status: blob ? "available" : tooLarge ? "too_large" : "missing" } as const;
   };
 
   const savePersistedState = async (key: string, value: unknown): Promise<void> => {
@@ -213,6 +225,7 @@ export function useTaskBridge() {
     releaseAndroidOutputDirectory,
     pruneCache,
     readImagePreview,
+    readEpubCoverPreview,
     refreshPlatformCapabilities,
     resolveInputSources,
     runTask,
