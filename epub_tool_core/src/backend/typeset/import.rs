@@ -579,6 +579,16 @@ fn ncx_labels(toc: &mut Toc, file: &str, xml: &str) -> Result<(), String> {
     Ok(())
 }
 
+// The TOC may use spaces where the printed heading uses line breaks.
+// Only consume complete lines, never a matching prefix of a prose line.
+fn strip_opening_title<'a>(mut text: &'a str, title: &str) -> Option<&'a str> {
+    for ch in title.chars().filter(|ch| !ch.is_whitespace()) {
+        text = text.trim_start().strip_prefix(ch)?;
+    }
+    let rest = text.trim_start_matches(|ch: char| ch != '\n' && ch.is_whitespace());
+    (rest.is_empty() || rest.starts_with('\n')).then_some(rest)
+}
+
 #[derive(Default)]
 struct ChapterReader {
     chapters: Vec<Chapter>,
@@ -595,10 +605,7 @@ impl ChapterReader {
         }
         if chapter.title.is_empty() {
             chapter.title = format!("第{}章", self.chapters.len() + 1);
-        } else if let Some(rest) = text
-            .strip_prefix(&chapter.title)
-            .filter(|rest| rest.starts_with('\n') || rest.is_empty())
-        {
+        } else if let Some(rest) = strip_opening_title(text, &chapter.title) {
             chapter.text = rest.trim().into();
         } else if text.len() != chapter.text.len() {
             chapter.text = text.into();
@@ -1097,6 +1104,50 @@ fn chinese_number(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toc_title_matches_complete_opening_lines_across_layouts() {
+        let mut toc = Toc::new();
+        let title = "第1章 初见";
+        add_label(
+            &mut toc,
+            "nav.xhtml",
+            "a.xhtml",
+            title,
+            String::new(),
+            false,
+        )
+        .unwrap();
+        for html in [
+            "<h2><span>第<b>1</b>章</span><br/>初见</h2>",
+            "<h2>第1章<br/>初<br/>见</h2>",
+            "<div>第1章　</div><div>初　见</div>",
+            "<h1>第1章初见</h1>",
+            "<h1>第1章 初见</h1>",
+        ] {
+            let mut reader = ChapterReader::default();
+            let doc = Document::from(format!("{html}<p>正文</p><p>第1章 初见</p>"));
+            reader.read(&doc, toc.get("a.xhtml"));
+            reader.finish();
+            assert_eq!(reader.chapters.len(), 1);
+            assert_eq!(reader.chapters[0].title, title);
+            assert_eq!(reader.chapters[0].text, "正文\n第1章 初见");
+        }
+    }
+
+    #[test]
+    fn opening_title_requires_a_full_match_and_line_boundary() {
+        for text in [
+            "第1章\n初见时。",
+            "第1章\n再见",
+            "第1章",
+            "第11章 初见",
+            "引言\n第1章 初见",
+        ] {
+            assert_eq!(strip_opening_title(text, "第1章 初见"), None);
+        }
+        assert_eq!(strip_opening_title("第1章\t初见", "第1章初见"), Some(""));
+    }
 
     #[test]
     fn source_wrapping_preserves_paragraphs_and_preformatted_lines() {
