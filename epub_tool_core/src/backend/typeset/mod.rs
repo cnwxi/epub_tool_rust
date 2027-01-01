@@ -5,6 +5,7 @@ mod export_tests;
 mod fonts;
 mod import;
 mod media;
+pub use media::{list_epub_images, preview_epub_image};
 mod navigation;
 mod preview;
 mod typography;
@@ -271,7 +272,7 @@ fn build(
         spine: String::new(),
     };
     pkg.manifest += &fonts.manifest();
-    let mut styles = typography::Typography::new(o, &fonts.css(), &mut pkg)?;
+    let styles = typography::Typography::new(o, &fonts.css(), &mut pkg)?;
     let mut images = vec![];
     let mut bgs = vec![];
     let mut cover = false;
@@ -300,7 +301,7 @@ fn build(
             (ext, Some(data))
         } else {
             let source = previous.ok_or("缺少试排工作区")?;
-            let ext = ["jpg", "png", "gif"]
+            let ext = ["jpg", "png", "gif", "webp", "bmp"]
                 .into_iter()
                 .find(|ext| source.contains_member(&format!("img{i}.{ext}")))
                 .ok_or("缺少试排图片")?;
@@ -323,7 +324,6 @@ fn build(
             ""
         };
         let mime = super::epub::workspace::media_type_for(&file);
-        styles.register_source(a, &file);
         if let Some(data) = data {
             stage_artwork(pkg.ws, &file, data)?;
         }
@@ -333,7 +333,7 @@ fn build(
             bgs.push(file);
             continue;
         }
-        if !matches!(a.role.as_str(), "cover" | "source" | "source-page") {
+        if a.role != "cover" {
             images.push((a, file));
         }
     }
@@ -344,9 +344,8 @@ fn build(
         images: &images,
         styles: &styles,
     };
-    let mut rotations = std::collections::HashMap::new();
     for (index, chapter) in book.chapters.iter().enumerate() {
-        layout.write(&mut pkg, chapter, index, previous, &mut rotations)?;
+        layout.write(&mut pkg, chapter, index, previous)?;
     }
     pkg.matter("backmatter", "书后说明", &book.back_matter)?;
     let now = chrono::Utc::now();
@@ -398,8 +397,6 @@ fn build(
     pkg.ws.insert_member("META-INF/container.xml".into(),br#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_vec())
 }
 
-type PlateRotations<'a> = std::collections::HashMap<(&'a str, u32, bool), usize>;
-
 fn stage_artwork(ws: &mut EpubWorkspace, name: &str, data: art::ImageData) -> Result<(), String> {
     match data {
         art::ImageData::Original(mut file, size) => ws.stage_asset(name.into(), &mut file, size),
@@ -430,7 +427,6 @@ impl<'a> ChapterLayout<'a> {
         c: &Chapter,
         index: usize,
         previous: Option<&EpubWorkspace>,
-        rotations: &mut PlateRotations<'a>,
     ) -> Result<Vec<String>, String> {
         let Self {
             options: o,
@@ -439,10 +435,24 @@ impl<'a> ChapterLayout<'a> {
         } = *self;
         let n = index + 1;
         let mut html = String::new();
+        if media::plate(&c.text) {
+            html.push_str(r#"<div class="full">"#);
+            for cap in media::MARKER.captures_iter(&c.text) {
+                let (_, file) = images
+                    .iter()
+                    .find(|(a, _)| a.role == "source-page" && a.source_key == cap[1])
+                    .ok_or("图页缺少原图")?;
+                html += &format!(r#"<img src="{file}" alt="插图"/>"#);
+            }
+            html.push_str("</div>");
+            let chapter = format!("c{n}.xhtml");
+            pkg.page(&chapter, &c.title, &html)?;
+            return Ok(vec![chapter]);
+        }
         let mut headers = vec![];
         let mut fixed = None;
         let mut inline = vec![];
-        let mut full = Vec::<((&str, u32, bool), Vec<String>)>::new();
+        let mut full = Vec::<((&str, u32, bool), usize, Vec<String>)>::new();
         for (a, file) in images {
             if !art::applies(a, n)? {
                 continue;
@@ -471,10 +481,11 @@ impl<'a> ChapterLayout<'a> {
                     );
                     if a.role == "full" && a.anchor.is_empty() {
                         let key = (a.chapters.trim(), a.every.max(1), before);
-                        if let Some((_, group)) = full.iter_mut().find(|(k, _)| *k == key) {
+                        if let Some((_, _, group)) = full.iter_mut().find(|(k, _, _)| *k == key) {
                             group.push(tag);
                         } else {
-                            full.push((key, vec![tag]));
+                            // Derive rotation from the book index in both preview and export, even across pure image pages.
+                            full.push((key, art::prior_chapters(a, n)?, vec![tag]));
                         }
                     } else {
                         // A selected excerpt may occur more than once. Prefer its
@@ -512,11 +523,7 @@ impl<'a> ChapterLayout<'a> {
             }
         }
         if let Some(source) = previous.filter(|_| {
-            fixed.is_none()
-                && headers.is_empty()
-                && inline.is_empty()
-                && full.is_empty()
-                && !media::MARKER.is_match(&c.text)
+            fixed.is_none() && headers.is_empty() && inline.is_empty() && full.is_empty()
         }) {
             pkg.reuse_page(source, &format!("c{n}.xhtml"))?;
             return Ok(Vec::new());
@@ -527,9 +534,7 @@ impl<'a> ChapterLayout<'a> {
             let group = index.checked_div(o.header_rotation as usize).unwrap_or(0);
             html += &headers[group % headers.len()]
         }
-        if !media::plate(&c.text) {
-            html += &format!("<h1>{}</h1>", escape(&c.title));
-        }
+        html += &format!("<h1>{}</h1>", escape(&c.title));
         let mut notes = vec![];
         let mut opening = true;
         for (p, line) in c
@@ -553,17 +558,15 @@ impl<'a> ChapterLayout<'a> {
         html += &notes.join("");
         let chapter = format!("c{n}.xhtml");
         let mut pages = Vec::new();
-        full.sort_by_key(|((_, _, before), _)| !before);
+        full.sort_by_key(|((_, _, before), _, _)| !before);
         let mut written = false;
-        for (i, (key, group)) in full.into_iter().enumerate() {
+        for (i, (key, cursor, group)) in full.into_iter().enumerate() {
             if !key.2 && !written {
                 pkg.page(&chapter, &c.title, &html)?;
                 pages.push(chapter.clone());
                 written = true;
             }
-            let cursor = rotations.entry(key).or_insert(0usize);
-            let tag = &group[*cursor % group.len()];
-            *cursor += 1;
+            let tag = &group[cursor % group.len()];
             let plate = format!("plate{n}-{i}.xhtml");
             pkg.page(&plate, "插图", &format!(r#"<div class="full">{tag}</div>"#))?;
             pages.push(plate);

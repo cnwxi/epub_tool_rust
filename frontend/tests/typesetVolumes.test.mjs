@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  initializeVolumes, restoreVolumeEdits, volumePaths, wireBook,
+  initializeVolumes, isImagePage, restoreVolumeEdits, volumePaths, wireBook,
 } from "../src/composables/typesetVolumes.ts";
 
 function read(...volumes) {
@@ -67,4 +67,11 @@ test("连续同名独立图页不会挤掉后续章节的分卷设置", () => {
   const merged = wireBook(book);
   restoreVolumeEdits(merged, book, "merge");
   assert.deepEqual(volumePaths(merged), ["卷一", "卷一", "卷一", ""]);
+});
+
+test("纯图片页允许多张图，图文混排仍可编辑", () => {
+  const marker = "{{图页:12-1234abcd}}";
+  assert.equal(isImagePage(marker + "\n" + marker), true);
+  assert.equal(isImagePage("正文\n" + marker), false);
+  assert.equal(isImagePage(""), false);
 });

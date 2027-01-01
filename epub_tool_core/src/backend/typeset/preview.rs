@@ -1,6 +1,6 @@
 use super::{
-    art, before_paragraph, escape, fonts::Fonts, stage_artwork, typography::Typography,
-    ChapterLayout, EpubWorkspace, Package, PlateRotations,
+    art, escape, fonts::Fonts, stage_artwork, typography::Typography, ChapterLayout, EpubWorkspace,
+    Package,
 };
 use crate::typeset::{ChapterPreview, ChapterPreviewRequest, PreviewAsset};
 use std::{collections::BTreeSet, path::Path};
@@ -35,6 +35,11 @@ pub fn preview_chapter(
         manifest: String::new(),
         spine: String::new(),
     };
+    let artwork = if super::media::plate(&chapter.text) {
+        vec![]
+    } else {
+        artwork
+    };
     let media = super::media::Media::prepare(
         Path::new(&source_path),
         std::slice::from_ref(&chapter),
@@ -44,9 +49,8 @@ pub fn preview_chapter(
         |_| {},
     )?;
     let artwork = &media.artwork;
-    let mut styles = Typography::new(&options, &fonts.css(), &mut pkg)?;
+    let styles = Typography::new(&options, &fonts.css(), &mut pkg)?;
     let mut images = Vec::new();
-    let mut rotations = PlateRotations::new();
     let mut header_index = 0;
     for (i, image) in artwork.iter().enumerate() {
         let seed = header_index;
@@ -55,36 +59,22 @@ pub fn preview_chapter(
         }
         if !matches!(
             image.role.as_str(),
-            "header" | "inline" | "full" | "source" | "source-page"
+            "header" | "inline" | "full" | "source-page"
         ) || !art::applies(image, number)?
         {
             continue;
         }
-        if image.role == "full" && image.anchor.is_empty() {
-            let key = (
-                image.chapters.trim(),
-                image.every.max(1),
-                before_paragraph(image, &options)?,
-            );
-            if let std::collections::hash_map::Entry::Vacant(entry) = rotations.entry(key) {
-                // Only chapters eligible for this image group advance its rotation.
-                entry.insert(art::prior_chapters(image, number)?);
-            }
-        }
         let (ext, data) = art::encode(image, &options, 0, seed)?;
         let name = format!("img{i}.{ext}");
         stage_artwork(pkg.ws, &name, data)?;
-        styles.register_source(image, &name);
-        if !image.role.starts_with("source") {
-            images.push((image, name));
-        }
+        images.push((image, name));
     }
     let layout = ChapterLayout {
         options: &options,
         images: &images,
         styles: &styles,
     };
-    let pages = layout.write(&mut pkg, &chapter, index, None, &mut rotations)?;
+    let pages = layout.write(&mut pkg, &chapter, index, None)?;
 
     let mut html = String::new();
     let mut names = BTreeSet::new();

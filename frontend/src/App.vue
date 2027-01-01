@@ -403,7 +403,7 @@ const retainedCachePaths = (): string[] => {
   for (const font of studio.settings.fonts) retained.add(font.path);
   for (const path of studio.presets.fontPaths.value) retained.add(path);
   for (const images of studio.imagesByPath.values()) {
-    for (const image of images) retained.add(image.path);
+    for (const image of images) if (!image.sourceKey) retained.add(image.path);
   }
   for (const paths of studio.drafts.assetPaths.values()) {
     for (const path of paths) retained.add(path);
@@ -2224,7 +2224,7 @@ onBeforeUnmount(() => {
               @pick-files="pickFiles" @scan-directory="scanInputDirectory" @clear="clearFiles">
               <template v-if="activeTask === 'decrypt_epub'">仅还原文件名与资源引用，不支持 DRM 解密。</template>
               <template v-else-if="activeTask === 'encrypt_epub'">仅混淆文件名与资源引用。</template>
-              <template v-else-if="activeTask === 'typeset'">EPUB 默认保留封面、正文插图和独立插图页。字体与样式按简排设置生成，请保留源书。</template>
+              <template v-else-if="activeTask === 'typeset'">EPUB 自动保留封面和纯图片页。正文中的图片请从原书素材库添加。请保留源书。</template>
             </DropZone>
 
             <section class="task-command-bar" aria-label="输出与执行">

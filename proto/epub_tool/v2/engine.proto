@@ -127,6 +127,7 @@ message Artwork {
   string align = 7;
   uint32 every = 8;
   string placement = 9;
+  string source_key = 10;
 }
 
 message TypesetOptions {

@@ -271,6 +271,34 @@ pub async fn take_opened_sources(state: State<'_, OpenedSources>) -> Result<Vec<
     state.take()
 }
 
+#[tauri::command]
+pub async fn list_epub_images(
+    app: AppHandle,
+    path: String,
+) -> Result<Vec<(String, String)>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+        epub_tool_core::list_epub_images(PathBuf::from(path).as_path(), Some(&cache))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn preview_epub_image(
+    path: String,
+    key: String,
+    large: bool,
+) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        epub_tool_core::preview_epub_image(PathBuf::from(path).as_path(), &key, large)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map(tauri::ipc::Response::new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{detect_preview_image_mime, OpenedSources};

@@ -72,6 +72,8 @@ pub struct Typeface {
 }
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Artwork {
+    /// Nonempty for a selection from this book. Path then holds the archive member name.
+    pub source_key: String,
     pub path: String,
     pub role: String,
     pub chapters: String,

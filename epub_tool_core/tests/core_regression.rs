@@ -2228,66 +2228,74 @@ fn typeset_epub_media_batch_preview_and_cover_choices() {
             matches!(read_epub_cover(input,100000).unwrap(),CoverPreview::Image(data) if data==original)
         );
         let path = input.display().to_string();
-        let mut book = read_book(ReadBookRequest {
+        let book = read_book(ReadBookRequest {
             path: path.clone(),
             ..Default::default()
         })
         .unwrap();
-        assert_eq!(book.chapters.len(), 3, "{:?}", book.chapters);
-        let text = &book.chapters[0].text;
-        assert!(
-            text.starts_with("甲{{插图:")
-                && text.contains("}}乙\n{{插图:")
-                && text.ends_with("}}\n丙"),
-            "{text}"
-        );
+        assert_eq!(book.chapters.len(), 3);
+        assert_eq!(book.chapters[0].text, "甲乙\n丙");
         assert!(book.chapters[1].text.starts_with("{{图页:"));
         assert_eq!(book.chapters[2].text, "尾声");
+        let library = epub_tool_core::list_epub_images(input, None).unwrap();
+        assert_eq!(library.len(), 2, "duplicate copies should share a tile");
         if i == 0 || i == 4 {
             continue;
         }
-        book = read_book(ReadBookRequest {
-            action: "replace".into(),
-            book: Some(book),
-            find: "[甲0-9]".into(),
-            replacement: "改".into(),
-            regex: true,
-            ..Default::default()
-        })
-        .unwrap();
-        for (index, chapter) in book.chapters.iter().take(2).enumerate() {
+        let mut images = vec![];
+        if i == 1 {
+            images.push(Artwork {
+                path: replacement.display().to_string(),
+                role: "cover".into(),
+                ..Default::default()
+            });
+        }
+        if i == 2 {
+            let (key, name) = library
+                .iter()
+                .find(|(_, name)| !name.ends_with("front.png"))
+                .unwrap();
+            for role in ["header", "inline", "full", "toc"] {
+                images.push(Artwork {
+                    source_key: key.clone(),
+                    path: name.clone(),
+                    role: role.into(),
+                    width: 100,
+                    paragraph: 1,
+                    ..Default::default()
+                });
+            }
             let preview = preview_chapter(
                 ChapterPreviewRequest {
                     source_path: path.clone(),
-                    chapter: chapter.clone(),
-                    index: index as u32,
+                    chapter: book.chapters[0].clone(),
+                    artwork: images.clone(),
                     ..Default::default()
                 },
                 None,
             )
             .unwrap();
-            assert_eq!(preview.assets.len(), 1);
-            assert_eq!(preview.assets[0].data, fixture_png(32, 32));
-            assert_eq!(preview.html.matches("<img ").count(), 2 - index);
-            assert!(!preview.html.contains("{{"));
-            if index == 0 {
-                assert!(preview.html.contains("改<img") && preview.html.contains("/>乙"))
-            } else {
-                assert!(!preview.html.contains("<h1>") && preview.html.contains("class=\"full\""))
-            }
+            assert!(preview.html.find("<img").unwrap() < preview.html.find("<h1>").unwrap());
+            assert!(preview.html.matches("<img").count() >= 2);
         }
+        let page = preview_chapter(
+            ChapterPreviewRequest {
+                source_path: path.clone(),
+                chapter: book.chapters[1].clone(),
+                index: 1,
+                artwork: images.clone(),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(page.html.matches("<img").count(), 1);
+        assert!(!page.html.contains("<h1>"));
+        assert_eq!(page.assets[0].data, fixture_png(32, 32));
         edits.push(BookEdit {
             path,
             remove_cover: i == 2,
-            images: if i == 1 {
-                vec![Artwork {
-                    path: replacement.display().to_string(),
-                    role: "cover".into(),
-                    ..Default::default()
-                }]
-            } else {
-                vec![]
-            },
+            images,
             book: Some(book),
         });
     }
@@ -2299,6 +2307,7 @@ fn typeset_epub_media_batch_preview_and_cover_choices() {
             output_dir: Some(root.into()),
             options: TaskOptions::Typeset(Box::new(TypesetOptions {
                 edits,
+                toc_page_size: 10,
                 target_kb: 1,
                 ..Default::default()
             })),
@@ -2328,27 +2337,32 @@ fn typeset_epub_media_batch_preview_and_cover_choices() {
                 if i == 1 { 47 } else { 60 + i as u32 }
             );
         }
-        assert!(opf.contains(
-            r#"<itemref idref="c1.xhtml"/><itemref idref="c2.xhtml"/><itemref idref="c3.xhtml"/>"#
-        ));
         let body = archive_text(&output, "c1.xhtml");
+        assert_eq!(body.contains("<img"), i == 2);
         let plate = archive_text(&output, "c2.xhtml");
-        let src = body
-            .split("src=\"")
-            .nth(1)
+        assert_eq!(plate.matches("<img").count(), 1);
+        assert!(!plate.contains("<h1>"));
+        let file = plate
+            .split_once("src=\"")
             .unwrap()
+            .1
             .split('"')
             .next()
             .unwrap();
-        assert_eq!(body.matches(src).count(), 2);
-        assert!(plate.contains(src) && !plate.contains("<h1>"), "{plate}");
+        assert_eq!(archive_bytes(&output, file), fixture_png(32, 32));
         assert!(archive_text(&output, "c3.xhtml").contains("尾声"));
+        assert_eq!(
+            archive_members(&output)
+                .iter()
+                .any(|n| n.starts_with("plate")),
+            i == 2
+        );
         assert_eq!(
             archive_members(&output)
                 .iter()
                 .filter(|n| n.starts_with("img"))
                 .count(),
-            if i == 2 { 1 } else { 2 }
+            if i == 2 { 5 } else { 2 }
         );
     }
 }
@@ -2368,11 +2382,9 @@ fn typeset_real_epub_media_roundtrip() {
         ..Default::default()
     })
     .unwrap();
-    let count = book
-        .chapters
-        .iter()
-        .map(|c| c.text.matches("{{插图:").count() + c.text.matches("{{图页:").count())
-        .sum::<usize>();
+    let count = epub_tool_core::list_epub_images(&input, None)
+        .unwrap()
+        .len();
     let cover = matches!(read_epub_cover(&input, 0).unwrap(), CoverPreview::TooLarge);
     let (result, _) = run_task(
         dir.path(),
@@ -2396,13 +2408,24 @@ fn typeset_real_epub_media_roundtrip() {
         }
         assert!(!xml.contains("{{插图:") && !xml.contains("{{图页:"));
     }
-    eprintln!("{} chapters, {count} original references, cover={cover}, {refs} output references, {} assets",book.chapters.len(),members.iter().filter(|n|n.starts_with("img")).count());
-    assert_eq!(refs, count + usize::from(cover));
+    eprintln!(
+        "{} chapters, {count} library images, cover={cover}, {refs} output references, {} assets",
+        book.chapters.len(),
+        members.iter().filter(|n| n.starts_with("img")).count()
+    );
+    assert_eq!(
+        refs,
+        book.chapters
+            .iter()
+            .map(|c| c.text.matches("{{图页:").count())
+            .sum::<usize>()
+            + usize::from(cover)
+    );
     assert_eq!(members.contains(&"cover.xhtml".into()), cover);
 }
 
 #[test]
-fn typeset_keeps_plates_and_checks_moved_image_references() {
+fn typeset_library_includes_unused_assets_and_checks_selection() {
     use epub_tool_core::{preview_chapter, read_book, typeset::*};
     let dir = TestDirectory::new("move-image");
     let src = dir.path().join("images.epub");
@@ -2415,17 +2438,23 @@ fn typeset_keeps_plates_and_checks_moved_image_references() {
         <itemref idref="image"/><itemref idref="second"/></spine></package>"#;
     write_test_epub_with(
         &src,
-        &[("OPS/other.xhtml", r#"<h1>第二章</h1><p>乙</p>"#.as_bytes())],
+        &[
+            ("OPS/other.xhtml", r#"<h1>第二章</h1><p>乙</p>"#.as_bytes()),
+            ("unused.PNG", &fixture_png(300, 150)),
+        ],
         Some(("OPS/package.opf", opf)),
     );
-    let mut book = read_book(ReadBookRequest {
+    let book = read_book(ReadBookRequest {
         path: path.clone(),
         ..Default::default()
     })
     .unwrap();
+    assert_eq!(book.chapters.len(), 4);
+    assert_eq!(book.chapters[1].text, book.chapters[2].text);
+    let mut edited = book.clone();
     for action in ["merge", "split", "clean_ads"] {
-        book = read_book(ReadBookRequest {
-            book: Some(book),
+        edited = read_book(ReadBookRequest {
+            book: Some(edited),
             action: action.into(),
             find: "图".into(),
             regex: true,
@@ -2433,35 +2462,39 @@ fn typeset_keeps_plates_and_checks_moved_image_references() {
         })
         .unwrap();
         assert_eq!(
-            book.chapters
+            edited
+                .chapters
                 .iter()
                 .filter(|c| c.text.starts_with("{{图页:"))
                 .count(),
             2
         );
     }
-    let marker = book.chapters[0].text.split_once("{{插图:").unwrap().1;
-    let mut chapter = book.chapters.last().unwrap().clone();
-    chapter.text = format!("修改前\n{{{{插图:{marker}\n修改后");
-    let preview = |chapter: Chapter| {
+    let (key, name) = epub_tool_core::list_epub_images(&src, None)
+        .unwrap()
+        .into_iter()
+        .find(|(_, n)| n == "unused.PNG")
+        .unwrap();
+    let thumb = epub_tool_core::preview_epub_image(&src, &key, false).unwrap();
+    assert_eq!(image::load_from_memory(&thumb).unwrap().width(), 192);
+    let preview = |key: &str| {
         preview_chapter(
             ChapterPreviewRequest {
                 source_path: path.clone(),
-                chapter,
+                chapter: book.chapters[0].clone(),
+                artwork: vec![Artwork {
+                    path: name.clone(),
+                    source_key: key.into(),
+                    role: "header".into(),
+                    ..Default::default()
+                }],
                 ..Default::default()
             },
             None,
         )
     };
-    let html = preview(chapter.clone()).unwrap().html;
-    assert!(html.find("修改前").unwrap() < html.find("<img").unwrap());
-    assert!(html.find("<img").unwrap() < html.find("修改后").unwrap());
-    assert!(preview(Chapter {
-        text: "{{插图:9999-00000000}}".into(),
-        ..Default::default()
-    })
-    .unwrap_err()
-    .contains("已变更"));
+    assert!(preview(&key).unwrap().html.contains("<img"));
+    assert!(preview("9999-00000000").unwrap_err().contains("已变更"));
     fs::remove_file(src).unwrap();
-    assert!(preview(chapter).unwrap_err().contains("恢复源 EPUB"));
+    assert!(preview(&key).unwrap_err().contains("恢复源 EPUB"));
 }

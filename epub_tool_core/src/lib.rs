@@ -8,7 +8,7 @@ mod backend;
 mod encoding;
 pub mod task;
 pub mod typeset;
-pub use backend::typeset::{preview_chapter, read_book};
+pub use backend::typeset::{list_epub_images, preview_chapter, preview_epub_image, read_book};
 
 /// Result of checking an EPUB cover for preview.
 pub enum CoverPreview {

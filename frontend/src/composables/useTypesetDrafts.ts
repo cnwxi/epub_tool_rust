@@ -60,8 +60,8 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
     pending = undefined;
     writing++;
     try {
-      const paths = draft.images?.map(image => image.path) ?? [];
-      if (!draft.book && !paths.length && !draft.removeCover) {
+      const paths = draft.images?.filter(image => !image.sourceKey).map(image => image.path) ?? [];
+      if (!draft.book && !draft.images?.length && !draft.removeCover) {
         await deleteDraft(path);
       } else {
         await transaction("readwrite", (store, assets) => {

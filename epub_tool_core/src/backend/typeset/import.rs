@@ -698,21 +698,6 @@ impl ChapterReader {
                     self.start(label);
                     newline = true;
                 }
-                if matches!(name.as_deref(), Some("img" | "image")) {
-                    if let Some(key) = n.attr("data-typeset-image") {
-                        if !self.current.text.is_empty() {
-                            if newline {
-                                self.current.text.push('\n');
-                            } else if pending_space {
-                                self.current.text.push(' ');
-                            }
-                        }
-                        self.current.text.push_str(&format!("{{{{插图:{key}}}}}"));
-                        pending_space = false;
-                        newline = false;
-                    }
-                    continue;
-                }
                 if name.as_deref() == Some("pre") {
                     pre_depth += 1;
                 }
@@ -804,11 +789,9 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
         if item.attribute("media-type") == Some("application/x-dtbncx+xml") {
             ncx = Some(href.clone());
         }
-        if matches!(
-            item.attribute("media-type")
-                .unwrap_or_else(|| media_type_for(&href)),
-            "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/gif"
-        ) {
+        if super::media::raster(item.attribute("media-type").unwrap_or_default())
+            || super::media::raster(media_type_for(&href))
+        {
             rasters.insert(href.clone());
         }
         items.insert(item.attribute("id").unwrap_or_default(), href);
@@ -851,60 +834,49 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
                 continue;
             }
         }
+        doc.select("body script, body style").remove();
         let images = doc.select("body img, body image");
         let standalone = images.length() > 0 && doc.select("body").text().trim().is_empty();
         let mut plates = Vec::new();
-        for node in images.nodes() {
-            node.remove_attr("data-typeset-image");
-            let member = if direct {
-                file.clone()
-            } else {
-                let Some(href) = image_href(node) else {
-                    continue;
+        if standalone {
+            for node in images.nodes() {
+                let member = if direct {
+                    file.clone()
+                } else {
+                    let Some(href) = image_href(node) else {
+                        continue;
+                    };
+                    let Some(member) = resolve_reference(file, &href)? else {
+                        continue;
+                    };
+                    member
                 };
-                let Some(member) = resolve_reference(file, &href)? else {
+                if !rasters.contains(&member) && !super::media::raster(media_type_for(&member)) {
                     continue;
-                };
-                member
-            };
-            if !rasters.contains(&member)
-                && !matches!(
-                    media_type_for(&member),
-                    "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/gif"
-                )
-            {
-                continue;
-            }
-            if cover.as_ref() == Some(&member)
-                && (file
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase()
-                    .starts_with("cover.")
-                    || doc.select("[epub\\:type~=cover]").length() > 0
-                    || standalone
-                        && images.length() == 1
-                        && reader.chapters.is_empty()
-                        && reader.current.text.is_empty())
-            {
-                node.remove_from_parent();
-                continue;
-            }
-            let key = ws.image_key(&member)?;
-            if standalone {
+                }
+                if cover.as_ref() == Some(&member)
+                    && (file
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or_default()
+                        .to_ascii_lowercase()
+                        .starts_with("cover.")
+                        || doc.select("[epub\\:type~=cover]").length() > 0
+                        || images.length() == 1
+                            && reader.chapters.is_empty()
+                            && reader.current.text.is_empty())
+                {
+                    continue;
+                }
+                let key = ws.image_key(&member)?;
                 plates.push(format!("{{{{图页:{key}}}}}"));
-            } else {
-                // Preserve the node (including its id for NAV anchors) until the
-                // chapter walk, and keep the marker out of heading text.
-                node.set_attr("data-typeset-image", &key);
             }
         }
         if standalone && plates.is_empty() {
             continue;
         }
         let matter = doc.select_single("body > section.book-matter:only-child");
-        if let Some(kind) = matter.attr("epub:type").filter(|_| images.length() == 0) {
+        if let Some(kind) = matter.attr("epub:type").filter(|_| !standalone) {
             let dest = match kind.as_ref() {
                 "frontmatter" => Some(&mut book.front_matter),
                 "backmatter" => Some(&mut book.back_matter),

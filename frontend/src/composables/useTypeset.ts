@@ -142,22 +142,26 @@ export function useTypeset() {
       if (used) used.path = path;
       else settings.fonts.push({ slot: slot.value, path });
     } else if (source) {
-      const current = imagesByPath.get(source) ?? [];
-      const images = role === "cover" ? current.filter(image => image.role !== "cover") : [...current];
-      images.push({
-        role,
-        path,
-        chapters: anchor ? String(chapterNumber) : "",
-        anchor,
-        paragraph,
-        width: 100,
-        align: "none",
-        every: 0,
-        placement: "",
-      });
-      if (role === "cover") removedCovers.delete(source);
-      imagesByPath.set(source, images);
+      addImage(source, role, path, "", anchor, chapterNumber, paragraph);
     }
+  }
+  function addImage(source: string, role: string, path: string, sourceKey: string, anchor: string, chapterNumber: number, paragraph: number) {
+    const current = imagesByPath.get(source) ?? [];
+    const images = role === "cover" ? current.filter(image => image.role !== "cover") : [...current];
+    images.push({
+      role,
+      path,
+      sourceKey,
+      chapters: anchor ? String(chapterNumber) : "",
+      anchor,
+      paragraph,
+      width: 100,
+      align: "none",
+      every: 0,
+      placement: "",
+    });
+    if (role === "cover") removedCovers.delete(source);
+    imagesByPath.set(source, images);
   }
 
   const profileKey = "typeset.profile.v2";
@@ -290,5 +294,5 @@ export function useTypeset() {
       }
   }
   const presets = { entries, fontPaths, error: presetError, save: savePreset, apply: applyPreset, remove: removePreset };
-  return { books, imagesByPath, removedCovers, hasEdit, settings, chapter, busy, slot, addAsset, options, discardRemoved, drafts, profile, presets };
+  return { books, imagesByPath, removedCovers, hasEdit, settings, chapter, busy, slot, addAsset, addImage, options, discardRemoved, drafts, profile, presets };
 }

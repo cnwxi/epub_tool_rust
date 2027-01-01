@@ -177,6 +177,7 @@ impl From<wire::Artwork> for core::Artwork {
             align: value.align,
             every: value.every,
             placement: value.placement,
+            source_key: value.source_key,
         }
     }
 }
@@ -573,10 +574,15 @@ mod tests {
             serde_json::from_value(serde_json::json!({"path":"book.epub","removeCover":true}))
                 .unwrap();
         assert!(core::BookEdit::from(edit).remove_cover);
-        let preview:wire::ChapterPreviewRequest=serde_json::from_value(serde_json::json!({"sourcePath":"book.epub","chapter":{"text":"{{插图:7-1234abcd}}"},"options":{}})).unwrap();
+        let preview: wire::ChapterPreviewRequest = serde_json::from_value(serde_json::json!({
+            "sourcePath": "book.epub", "chapter": {"text": "正文"}, "options": {},
+            "artwork": [{"role":"header", "path":"Images/banner.png", "sourceKey":"7-1234abcd"}]
+        }))
+        .unwrap();
         let request = core::ChapterPreviewRequest::try_from(preview).unwrap();
         assert_eq!(request.source_path, "book.epub");
-        assert_eq!(request.chapter.text, "{{插图:7-1234abcd}}");
+        assert_eq!(request.artwork[0].source_key, "7-1234abcd");
+        assert_eq!(request.artwork[0].path, "Images/banner.png");
     }
 
     #[test]

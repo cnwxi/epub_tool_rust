@@ -486,7 +486,7 @@ impl EpubWorkspace {
         })
     }
 
-    // Typeset markers identify a member of this archive, never a filesystem path.
+    // Typeset image keys identify a member of this archive, never a filesystem path.
     pub(crate) fn image_key(&self, name: &str) -> Result<String, String> {
         let Some(MemberStorage::Zip { index, .. }) = self.members.get(name) else {
             return Err(format!("原书图片不存在：{name}"));

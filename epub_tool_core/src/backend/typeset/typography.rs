@@ -5,7 +5,6 @@ use regex::Regex;
 pub struct Typography {
     rules: Vec<(Regex, bool)>,
     markers: Regex,
-    sources: std::collections::HashMap<String, String>,
     icon: bool,
     enlarge_initial: bool,
 }
@@ -104,17 +103,8 @@ impl Typography {
             rules,
             icon,
             enlarge_initial: o.drop_size > 0.,
-            sources: Default::default(),
-            markers: Regex::new(r"\{\{(?:注[:：]([^}]+)|font:([\w-]+)\|([^}]+)|(?:插图|图页):([0-9]+-[0-9a-f]{8}))\}\}").unwrap(),
+            markers: Regex::new(r"\{\{(?:注[:：]([^}]+)|font:([\w-]+)\|([^}]+))\}\}").unwrap(),
         })
-    }
-
-    pub(super) fn register_source(&mut self, a: &Artwork, file: &str) {
-        if matches!(a.role.as_str(), "source" | "source-page" | "cover") && !a.anchor.is_empty() {
-            for key in a.anchor.split_whitespace() {
-                self.sources.insert(key.into(), file.into());
-            }
-        }
     }
 
     fn inline(&self, text: &str) -> String {
@@ -140,31 +130,12 @@ impl Typography {
     }
 
     pub fn paragraph(&self, text: &str, notes: &mut Vec<String>, opening: &mut bool) -> String {
-        if let Some(cap) = super::media::MARKER
-            .captures(text)
-            .filter(|c| c[0].len() == text.len())
-        {
-            if let Some(file) = self.sources.get(&cap[2]) {
-                let class = if &cap[1] == "图页" {
-                    "full"
-                } else {
-                    "source-image"
-                };
-                return format!(r#"<div class="{class}"><img src="{file}" alt="插图"/></div>"#);
-            }
-        }
         let mut html = String::new();
         let mut start = 0;
         for cap in self.markers.captures_iter(text) {
             let m = cap.get(0).unwrap();
             html += &self.inline(&text[start..m.start()]);
-            if let Some(key) = cap.get(4) {
-                if let Some(file) = self.sources.get(key.as_str()) {
-                    html += &format!(r#"<img src="{file}" alt="插图"/>"#);
-                } else {
-                    html += m.as_str();
-                }
-            } else if let Some(note) = cap.get(1) {
+            if let Some(note) = cap.get(1) {
                 let i = notes.len() + 1;
                 let label = if self.icon {
                     format!("<img src=\"note.png\" alt=\"注{i}\"/>")

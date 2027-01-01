@@ -3,11 +3,12 @@ import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { chapterRules, type Artwork, type Book, type useTypeset } from "../composables/useTypeset";
 import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v2/engine_pb";
-import { restoreVolumeEdits, volumePaths, wireBook, wireChapter } from "../composables/typesetVolumes";
+import { isImagePage, restoreVolumeEdits, volumePaths, wireBook, wireChapter } from "../composables/typesetVolumes";
 import TypesetSection from "./TypesetSection.vue";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
 import TypesetChapterPreview from "./TypesetChapterPreview.vue";
+import TypesetImageLibrary from "./TypesetImageLibrary.vue";
 import TypesetCover from "./TypesetCover.vue";
 
 const props = defineProps<{
@@ -74,6 +75,7 @@ const index = ref(drafts.positions.get(props.path || "") ?? 0),
   replacement = ref(""),
   regex = ref(false);
 const chapter = computed(() => book.value?.chapters[index.value]);
+const imagePage = computed(() => isImagePage(chapter.value?.text ?? ""));
 const volumes = computed(() => book.value ? volumePaths(book.value) : []);
 const currentVolume = computed(() => volumes.value[index.value] ?? "");
 const previewOpen = ref(true);
@@ -235,10 +237,27 @@ const metadata = {
   tags: "标签（逗号分隔）",
 };
 
-async function addImage(role: string, anchor = "", chapterNumber = 0, paragraph = 1) {
+const useLibrary = ref(false);
+const picker = ref<{ role: string; anchor: string; chapterNumber: number; paragraph: number }>();
+watch(() => props.path, () => {
+  picker.value = undefined;
+  useLibrary.value = false;
+});
+function chooseSource(key: string, name: string) {
+  if (!props.path || !picker.value) return;
+  const { role, anchor, chapterNumber, paragraph } = picker.value;
+  props.studio.addImage(props.path, role, name, key, anchor, chapterNumber, paragraph);
+  picker.value = undefined;
+}
+
+async function addImage(role: string, anchor = "", chapterNumber = 0, paragraph = 1, fromLibrary = useLibrary.value) {
   const path = props.path;
   if (!path) return;
   error.value = "";
+  if (role !== "cover" && fromLibrary) {
+    picker.value = { role, anchor, chapterNumber, paragraph };
+    return;
+  }
   busy.value = true;
   try {
     await props.studio.addAsset(role, props.mobile, path, anchor, chapterNumber, paragraph);
@@ -249,7 +268,7 @@ async function addImage(role: string, anchor = "", chapterNumber = 0, paragraph 
   }
 }
 
-async function addIllustration() {
+async function addIllustration(fromLibrary = false) {
   let anchor = selection.value;
   let paragraph = 1;
   const chapterNumber = index.value + 1;
@@ -262,12 +281,14 @@ async function addIllustration() {
     paragraph = prefix.split("\n").filter(line => line.trim()).length;
     anchor = anchor.trim().split("\n", 1)[0].trim();
   }
-  await addImage("inline", anchor, chapterNumber, paragraph);
+  await addImage("inline", anchor, chapterNumber, paragraph, fromLibrary);
 }
 </script>
 
 <template>
   <section class="panel content-animated-block" aria-labelledby="typeset-book">
+    <TypesetImageLibrary v-if="path && picker" :path="path" :label="roles[picker.role as keyof typeof roles]"
+      @close="picker = undefined" @choose="chooseSource" />
     <div class="panel-head typeset-head">
       <div>
         <h2 id="typeset-book">单本编辑</h2>
@@ -336,7 +357,11 @@ async function addIllustration() {
             label="插图与背景" icon="image" :value="illustrations.length + ' 张手动配图'"
             v-if="canEditImages" :key="path"
           >
-            <p class="muted">图片尺寸和默认插入位置可在「批量设置」中调整。</p>
+            <div v-if="/\.epub$/i.test(path)" class="segmented-control typeset-modes" role="group" aria-label="图片来源">
+              <button :aria-pressed="!useLibrary" @click="useLibrary = false">本地图片</button>
+              <button :aria-pressed="useLibrary" @click="useLibrary = true">原书素材库</button>
+            </div>
+            <p class="muted">{{ useLibrary ? '选择下方用途，再从原书中挑选图片。' : '图片尺寸和默认插入位置可在「批量设置」中调整。' }}</p>
             <div class="actions">
               <button
                 class="secondary-btn"
@@ -353,7 +378,7 @@ async function addIllustration() {
               :key="i"
             >
               <div class="typeset-card-head">
-                <strong>{{ roles[img.role as keyof typeof roles] }} · {{ filename(img.path) }}</strong>
+                <strong>{{ roles[img.role as keyof typeof roles] }} · {{ img.sourceKey ? "原书 · " : "" }}{{ filename(img.path) }}</strong>
                 <button class="ghost-btn" @click="removeImage(img)">移除</button>
               </div>
               <div v-if="img.role !== 'toc'" class="grid">
@@ -438,17 +463,18 @@ async function addIllustration() {
                 </SettingToggle>
               </template>
               <h3 class="group-title">正文</h3>
-              <div class="segmented-control typeset-modes" role="group" aria-label="章节显示方式">
+              <p v-if="imagePage" class="muted">纯图片页保留原图，不添加章名和配图。</p>
+              <div v-else class="segmented-control typeset-modes" role="group" aria-label="章节显示方式">
                 <button type="button" :aria-pressed="!editingChapter" @click="editingChapter = false">简排预览</button>
                 <button type="button" :aria-pressed="editingChapter" @click="editingChapter = true">编辑正文</button>
               </div>
               <TypesetChapterPreview
-                v-if="!editingChapter && previewOpen && previewRequest"
+                v-if="(!editingChapter || imagePage) && previewOpen && previewRequest"
                 :key="JSON.stringify([path, index])"
                 :request="previewRequest"
                 :paused="running || busy"
               />
-              <template v-if="editingChapter">
+              <template v-if="editingChapter && !imagePage">
                 <textarea aria-label="正文"
                   ref="editor"
                   v-model="chapter.text"
@@ -465,9 +491,6 @@ async function addIllustration() {
                 <p class="muted" v-pre>
                   每行一段。使用 {{注:内容}} 添加脚注。选中一段文字可换字体或插图。
                 </p>
-                <p v-if="path && /\.epub$/i.test(path)" class="muted">
-                  <span v-pre>{{插图:编号}} 和 {{图页:编号}}</span> 对应原书图片。剪切并粘贴完整标记可移动图片，删除标记可移除该处图片。请保留源 EPUB。
-                </p>
                 <div v-if="selection" class="actions">
                   <SettingSelect
                     label="选区字体"
@@ -482,6 +505,7 @@ async function addIllustration() {
                   ><button class="secondary-btn" @click="addIllustration()">
                     {{ s.inlineBefore ? "选段前插图" : "选段后插图" }}
                   </button>
+                  <button v-if="/\.epub$/i.test(path)" class="secondary-btn" @click="addIllustration(true)">从原书选图</button>
                 </div>
               </template>
               <h3 class="group-title">章节操作</h3>
