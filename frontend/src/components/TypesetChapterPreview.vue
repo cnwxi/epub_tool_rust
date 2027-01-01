@@ -8,7 +8,7 @@ const documentHtml = ref("");
 const error = ref("");
 const pending = ref(false);
 const omitted = ref(0);
-const narrow = ref(false);
+const narrow = defineModel<boolean>("narrow", { required: true });
 
 function previewDocument(preview: ChapterPreviewJson): string {
   const urls = new Map<string, string>();

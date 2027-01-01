@@ -82,6 +82,7 @@ const imagePage = computed(() => isImagePage(chapter.value?.text ?? ""));
 const volumes = computed(() => book.value ? volumePaths(book.value) : []);
 const currentVolume = computed(() => volumes.value[index.value] ?? "");
 const previewOpen = ref(true);
+const narrowPreview = ref(false);
 const editingChapter = ref(false);
 const previewRequest = computed<ChapterPreviewRequestJson | undefined>(() => {
   if (!chapter.value) return undefined;
@@ -470,6 +471,7 @@ async function addIllustration(fromLibrary = false) {
               <TypesetChapterPreview
                 v-if="(!editingChapter || imagePage) && previewOpen && previewRequest"
                 :key="JSON.stringify([path, index])"
+                v-model:narrow="narrowPreview"
                 :request="previewRequest"
                 :paused="running || busy"
               />
