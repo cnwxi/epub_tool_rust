@@ -48,6 +48,8 @@ pub struct Book {
 }
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct BookEdit {
+    #[serde(default)]
+    pub remove_cover: bool,
     pub path: String,
     pub book: Option<Book>,
     #[serde(default)]
@@ -151,6 +153,7 @@ pub struct ReadBookRequest {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ChapterPreviewRequest {
+    pub source_path: String,
     pub index: u32,
     pub chapter: Chapter,
     pub language: String,

@@ -403,6 +403,7 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
     artwork.last_mut().unwrap().path.clear();
     let preview = preview_chapter(
         ChapterPreviewRequest {
+            source_path: String::new(),
             index: 3,
             chapter,
             language: "zh-Hant".into(),

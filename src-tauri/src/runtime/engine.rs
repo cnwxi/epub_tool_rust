@@ -222,6 +222,7 @@ mod tests {
         book.chapters[1].text = "修改后的尾段".into();
         let options = wire::TypesetOptions {
             edits: vec![wire::BookEdit {
+                remove_cover: false,
                 path: input.clone(),
                 book: Some(book),
                 images: vec![wire::Artwork {

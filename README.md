@@ -32,7 +32,7 @@
 - `image_to_webp`：将 EPUB 内 JPG、PNG、BMP 转为 WebP，并同步更新清单和内容引用；旧版阅读器可能不支持 WebP
 - `edit_metadata`：逐本查看并编辑 EPUB `<metadata>` 中的全部条目，保留原顺序和属性；可选更换封面并同步更新封面资源引用
 - `chinese_convert`：使用 OpenCC 双向转换可见简体/繁体中文文本，保留资源路径、ID、CSS 与脚本内容
-- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；不保留原 EPUB 的样式和图片（详见[书籍简排](assets/docs/features/TYPESET.md)）
+- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；默认保留原 EPUB 的封面、正文插图和独立插图页，样式按简排设置重新生成（详见[书籍简排](assets/docs/features/TYPESET.md)）
 
 ## 当前实现
 

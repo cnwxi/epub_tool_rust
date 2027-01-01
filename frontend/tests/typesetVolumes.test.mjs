@@ -56,3 +56,15 @@ test("合并同名章后仍可修改继承来源，重新切章清除分卷并�
   assert.equal(split.autoVolume, false);
   assert.deepEqual(volumePaths(split), ["", ""]);
 });
+
+test("连续同名独立图页不会挤掉后续章节的分卷设置", () => {
+  const book = read("卷一", "", "", "");
+  book.chapters[1].title = book.chapters[2].title = "插图";
+  book.chapters[1].text = "{{图页:3-0123abcd}}";
+  book.chapters[2].text = "{{图页:4-0123abcd}}";
+  book.chapters[1].endVolume = false;
+  book.chapters[3].endVolume = true;
+  const merged = wireBook(book);
+  restoreVolumeEdits(merged, book, "merge");
+  assert.deepEqual(volumePaths(merged), ["卷一", "卷一", "卷一", ""]);
+});

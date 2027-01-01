@@ -1,3 +1,4 @@
+pub(crate) mod cover;
 mod rewrite_engine;
 mod rewrite_task;
 mod task_base;

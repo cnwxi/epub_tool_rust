@@ -99,6 +99,7 @@ message BookEdit {
   Book book = 2;
   // Images belong to this input even when the book is read lazily.
   repeated Artwork images = 3;
+  bool remove_cover = 4;
 }
 
 message StyleRule {
@@ -192,6 +193,7 @@ message ChapterPreviewRequest {
   string language = 3;
   TypesetOptions options = 4;
   repeated Artwork artwork = 5;
+  string source_path = 6;
 }
 
 message ChapterPreviewAsset {

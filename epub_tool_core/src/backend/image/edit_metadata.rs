@@ -16,13 +16,8 @@ pub(crate) fn read_epub_cover(input: &Path, max_bytes: u64) -> Result<crate::Cov
     let opf_path = workspace.opf_path.clone();
     let bytes = workspace.read_member(&opf_path)?;
     let opf = decode_epub_text(&bytes, TextKind::Xml, &opf_path)?;
-    let Some(item) = find_cover_item(&opf, &opf_path)? else {
-        return Ok(crate::CoverPreview::Missing);
-    };
-    let Some(href) = item.href else {
-        return Ok(crate::CoverPreview::Missing);
-    };
-    let Some(member) = resolve_reference(&opf_path, &href)? else {
+    let doc = roxmltree::Document::parse(&opf).map_err(|e| e.to_string())?;
+    let Some(member) = crate::backend::epub::cover::cover_member(&workspace, &doc)? else {
         return Ok(crate::CoverPreview::Missing);
     };
     let Some(size) = workspace.member_size(&member) else {
@@ -133,18 +128,14 @@ impl EpubTask for EditMetadataTask {
     }
 }
 
-fn cover_definition(
-    opf: &str,
-    opf_path: &str,
-) -> (
+type CoverAttributes = (
     Option<String>,
-    Option<(
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    )>,
-) {
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+fn cover_definition(opf: &str, opf_path: &str) -> (Option<String>, Option<CoverAttributes>) {
     let cover_id = find_cover_id(opf);
     let item = find_cover_item(opf, opf_path).ok().flatten().map(|item| {
         (

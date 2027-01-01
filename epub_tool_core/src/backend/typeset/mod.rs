@@ -4,6 +4,7 @@ mod edges;
 mod export_tests;
 mod fonts;
 mod import;
+mod media;
 mod navigation;
 mod preview;
 mod typography;
@@ -53,10 +54,19 @@ impl EpubTask for TypesetTask {
             return Err("请填写书名并保留至少一章".into());
         }
         log(TaskUpdate::message(format!(
-            "《{}》共 {} 章，重建纯文本版式",
+            "《{}》共 {} 章，重建图文版式",
             book.title,
             book.chapters.len()
         )));
+        let media = media::Media::prepare(
+            input,
+            &book.chapters,
+            artwork,
+            !edit.is_some_and(|e| e.remove_cover),
+            config.temp_dir(),
+            |s| log(TaskUpdate::message(s)),
+        )?;
+        let artwork = &media.artwork;
         let mut fonts = fonts::Fonts::load(ws, o)?;
         let mut best: Option<(u64, u32, EpubWorkspace)> = None;
         let mut image_trials = vec![(u64::MAX, 0); artwork.len()];
@@ -261,7 +271,7 @@ fn build(
         spine: String::new(),
     };
     pkg.manifest += &fonts.manifest();
-    let styles = typography::Typography::new(o, &fonts.css(), &mut pkg)?;
+    let mut styles = typography::Typography::new(o, &fonts.css(), &mut pkg)?;
     let mut images = vec![];
     let mut bgs = vec![];
     let mut cover = false;
@@ -290,7 +300,7 @@ fn build(
             (ext, Some(data))
         } else {
             let source = previous.ok_or("缺少试排工作区")?;
-            let ext = ["jpg", "png"]
+            let ext = ["jpg", "png", "gif"]
                 .into_iter()
                 .find(|ext| source.contains_member(&format!("img{i}.{ext}")))
                 .ok_or("缺少试排图片")?;
@@ -312,11 +322,8 @@ fn build(
         } else {
             ""
         };
-        let mime = if ext == "jpg" {
-            "image/jpeg"
-        } else {
-            "image/png"
-        };
+        let mime = super::epub::workspace::media_type_for(&file);
+        styles.register_source(a, &file);
         if let Some(data) = data {
             stage_artwork(pkg.ws, &file, data)?;
         }
@@ -326,7 +333,7 @@ fn build(
             bgs.push(file);
             continue;
         }
-        if a.role != "cover" {
+        if !matches!(a.role.as_str(), "cover" | "source" | "source-page") {
             images.push((a, file));
         }
     }
@@ -505,7 +512,11 @@ impl<'a> ChapterLayout<'a> {
             }
         }
         if let Some(source) = previous.filter(|_| {
-            fixed.is_none() && headers.is_empty() && inline.is_empty() && full.is_empty()
+            fixed.is_none()
+                && headers.is_empty()
+                && inline.is_empty()
+                && full.is_empty()
+                && !media::MARKER.is_match(&c.text)
         }) {
             pkg.reuse_page(source, &format!("c{n}.xhtml"))?;
             return Ok(Vec::new());
@@ -516,7 +527,9 @@ impl<'a> ChapterLayout<'a> {
             let group = index.checked_div(o.header_rotation as usize).unwrap_or(0);
             html += &headers[group % headers.len()]
         }
-        html += &format!("<h1>{}</h1>", escape(&c.title));
+        if !media::plate(&c.text) {
+            html += &format!("<h1>{}</h1>", escape(&c.title));
+        }
         let mut notes = vec![];
         let mut opening = true;
         for (p, line) in c

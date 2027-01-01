@@ -39,11 +39,15 @@ export function restoreVolumeEdits(result: Book, original: Book | undefined, act
   if (!original) return initializeVolumes(result);
   result.autoVolume = original.autoVolume;
   if (action === "split") return;
+  const plate = (text: string) => !!text.trim() && text.trim().split("\n").every(line =>
+    /^\{\{图页:\d+-[0-9a-f]{8}\}\}$/.test(line.trim()));
   // The core keeps the first chapter of each adjacent (title, volume) group.
   const paths = action === "merge" ? volumePaths(original) : undefined;
   let next = 0;
   original.chapters.forEach((chapter, i) => {
-    if (paths && i && paths[i] === paths[i - 1] && chapter.title === original.chapters[i - 1].title) return;
+    const previous = original.chapters[i - 1];
+    if (paths && previous && paths[i] === paths[i - 1] && chapter.title === previous.title &&
+        !plate(chapter.text) && !plate(previous.text)) return;
     const edited = result.chapters[next++];
     edited.volume = chapter.volume;
     if (chapter.endVolume) edited.endVolume = true;

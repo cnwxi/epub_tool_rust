@@ -486,6 +486,43 @@ impl EpubWorkspace {
         })
     }
 
+    // Typeset markers identify a member of this archive, never a filesystem path.
+    pub(crate) fn image_key(&self, name: &str) -> Result<String, String> {
+        let Some(MemberStorage::Zip { index, .. }) = self.members.get(name) else {
+            return Err(format!("原书图片不存在：{name}"));
+        };
+        self.with_input_archive(|zip| {
+            let entry = zip.by_index_raw(*index).map_err(|e| e.to_string())?;
+            Ok(format!("{index}-{:08x}", entry.crc32()))
+        })
+    }
+
+    pub(crate) fn source_image_member(&self, key: &str) -> Result<String, String> {
+        let changed = || format!("原书图片已变更或不存在：{key}，请核对源 EPUB");
+        let index = key
+            .split_once('-')
+            .and_then(|(i, _)| i.parse::<usize>().ok())
+            .ok_or_else(changed)?;
+        self.with_input_archive(|zip| {
+            let entry = zip.by_index_raw(index).map_err(|_| changed())?;
+            if entry.is_dir() || key != format!("{index}-{:08x}", entry.crc32()) {
+                return Err(changed());
+            }
+            decode_zip_member_name(entry.name_raw(), entry.name())
+        })
+    }
+
+    pub(crate) fn stage_source_image(&self, source: &Self, name: &str) -> Result<PathBuf, String> {
+        let Some(MemberStorage::Zip { index, size }) = source.members.get(name) else {
+            return Err(format!("原书图片不存在：{name}"));
+        };
+        fs::create_dir_all(&self.workspace_dir).map_err(|e| e.to_string())?;
+        let path = self.workspace_dir.join(format!("source-{index}"));
+        let mut file = File::create_new(&path).map_err(|e| e.to_string())?;
+        source.copy_zip_to(*index, *size, &mut file)?;
+        Ok(path)
+    }
+
     pub(crate) fn stage_asset(
         &mut self,
         name: String,

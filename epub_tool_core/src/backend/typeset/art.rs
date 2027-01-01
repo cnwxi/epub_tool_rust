@@ -223,9 +223,9 @@ impl Geometry {
         let (width, height) = match role {
             "header" => (o.header_width, o.header_height),
             "cover" => (o.cover_width, 0),
-            "inline" => (o.inline_width, 0),
+            "inline" | "source" => (o.inline_width, 0),
             "toc" => (o.toc_background_width, 0),
-            "full" => (o.full_width, o.full_height),
+            "full" | "source-page" => (o.full_width, o.full_height),
             _ => (0, 0),
         };
         let limit = |size: u32, cap: u32| if cap == 0 { size } else { size.min(cap) };
@@ -241,7 +241,7 @@ impl Geometry {
                 ch = ratio(w, height, width);
                 y = (h - ch) / 2;
             }
-        } else if role == "full" && o.crop_full && height > 0 {
+        } else if matches!(role, "full" | "source-page") && o.crop_full && height > 0 {
             // Crop in source coordinates so later compression tiers retain the same framing.
             ch = h.min(ratio(height, w, limit(w, width)));
         }
@@ -309,6 +309,10 @@ pub(super) fn encode(
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
     let format = reader.format().ok_or("无法识别图片格式")?;
+    if format == ImageFormat::Gif && (a.role.starts_with("source") || a.role == "cover") {
+        input.rewind().map_err(|e| e.to_string())?;
+        return Ok(("gif", ImageData::Original(input, size)));
+    }
     let original_ext = match format {
         ImageFormat::Png => Some("png"),
         ImageFormat::Jpeg => Some("jpg"),

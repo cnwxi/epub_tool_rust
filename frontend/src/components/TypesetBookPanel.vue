@@ -18,7 +18,7 @@ const props = defineProps<{
 }>();
 const s = props.studio.settings;
 const emit = defineEmits<{ restore: [path: string] }>();
-const { drafts, profile, slot, busy, imagesByPath } = props.studio;
+const { drafts, profile, slot, busy, imagesByPath, removedCovers } = props.studio;
 const deleting = ref("");
 const splitOptions = [
   ...chapterRules.map((rule) => ({ label: rule.label, value: rule.pattern })),
@@ -44,8 +44,16 @@ const placement = [
 const images = computed(() => props.path ? imagesByPath.get(props.path) ?? [] : []);
 const cover = computed(() => images.value.find(image => image.role === "cover"));
 const illustrations = computed(() => images.value.filter(image => image.role !== "cover"));
-const needsRestore = computed(() => props.path && drafts.state.paths.includes(props.path) && !props.studio.hasEdit(props.path));
+const needsRestore = computed(() => props.path && drafts.state.paths.includes(props.path) && !drafts.positions.has(props.path) && !props.studio.hasEdit(props.path));
 const canEditImages = computed(() => drafts.state.ready && !needsRestore.value);
+
+const removedCover = computed(() => !!props.path && removedCovers.has(props.path));
+function resetCover(remove: boolean) {
+  if (!props.path) return;
+  if (cover.value) removeImage(cover.value);
+  if (remove && /\.epub$/i.test(props.path)) removedCovers.add(props.path);
+  else removedCovers.delete(props.path);
+}
 
 function removeImage(image: Artwork) {
   if (!props.path) return;
@@ -73,6 +81,7 @@ const editingChapter = ref(false);
 const previewRequest = computed<ChapterPreviewRequestJson | undefined>(() => {
   if (!chapter.value) return undefined;
   return {
+    sourcePath: props.path,
     index: index.value,
     chapter: wireChapter(chapter.value, currentVolume.value),
     language: book.value?.languages.find(language => language.trim()),
@@ -116,7 +125,7 @@ watch([() => props.path, book], ([path, current], [previousPath]) => {
   resetScan();
   if (path && path === previousPath && current) drafts.save(path, current, index.value);
 }, { deep: true });
-watch([() => props.path, images], ([path], [previousPath]) => {
+watch([() => props.path, images, removedCover], ([path], [previousPath]) => {
   // Switching selection must not rewrite the next book's unopened draft.
   if (path && path === previousPath) drafts.save(path, book.value, index.value);
 }, { deep: true });
@@ -207,7 +216,7 @@ function mark() {
     prefix.lastIndexOf("{{") > prefix.lastIndexOf("}}") ||
     (prefix.endsWith("{") && selected.startsWith("{"))
   ) {
-    error.value = "请避开已有的字体或脚注标记，再选择正文。";
+    error.value = "请避开已有的字体、插图或脚注标记，再选择正文。";
     return;
   }
   const marked = selected.replace(/[^\n]+/g, line =>
@@ -313,8 +322,8 @@ async function addIllustration() {
             <label>简介<textarea v-model="book.description" rows="2" /></label>
           </TypesetSection>
           <TypesetCover
-            v-if="canEditImages" :key="path" :cover="cover"
-            @choose="addImage('cover')" @remove="removeImage"
+            v-if="canEditImages" :key="path" :cover="cover" :path="path" :removed="removedCover"
+            @choose="addImage('cover')" @remove="resetCover(true)" @restore="resetCover(false)"
           />
           <TypesetSection v-if="book" label="书前与书后说明" icon="file">
             <label>书前说明<textarea v-model="book.frontMatter" rows="4" /></label>
@@ -324,7 +333,7 @@ async function addIllustration() {
         <div v-if="book || canEditImages" class="typeset-menu-group">
           <p class="typeset-menu-label">章节与正文</p>
           <TypesetSection
-            label="插图与背景" icon="image" :value="illustrations.length + ' 张'"
+            label="插图与背景" icon="image" :value="illustrations.length + ' 张手动配图'"
             v-if="canEditImages" :key="path"
           >
             <p class="muted">图片尺寸和默认插入位置可在「批量设置」中调整。</p>
@@ -455,6 +464,9 @@ async function addIllustration() {
                 />
                 <p class="muted" v-pre>
                   每行一段。使用 {{注:内容}} 添加脚注。选中一段文字可换字体或插图。
+                </p>
+                <p v-if="path && /\.epub$/i.test(path)" class="muted">
+                  <span v-pre>{{插图:编号}} 和 {{图页:编号}}</span> 对应原书图片。剪切并粘贴完整标记可移动图片，删除标记可移除该处图片。请保留源 EPUB。
                 </p>
                 <div v-if="selection" class="actions">
                   <SettingSelect

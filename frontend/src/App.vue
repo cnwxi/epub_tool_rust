@@ -2224,7 +2224,7 @@ onBeforeUnmount(() => {
               @pick-files="pickFiles" @scan-directory="scanInputDirectory" @clear="clearFiles">
               <template v-if="activeTask === 'decrypt_epub'">仅还原文件名与资源引用，不支持 DRM 解密。</template>
               <template v-else-if="activeTask === 'encrypt_epub'">仅混淆文件名与资源引用。</template>
-              <template v-else-if="activeTask === 'typeset'">仅导入文本和元数据。原图、字体与样式需重新配置。</template>
+              <template v-else-if="activeTask === 'typeset'">EPUB 默认保留封面、正文插图和独立插图页。字体与样式按简排设置生成，请保留源书。</template>
             </DropZone>
 
             <section class="task-command-bar" aria-label="输出与执行">
@@ -2311,7 +2311,7 @@ onBeforeUnmount(() => {
                           <span v-if="activeTask === 'edit_metadata' && file.metadata.xmlError" class="status-tag error">请检查 OPF</span>
                           <span v-if="file.path === selectedFilePath" class="status-tag current">当前</span>
                           <span v-if="activeTask === 'typeset' && studio.imagesByPath.get(file.path)?.length" class="status-tag">
-                            {{ studio.imagesByPath.get(file.path)?.length }} 张图片
+                            {{ studio.imagesByPath.get(file.path)?.length }} 张手动配图
                           </span>
                         </span>
                         <span class="file-path">{{ file.path }}</span>

@@ -105,6 +105,7 @@ impl From<wire::BookEdit> for core::BookEdit {
         Self {
             path: value.path,
             book: value.book.map(Into::into),
+            remove_cover: value.remove_cover,
             images: value.images.into_iter().map(Into::into).collect(),
         }
     }
@@ -115,6 +116,7 @@ impl TryFrom<wire::ChapterPreviewRequest> for core::ChapterPreviewRequest {
 
     fn try_from(value: wire::ChapterPreviewRequest) -> Result<Self, Self::Error> {
         Ok(Self {
+            source_path: value.source_path,
             index: value.index,
             chapter: value.chapter.ok_or("缺少预览章节")?.into(),
             language: value.language,
@@ -563,6 +565,18 @@ mod tests {
         assert!(options.initial_raised);
         assert_eq!(options.initial_indent, 1.5);
         assert_eq!(options.drop_size, 3.0);
+    }
+
+    #[test]
+    fn typeset_preserves_epub_cover_choice_and_preview_source() {
+        let edit: wire::BookEdit =
+            serde_json::from_value(serde_json::json!({"path":"book.epub","removeCover":true}))
+                .unwrap();
+        assert!(core::BookEdit::from(edit).remove_cover);
+        let preview:wire::ChapterPreviewRequest=serde_json::from_value(serde_json::json!({"sourcePath":"book.epub","chapter":{"text":"{{插图:7-1234abcd}}"},"options":{}})).unwrap();
+        let request = core::ChapterPreviewRequest::try_from(preview).unwrap();
+        assert_eq!(request.source_path, "book.epub");
+        assert_eq!(request.chapter.text, "{{插图:7-1234abcd}}");
     }
 
     #[test]

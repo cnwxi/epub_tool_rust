@@ -17,6 +17,7 @@ pub fn preview_chapter(
         language,
         options,
         artwork,
+        source_path,
     } = request;
     let index = index as usize;
     let number = index.checked_add(1).ok_or("章节编号过大")?;
@@ -34,7 +35,16 @@ pub fn preview_chapter(
         manifest: String::new(),
         spine: String::new(),
     };
-    let styles = Typography::new(&options, &fonts.css(), &mut pkg)?;
+    let media = super::media::Media::prepare(
+        Path::new(&source_path),
+        std::slice::from_ref(&chapter),
+        &artwork,
+        false,
+        temp_dir,
+        |_| {},
+    )?;
+    let artwork = &media.artwork;
+    let mut styles = Typography::new(&options, &fonts.css(), &mut pkg)?;
     let mut images = Vec::new();
     let mut rotations = PlateRotations::new();
     let mut header_index = 0;
@@ -43,8 +53,10 @@ pub fn preview_chapter(
         if image.role == "header" {
             header_index += 1;
         }
-        if !matches!(image.role.as_str(), "header" | "inline" | "full")
-            || !art::applies(image, number)?
+        if !matches!(
+            image.role.as_str(),
+            "header" | "inline" | "full" | "source" | "source-page"
+        ) || !art::applies(image, number)?
         {
             continue;
         }
@@ -62,7 +74,10 @@ pub fn preview_chapter(
         let (ext, data) = art::encode(image, &options, 0, seed)?;
         let name = format!("img{i}.{ext}");
         stage_artwork(pkg.ws, &name, data)?;
-        images.push((image, name));
+        styles.register_source(image, &name);
+        if !image.role.starts_with("source") {
+            images.push((image, name));
+        }
     }
     let layout = ChapterLayout {
         options: &options,

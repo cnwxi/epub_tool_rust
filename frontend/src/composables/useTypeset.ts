@@ -48,9 +48,10 @@ export function useTypeset() {
   const chapter = reactive({ selected: "", custom: "" });
   const books = reactive(new Map<string, Book>());
   const imagesByPath = reactive(new Map<string, Artwork[]>());
-  const drafts = useTypesetDrafts(books, imagesByPath);
+  const removedCovers = reactive(new Set<string>());
+  const drafts = useTypesetDrafts(books, imagesByPath, removedCovers);
   function hasEdit(path: string) {
-    return books.has(path) || imagesByPath.has(path);
+    return books.has(path) || imagesByPath.has(path) || removedCovers.has(path);
   }
   const profile = reactive({
     error: "",
@@ -154,6 +155,7 @@ export function useTypeset() {
         every: 0,
         placement: "",
       });
+      if (role === "cover") removedCovers.delete(source);
       imagesByPath.set(source, images);
     }
   }
@@ -273,19 +275,20 @@ export function useTypeset() {
       noteCss: `font-weight:${noteBold ? "bold" : "normal"};font-style:${noteItalic ? "italic" : "normal"};` + wire.noteCss,
       css: layout + `h1{font-size:${titleSize || 1.5}em;font-weight:${titleBold ? "bold" : "normal"}}` + wire.css,
       edits: paths.filter(hasEdit).map(path => ({
-        path, book: wireBook(books.get(path)), images: imagesByPath.get(path),
+        path, removeCover: removedCovers.has(path), book: wireBook(books.get(path)), images: imagesByPath.get(path),
       })),
     };
   }
   function discardRemoved(paths: string[]) {
     const queued = new Set(paths);
-    for (const path of new Set([...books.keys(), ...imagesByPath.keys()]))
+    for (const path of new Set([...books.keys(), ...imagesByPath.keys(), ...removedCovers]))
       if (!queued.has(path)) {
+        removedCovers.delete(path);
         imagesByPath.delete(path);
         books.delete(path);
         drafts.positions.delete(path);
       }
   }
   const presets = { entries, fontPaths, error: presetError, save: savePreset, apply: applyPreset, remove: removePreset };
-  return { books, imagesByPath, hasEdit, settings, chapter, busy, slot, addAsset, options, discardRemoved, drafts, profile, presets };
+  return { books, imagesByPath, removedCovers, hasEdit, settings, chapter, busy, slot, addAsset, options, discardRemoved, drafts, profile, presets };
 }

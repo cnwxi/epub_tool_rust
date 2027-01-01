@@ -1,5 +1,10 @@
+use super::media::{plate, MARKER};
 use crate::{
-    backend::epub::{workspace::resolve_reference, EpubWorkspace},
+    backend::epub::{
+        cover::{cover_member, image_href},
+        workspace::{media_type_for, resolve_reference},
+        EpubWorkspace,
+    },
     encoding::{decode_epub_text, TextKind},
     typeset::*,
 };
@@ -112,22 +117,23 @@ impl Splitter {
                 return;
             }
         }
-        let heading = re.find(line).is_some_and(|m| {
-            if !auto {
-                return true;
-            }
-            let suffix = &line[m.end()..];
-            let prose = suffix
-                .trim_start()
-                .starts_with(['中', '了', '的', '里', '裏', '时', '時'])
-                && suffix.contains(['。', '．', '，', '？', '！', '；']);
-            let repeated = line == current.title.as_str()
-                && current
-                    .text
-                    .chars()
-                    .all(|c| c.is_whitespace() || matches!(c, '-' | '—' | '=' | '*'));
-            !prose && !repeated
-        });
+        let heading = !MARKER.is_match(line)
+            && re.find(line).is_some_and(|m| {
+                if !auto {
+                    return true;
+                }
+                let suffix = &line[m.end()..];
+                let prose = suffix
+                    .trim_start()
+                    .starts_with(['中', '了', '的', '里', '裏', '时', '時'])
+                    && suffix.contains(['。', '．', '，', '？', '！', '；']);
+                let repeated = line == current.title.as_str()
+                    && current
+                        .text
+                        .chars()
+                        .all(|c| c.is_whitespace() || matches!(c, '-' | '—' | '=' | '*'));
+                !prose && !repeated
+            });
         if heading {
             if !current.title.is_empty() {
                 chapters.push(std::mem::take(current));
@@ -692,6 +698,21 @@ impl ChapterReader {
                     self.start(label);
                     newline = true;
                 }
+                if matches!(name.as_deref(), Some("img" | "image")) {
+                    if let Some(key) = n.attr("data-typeset-image") {
+                        if !self.current.text.is_empty() {
+                            if newline {
+                                self.current.text.push('\n');
+                            } else if pending_space {
+                                self.current.text.push(' ');
+                            }
+                        }
+                        self.current.text.push_str(&format!("{{{{插图:{key}}}}}"));
+                        pending_space = false;
+                        newline = false;
+                    }
+                    continue;
+                }
                 if name.as_deref() == Some("pre") {
                     pre_depth += 1;
                 }
@@ -763,6 +784,7 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
         ..Default::default()
     };
     let mut items = HashMap::new();
+    let mut rasters = std::collections::HashSet::new();
     let mut nav = None;
     let mut ncx = None;
     for item in opf.descendants().filter(|n| n.has_tag_name("item")) {
@@ -782,6 +804,13 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
         if item.attribute("media-type") == Some("application/x-dtbncx+xml") {
             ncx = Some(href.clone());
         }
+        if matches!(
+            item.attribute("media-type")
+                .unwrap_or_else(|| media_type_for(&href)),
+            "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/gif"
+        ) {
+            rasters.insert(href.clone());
+        }
         items.insert(item.attribute("id").unwrap_or_default(), href);
     }
     let mut toc = Toc::new();
@@ -798,22 +827,84 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
         .filter(|file| ws.contains_member(file))
         .or(ncx.as_ref())
         .filter(|file| ws.contains_member(file));
+    let cover = cover_member(&ws, &opf).unwrap_or_default();
     let mut reader = ChapterReader::default();
     for item in opf.descendants().filter(|n| n.has_tag_name("itemref")) {
         let file = items
             .get(item.attribute("idref").unwrap_or_default())
             .ok_or("书脊引用缺失")?;
-        let doc = document(&ws, file)?;
+        let direct = rasters.contains(file);
+        let doc = if direct {
+            Document::from("<body><img/></body>")
+        } else {
+            document(&ws, file)?
+        };
+        doc.select("svg:has(image) title, svg:has(image) desc")
+            .remove();
         // A navigation document can itself contain chapters and local targets.
         // Remove navigation before checking which anchors still exist.
         if doc.select("nav").length() > 0 {
             doc.select("nav").remove();
-            if doc.select("body").text().trim().is_empty() {
+            if doc.select("body").text().trim().is_empty()
+                && doc.select("body img, body image").length() == 0
+            {
                 continue;
             }
         }
+        let images = doc.select("body img, body image");
+        let standalone = images.length() > 0 && doc.select("body").text().trim().is_empty();
+        let mut plates = Vec::new();
+        for node in images.nodes() {
+            node.remove_attr("data-typeset-image");
+            let member = if direct {
+                file.clone()
+            } else {
+                let Some(href) = image_href(node) else {
+                    continue;
+                };
+                let Some(member) = resolve_reference(file, &href)? else {
+                    continue;
+                };
+                member
+            };
+            if !rasters.contains(&member)
+                && !matches!(
+                    media_type_for(&member),
+                    "image/jpeg" | "image/png" | "image/webp" | "image/bmp" | "image/gif"
+                )
+            {
+                continue;
+            }
+            if cover.as_ref() == Some(&member)
+                && (file
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase()
+                    .starts_with("cover.")
+                    || doc.select("[epub\\:type~=cover]").length() > 0
+                    || standalone
+                        && images.length() == 1
+                        && reader.chapters.is_empty()
+                        && reader.current.text.is_empty())
+            {
+                node.remove_from_parent();
+                continue;
+            }
+            let key = ws.image_key(&member)?;
+            if standalone {
+                plates.push(format!("{{{{图页:{key}}}}}"));
+            } else {
+                // Preserve the node (including its id for NAV anchors) until the
+                // chapter walk, and keep the marker out of heading text.
+                node.set_attr("data-typeset-image", &key);
+            }
+        }
+        if standalone && plates.is_empty() {
+            continue;
+        }
         let matter = doc.select_single("body > section.book-matter:only-child");
-        if let Some(kind) = matter.attr("epub:type") {
+        if let Some(kind) = matter.attr("epub:type").filter(|_| images.length() == 0) {
             let dest = match kind.as_ref() {
                 "frontmatter" => Some(&mut book.front_matter),
                 "backmatter" => Some(&mut book.back_matter),
@@ -846,7 +937,28 @@ fn epub(path: &Path, metadata_only: bool) -> Result<Book, String> {
                 labels = usable(&doc, fallback.as_ref().and_then(|map| map.get(file)));
             }
         }
-        reader.read(&doc, labels);
+        if standalone {
+            let volume = reader.current.volume.clone();
+            reader.finish();
+            let label = labels.and_then(|a| a.get("")).or_else(|| {
+                labels.and_then(|a| {
+                    doc.select("body")
+                        .nodes()
+                        .iter()
+                        .flat_map(|n| n.descendants_it())
+                        .find_map(|node| anchor_label(&node, a))
+                })
+            });
+            reader.chapters.push(Chapter {
+                title: label.map_or_else(|| "插图".into(), |l| l.title.clone()),
+                text: plates.join("\n"),
+                volume: label.map_or_else(|| volume.clone(), |l| l.volume.clone()),
+                ..Default::default()
+            });
+            reader.current.volume = volume;
+        } else {
+            reader.read(&doc, labels);
+        }
     }
     reader.finish();
     book.chapters = reader.chapters;
@@ -905,7 +1017,7 @@ pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
                     c.text = c
                         .text
                         .lines()
-                        .filter(|line| re.is_match(line) == scan)
+                        .filter(|line| (re.is_match(line) && !MARKER.is_match(line)) == scan)
                         .collect::<Vec<_>>()
                         .join("\n");
                 }
@@ -916,22 +1028,32 @@ pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
             }
             for c in &mut book.chapters {
                 for s in [&mut c.title, &mut c.text] {
-                    *s = if req.regex {
-                        re.replace_all(s, &req.replacement).into_owned()
-                    } else {
-                        re.replace_all(s, regex::NoExpand(&req.replacement))
-                            .into_owned()
+                    let replace = |part: &str| {
+                        if req.regex {
+                            re.replace_all(part, &req.replacement).into_owned()
+                        } else {
+                            re.replace_all(part, regex::NoExpand(&req.replacement))
+                                .into_owned()
+                        }
                     };
+                    let mut out = String::new();
+                    let mut start = 0;
+                    for marker in MARKER.find_iter(s) {
+                        out += &replace(&s[start..marker.start()]);
+                        out += marker.as_str();
+                        start = marker.end();
+                    }
+                    out += &replace(&s[start..]);
+                    *s = out;
                 }
             }
         }
         "merge" => {
             let mut merged: Vec<Chapter> = vec![];
             for c in book.chapters {
-                if let Some(prev) = merged
-                    .last_mut()
-                    .filter(|p| p.volume == c.volume && p.title == c.title)
-                {
+                if let Some(prev) = merged.last_mut().filter(|p| {
+                    p.volume == c.volume && p.title == c.title && !plate(&c.text) && !plate(&p.text)
+                }) {
                     prev.text.push('\n');
                     prev.text.push_str(&c.text);
                 } else {
@@ -952,11 +1074,25 @@ pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
             }
         }
         "split" => {
-            let lines = book
+            let mut chapters = Vec::new();
+            for group in book
                 .chapters
-                .iter()
-                .flat_map(|c| std::iter::once(c.title.as_str()).chain(c.text.split(['\r', '\n'])));
-            book.chapters = split_lines(lines, &req.pattern)?;
+                .chunk_by(|a, b| !plate(&a.text) && !plate(&b.text))
+            {
+                if plate(&group[0].text) {
+                    chapters.push(Chapter {
+                        title: group[0].title.clone(),
+                        text: group[0].text.clone(),
+                        ..Default::default()
+                    });
+                    continue;
+                }
+                let lines = group.iter().flat_map(|c| {
+                    std::iter::once(c.title.as_str()).chain(c.text.split(['\r', '\n']))
+                });
+                chapters.extend(split_lines(lines, &req.pattern)?);
+            }
+            book.chapters = chapters;
         }
         _ => {}
     }

@@ -2,7 +2,7 @@ import { initializeVolumes } from "./typesetVolumes";
 import { onScopeDispose, reactive, toRaw } from "vue";
 import type { Artwork, Book } from "./useTypeset";
 
-type Draft = { book?: Book; index: number; images?: Artwork[] };
+type Draft = { removeCover: boolean; book?: Book; index: number; images?: Artwork[] };
 
 function openDrafts(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -17,7 +17,7 @@ function openDrafts(): Promise<IDBDatabase> {
   });
 }
 
-export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<string, Artwork[]>) {
+export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<string, Artwork[]>, removedCovers: Set<string>) {
   const assetPaths = new Map<string, string[]>();
   const positions = reactive(new Map<string, number>());
   const state = reactive({
@@ -61,7 +61,7 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
     writing++;
     try {
       const paths = draft.images?.map(image => image.path) ?? [];
-      if (!draft.book && !paths.length) {
+      if (!draft.book && !paths.length && !draft.removeCover) {
         await deleteDraft(path);
       } else {
         await transaction("readwrite", (store, assets) => {
@@ -85,7 +85,7 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
     positions.set(path, index);
     // Store only the edited book. Vue proxies cannot be cloned by IndexedDB.
     const images = imagesByPath.get(path)?.map(image => ({ ...image }));
-    pending = { path, draft: { book: toRaw(book), index, images } };
+    pending = { path, draft: { removeCover: removedCovers.has(path), book: toRaw(book), index, images } };
     state.pending = true;
     window.clearTimeout(timer);
     timer = window.setTimeout(flush, 350);
@@ -110,13 +110,16 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
   async function restore(path: string) {
     await flush();
     const draft: Draft = await transaction("readonly", store => store.get(path));
-    if (!draft?.book?.chapters?.length && !draft?.images?.length) throw Error("草稿为空或已损坏。");
+    if (!draft?.book?.chapters?.length && !draft?.images?.length && !draft?.removeCover) throw Error("草稿为空或已损坏。");
     positions.set(path, draft.index);
     if (draft.book) {
       initializeVolumes(draft.book);
       books.set(path, draft.book);
     }
+    if (draft.removeCover) removedCovers.add(path);
+    else removedCovers.delete(path);
     if (draft.images?.length) imagesByPath.set(path, draft.images);
+    else imagesByPath.delete(path);
   }
   async function deleteDraft(path: string) {
     await transaction("readwrite", (store, assets) => {
