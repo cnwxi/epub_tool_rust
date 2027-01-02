@@ -2,7 +2,11 @@
 
 ### 未发布
 
-1. **开发与发布构建改用 Rust 1.101.0。**<br>
+1. **书籍简排导出的 EPUB 补全了封面元数据。**<br>
+   添加、更换或沿用原书封面后，只读取封面元数据的阅读器也能识别封面。此前导出的书需要重新简排才能补上这项信息。<br>
+   *开发说明*　简排导出时在 OPF 的 `metadata` 中写入 `<meta name="cover">`，其 `content` 指向清单中标有 `cover-image` 的图片 ID。移除封面或未设置封面时不写入该条目。调用方无需更改参数。
+
+2. **开发与发布构建改用 Rust 1.101.0。**<br>
    应用功能和使用方式不变；这项变更只影响开发和 CI 构建使用的 Rust 工具链。<br>
    *开发说明*　`rust-toolchain.toml` 与 `.github/workflows/build.yml` 的 Rust 工具链从 `1.100.1` 升级至 `1.101.0`，依赖锁定和 ONNX Runtime 版本未变。已在 Rust 1.101.0 下通过核心（默认特性与 `--no-default-features`）、应用与 `xtask` 测试、`clippy --all-targets -- -D warnings` 和 `rustfmt --check`。
 

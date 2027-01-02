@@ -267,7 +267,7 @@ fn build(
     let styles = typography::Typography::new(o, &fonts.css(), &mut pkg)?;
     let mut images = vec![];
     let mut bgs = vec![];
-    let mut cover = false;
+    let mut cover_id = None;
     let background_count = book
         .chapters
         .len()
@@ -302,10 +302,10 @@ fn build(
         };
         let file = format!("img{i}.{ext}");
         let props = if a.role == "cover" {
-            if cover {
+            if cover_id.is_some() {
                 return Err("每本书只能有一个封面".into());
             }
-            cover = true;
+            cover_id = Some(file.clone());
             pkg.page(
                 "cover.xhtml",
                 "封面",
@@ -353,6 +353,9 @@ fn build(
         r#"<dc:identifier id="uid">{id}</dc:identifier><dc:language>{primary}</dc:language><meta property="dcterms:modified">{}</meta>"#,
         now.format("%Y-%m-%dT%H:%M:%SZ")
     );
+    if let Some(id) = cover_id {
+        meta += &format!(r#"<meta name="cover" content="{id}"/>"#);
+    }
     for language in languages {
         meta += &format!("<dc:language>{language}</dc:language>");
     }

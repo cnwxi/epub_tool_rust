@@ -1097,6 +1097,29 @@ fn typeset_ad_rules_only_remove_matching_body_lines() {
     assert!(run("clean_ads", ".*").is_err());
 }
 
+fn assert_typeset_cover_metadata(output: &std::path::Path, expected: bool) {
+    let opf = archive_text(output, "book.opf");
+    assert_eq!(opf.matches("cover-image").count(), usize::from(expected));
+    let doc = roxmltree::Document::parse(&opf).unwrap();
+    let cover_refs: Vec<_> = doc
+        .descendants()
+        .filter(|node| {
+            node.has_tag_name("meta")
+                && node.attribute("name") == Some("cover")
+                && node.parent().is_some_and(|p| p.has_tag_name("metadata"))
+        })
+        .map(|node| node.attribute("content").unwrap())
+        .collect();
+    let cover_ids: Vec<_> = doc
+        .descendants()
+        .filter(|node| {
+            node.has_tag_name("item") && node.attribute("properties") == Some("cover-image")
+        })
+        .map(|node| node.attribute("id").unwrap())
+        .collect();
+    assert_eq!(cover_refs, cover_ids, "{}", output.display());
+}
+
 #[test]
 fn typeset_batch_keeps_artwork_with_its_source() {
     use epub_tool_core::typeset::*;
@@ -1153,6 +1176,7 @@ fn typeset_batch_keeps_artwork_with_its_source() {
             count
         );
         assert_eq!(members.contains(&"cover.xhtml".into()), count > 0);
+        assert_typeset_cover_metadata(&file, count > 0);
         if count > 0 {
             let cover = image::load_from_memory(&archive_bytes(&file, "img0.png")).unwrap();
             assert_eq!(cover.width(), width);
@@ -2395,8 +2419,7 @@ fn typeset_epub_media_batch_preview_and_cover_choices() {
             "{}_typeset.epub",
             input.file_stem().unwrap().to_string_lossy()
         ));
-        let opf = archive_text(&output, "book.opf");
-        assert_eq!(opf.matches("cover-image").count(), usize::from(i != 2));
+        assert_typeset_cover_metadata(&output, i != 2);
         assert_eq!(
             archive_members(&output).contains(&"cover.xhtml".into()),
             i != 2
