@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SettingSelect from "./SettingSelect.vue";
 import AppIcon from "./AppIcon.vue";
 import { invoke } from "@tauri-apps/api/core";
 import { createReader } from "../composables/previewReader";
@@ -76,11 +77,9 @@ async function loaded(frame: HTMLIFrameElement, page: Page) {
   }
 }
 
-function jump(event: Event) {
-  const menu = event.target as HTMLSelectElement;
-  reader.value?.jump(menu.value);
-  menu.value = "";
-}
+const locations = computed(() =>
+  (reader.value?.targets ?? []).map(value => ({ label: value, value })),
+);
 
 async function render() {
   if (rendering || !ready || props.paused) return;
@@ -143,13 +142,10 @@ onScopeDispose(() => {
         <button type="button" :aria-pressed="!narrow" @click="narrow = false">宽屏</button>
         <button type="button" :aria-pressed="narrow" @click="narrow = true">窄屏</button>
       </div>
-      <label class="ghost-btn compact-btn locate" title="定位预览内容">
-        <AppIcon name="locate" :size="18" />
-        <select aria-label="定位预览内容" :disabled="!reader" @change="jump">
-          <option value="" disabled selected>定位预览内容</option>
-          <option v-for="target in reader?.targets" :key="target">{{ target }}</option>
-        </select>
-      </label>
+      <SettingSelect toolbar class="locate" label="定位预览内容" :options="locations"
+        model-value="" @update:model-value="reader?.jump($event)">
+        <template #trigger><AppIcon name="locate" :size="18" /></template>
+      </SettingSelect>
       <button class="ghost-btn compact-btn" type="button" :title="fullscreen ? '退出全屏' : '全屏预览'"
         :aria-label="fullscreen ? '退出全屏' : '全屏预览'" @click="fullscreen = !fullscreen">
         <AppIcon :name="fullscreen ? 'shrink' : 'expand'" :size="18" />
@@ -204,15 +200,7 @@ onScopeDispose(() => {
   width: var(--compact-height);
   padding: 0;
 }
-.locate { position: relative; }
-.locate select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
-}
-.locate:focus-within { outline: 2px solid var(--focus); }
+.locate { flex: none; }
 .up { transform: rotate(180deg); }
 .right { transform: rotate(-90deg); }
 .preview-paper {
