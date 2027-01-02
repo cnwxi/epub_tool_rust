@@ -47,9 +47,11 @@ export function createReader(frame: HTMLIFrameElement, exit: () => void) {
     }
   }
   let position: Position = { progress: 0 };
+  let lastJump: { group: string; index: number; top: number } | undefined;
   let width = frame.clientWidth;
   let height = frame.clientHeight;
   function remember() {
+    if (lastJump && root.scrollTop !== lastJump.top) lastJump = undefined;
     if (width === frame.clientWidth && height === frame.clientHeight) position = measure();
   }
   const observer = new ResizeObserver(() => {
@@ -73,8 +75,12 @@ export function createReader(frame: HTMLIFrameElement, exit: () => void) {
     jump(group: string) {
       const items = groups.get(group);
       if (!items) return;
-      const next = items.find(item => item.getBoundingClientRect().top > 1) ?? items[0];
-      root.scrollTop += next.getBoundingClientRect().top;
+      // Several targets near the end can share the same clamped scroll position.
+      const index = lastJump?.group === group && lastJump.top === root.scrollTop
+        ? (lastJump.index + 1) % items.length
+        : Math.max(0, items.findIndex(item => item.getBoundingClientRect().top > 1));
+      root.scrollTop += items[index].getBoundingClientRect().top;
+      lastJump = { group, index, top: root.scrollTop };
       remember();
     },
     dispose: () => observer.disconnect(),

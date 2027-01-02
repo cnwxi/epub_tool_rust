@@ -347,7 +347,11 @@ fn build(
         layout.write(&mut pkg, chapter, index, previous)?;
     }
     pkg.matter("backmatter", "书后说明", &book.back_matter)?;
-    let (id, mut meta) = metadata::write(book, chrono::Utc::now())?;
+    let metadata::Metadata {
+        uid: id,
+        xml: mut meta,
+        prefix,
+    } = metadata::write(book, chrono::Utc::now())?;
     meta += &format!("<dc:language>{primary}</dc:language>");
     if let Some(id) = cover_id {
         meta += &format!(r#"<meta name="cover" content="{id}"/>"#);
@@ -363,7 +367,7 @@ fn build(
     )?;
     let guide = cover_page.map(|page| page.guide()).unwrap_or_default();
     let opf = format!(
-        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{meta}</metadata><manifest>{}</manifest><spine toc="toc.ncx">{}</spine>{guide}</package>"#,
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"{prefix}><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{meta}</metadata><manifest>{}</manifest><spine toc="toc.ncx">{}</spine>{guide}</package>"#,
         pkg.manifest, pkg.spine
     );
     pkg.ws.write_package(opf)

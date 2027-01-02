@@ -41,7 +41,11 @@ test("分隔条不会挤走编辑区，损坏的显示偏好不会隐藏预览",
 
 // Supply layout measurements just as an iframe would, without requiring a browser in CI.
 function chapter(lines, lineHeight, scrollTop = 0) {
-  const root = { scrollTop, scrollHeight: lines * lineHeight, clientHeight: 100 };
+  const root = {
+    scrollHeight: lines * lineHeight, clientHeight: 100,
+    get scrollTop() { return scrollTop; },
+    set scrollTop(value) { scrollTop = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)); },
+  };
   const paragraphs = Array.from({ length: lines }, (_, i) => ({
     getBoundingClientRect() {
       const top = i * lineHeight - root.scrollTop;
@@ -57,8 +61,24 @@ function chapter(lines, lineHeight, scrollTop = 0) {
   const frame = { contentDocument, clientWidth: 400, clientHeight: 100 };
   const reader = createReader(frame, () => {});
   listeners.scroll();
-  return { reader, root };
+  return { reader, root, scroll: listeners.scroll };
 }
+
+test("章末多个目标共用滚动位置时依次定位并回到开头，手动滚动后从当前位置继续", (t) => {
+  const original = globalThis.ResizeObserver;
+  t.after(() => { globalThis.ResizeObserver = original; });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  const { reader, root, scroll } = chapter(6, 40);
+  for (const expected of [40, 80, 120, 140, 140, 0]) {
+    reader.jump("正文");
+    scroll();
+    assert.equal(root.scrollTop, expected);
+  }
+  root.scrollTop = 90;
+  scroll();
+  reader.jump("正文");
+  assert.equal(root.scrollTop, 120);
+});
 
 test("预览重排保留段落和段内相对位置，段落消失时按阅读进度恢复", (t) => {
   const original = globalThis.ResizeObserver;

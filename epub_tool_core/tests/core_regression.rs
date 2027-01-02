@@ -1379,10 +1379,13 @@ fn typeset_roundtrips_authors_series_identifiers_and_draft_edits() {
     use epub_tool_core::{read_book, typeset::*};
     let dir = TestDirectory::new("bibliography");
     let source = dir.path().join("source.epub");
-    let opf = r##"<package unique-identifier="main" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+    let opf = r##"<package unique-identifier="main" prefix="unused: https://unused.example/ custom: https://example.org/a&amp;b" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
     <metadata><dc:title>书名</dc:title>
     <dc:identifier opf:scheme="ISBN">978-7-302-00000-1</dc:identifier>
     <dc:identifier id="main">https://example.org/book?a=1&amp;b=2</dc:identifier>
+    <dc:date opf:event="creation">1990</dc:date><dc:date>1991</dc:date>
+    <dc:date opf:event="publication">1992</dc:date>
+    <meta refines="#main" property="identifier-type" scheme="custom:codes">local</meta>
     <dc:creator id="c1.xhtml" opf:file-as="Doe, Jane">Doe, Jane</dc:creator>
     <dc:creator>乙</dc:creator>
     <dc:contributor id="tr" opf:role="trl">译者</dc:contributor>
@@ -1404,12 +1407,14 @@ fn typeset_roundtrips_authors_series_identifiers_and_draft_edits() {
         .unwrap()
     };
     let mut book = read(&source);
+    assert_eq!(book.date, "1992");
     assert_eq!(book.author, "Doe, Jane; 乙");
     assert_eq!(book.isbn, "978-7-302-00000-1");
     for edited in [false, true] {
         let mut options = TypesetOptions::default();
         if edited {
             book.title = "改名".into();
+            book.date = "2020".into();
             book.author = "Doe, Jane；丙".into();
             book.isbn = "9787302000002".into();
             options.edits.push(BookEdit {
@@ -1439,6 +1444,13 @@ fn typeset_roundtrips_authors_series_identifiers_and_draft_edits() {
             values("creator"),
             ["Doe, Jane", if edited { "丙" } else { "乙" }]
         );
+        assert_eq!(values("date"), [book.date.as_str()]);
+        assert_eq!(
+            doc.root_element().attribute("prefix"),
+            Some("custom: https://example.org/a&b")
+        );
+        assert!(xml.contains(r#"scheme="custom:codes""#));
+        assert!(xml.contains(r#"scheme="marc:relators""#));
         assert_eq!(values("rights"), ["版权 & 声明"]);
         assert_eq!(values("source"), ["底本"]);
         assert_eq!(values("identifier").len(), 2);

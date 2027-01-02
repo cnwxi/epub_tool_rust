@@ -1,7 +1,7 @@
 //! Preserve bibliographic data across reflow, without copying old resource references.
 use super::{escape, Book};
 use roxmltree::{Document, Node};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 const DC: &str = "http://purl.org/dc/elements/1.1/";
 const OPF: &str = "http://www.idpf.org/2007/opf";
@@ -59,6 +59,28 @@ fn isbn<'a>(node: Node<'a, '_>) -> Option<&'a str> {
     isbn_value(value(node), false)
 }
 
+// EPUB 2 can distinguish several events. Only publication belongs in EPUB 3 dc:date.
+fn publication_date<'a, 'input>(meta: Node<'a, 'input>) -> Option<Node<'a, 'input>> {
+    let mut unqualified = None;
+    for date in meta
+        .children()
+        .filter(|n| n.has_tag_name("date") && !value(*n).is_empty())
+    {
+        let event = date
+            .attribute((OPF, "event"))
+            .or_else(|| date.attribute("event"))
+            .unwrap_or_default()
+            .trim();
+        if event.eq_ignore_ascii_case("publication") {
+            return Some(date);
+        }
+        if event.is_empty() && unqualified.is_none() {
+            unqualified = Some(date);
+        }
+    }
+    unqualified
+}
+
 fn fields(meta: Node<'_, '_>) -> Book {
     let values = |name: &str| {
         meta.children()
@@ -73,7 +95,7 @@ fn fields(meta: Node<'_, '_>) -> Book {
         author: values("creator").join("; "),
         description: values("description").join(", "),
         publisher: values("publisher").join(", "),
-        date: values("date").join(", "),
+        date: publication_date(meta).map(value).unwrap_or_default().into(),
         tags: values("subject").join(", "),
         languages: values("language"),
         isbn: meta
@@ -94,15 +116,18 @@ pub(super) fn read(opf: &Document<'_>) -> Book {
     let mut book = fields(meta);
     // Store only book-level fields in the draft, even for a very large manifest.
     let primary = root.attribute("unique-identifier");
-    let (_, xml) = render(meta, primary, &book, &book);
-    book.metadata_xml = format!(r#"<metadata xmlns:dc="{DC}">{xml}</metadata>"#);
+    let Metadata { xml, prefix, .. } = render(meta, primary, &book, &book);
+    book.metadata_xml = format!(r#"<metadata xmlns:dc="{DC}"{prefix}>{xml}</metadata>"#);
     book
 }
 
-pub(super) fn write(
-    book: &Book,
-    now: chrono::DateTime<chrono::Utc>,
-) -> Result<(String, String), String> {
+pub(super) struct Metadata {
+    pub uid: String,
+    pub xml: String,
+    pub prefix: String,
+}
+
+pub(super) fn write(book: &Book, now: chrono::DateTime<chrono::Utc>) -> Result<Metadata, String> {
     let snapshot = if book.metadata_xml.is_empty() {
         "<metadata/>"
     } else {
@@ -110,7 +135,11 @@ pub(super) fn write(
     };
     let doc = Document::parse(snapshot).map_err(|e| format!("无法读取简排书目：{e}"))?;
     let meta = doc.root_element();
-    let (mut uid, mut xml) = render(meta, Some("uid"), &fields(meta), book);
+    let Metadata {
+        mut uid,
+        mut xml,
+        prefix,
+    } = render(meta, Some("uid"), &fields(meta), book);
     let new_isbn = isbn_value(book.isbn.trim(), true);
     if uid.is_empty() {
         uid = new_isbn
@@ -127,12 +156,12 @@ pub(super) fn write(
         r#"<meta property="dcterms:modified">{}</meta>"#,
         now.format("%Y-%m-%dT%H:%M:%SZ")
     );
-    Ok((uid, xml))
+    Ok(Metadata { uid, xml, prefix })
 }
 
 // Reassign IDs in a separate namespace from the generated manifest. Retain
 // refinements only when their original targets survive the edit.
-fn render(meta: Node<'_, '_>, primary: Option<&str>, old: &Book, book: &Book) -> (String, String) {
+fn render(meta: Node<'_, '_>, primary: Option<&str>, old: &Book, book: &Book) -> Metadata {
     let mut xml = String::new();
     let mut ids = HashMap::new();
     let mut uid = String::new();
@@ -144,6 +173,7 @@ fn render(meta: Node<'_, '_>, primary: Option<&str>, old: &Book, book: &Book) ->
         .filter(keep_id)
         .find(|n| primary.is_some() && n.attribute("id") == primary)
         .or_else(|| identifiers().find(keep_id));
+    let date = publication_date(meta);
     let edits = [
         ("title", &old.title, &book.title),
         ("creator", &old.author, &book.author),
@@ -173,6 +203,9 @@ fn render(meta: Node<'_, '_>, primary: Option<&str>, old: &Book, book: &Book) ->
             .iter()
             .any(|(key, before, after)| name == *key && before == after)
         {
+            continue;
+        }
+        if name == "date" && Some(n) != date {
             continue;
         }
         if text.is_empty() || (name == "identifier" && !keep_id(&n)) {
@@ -223,6 +256,33 @@ fn render(meta: Node<'_, '_>, primary: Option<&str>, old: &Book, book: &Book) ->
             }
         }
     }
+    // The draft root carries the same prefix mappings as the source package.
+    let mut tokens = meta
+        .document()
+        .root_element()
+        .attribute("prefix")
+        .unwrap_or_default()
+        .split_ascii_whitespace();
+    let mut declared = HashMap::new();
+    while let (Some(key), Some(uri)) = (tokens.next(), tokens.next()) {
+        if let Some(key) = key.strip_suffix(':') {
+            declared.insert(key, uri);
+        }
+    }
+    let mut used = BTreeMap::new();
+    let mut resolve_scheme = |scheme: &str| {
+        let Some((key, _)) = scheme.split_once(':') else {
+            return true;
+        };
+        if let Some((key, uri)) = declared.get_key_value(key) {
+            used.insert(*key, *uri);
+            return true;
+        }
+        matches!(
+            key,
+            "a11y" | "dcterms" | "marc" | "media" | "onix" | "rendition" | "schema" | "xsd"
+        )
+    };
     for n in nodes().filter(|n| n.has_tag_name("meta")) {
         let Some(target) = n
             .attribute("refines")
@@ -240,7 +300,10 @@ fn render(meta: Node<'_, '_>, primary: Option<&str>, old: &Book, book: &Book) ->
         };
         xml += &format!(r##"<meta refines="#{target}" property="{prop}""##);
         for (key, v) in [
-            ("scheme", n.attribute("scheme")),
+            (
+                "scheme",
+                n.attribute("scheme").filter(|s| resolve_scheme(s)),
+            ),
             (
                 "xml:lang",
                 n.attribute(("http://www.w3.org/XML/1998/namespace", "lang")),
@@ -262,7 +325,17 @@ fn render(meta: Node<'_, '_>, primary: Option<&str>, old: &Book, book: &Book) ->
             append_field(&mut xml, name, after);
         }
     }
-    (uid, xml)
+    let prefix = if used.is_empty() {
+        String::new()
+    } else {
+        let mappings = used
+            .into_iter()
+            .map(|(key, uri)| format!("{key}: {uri}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        format!(r#" prefix="{}""#, escape(&mappings))
+    };
+    Metadata { uid, xml, prefix }
 }
 
 fn append_field(xml: &mut String, name: &str, text: &str) {
@@ -281,6 +354,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn date_falls_back_to_first_unqualified_date_and_ignores_other_events() {
+        for (dates, expected) in [
+            (r#"<date event="creation">1990</date>"#, ""),
+            ("<date>2001</date><date>2002</date>", "2001"),
+        ] {
+            let source = format!("<package><metadata>{dates}</metadata></package>");
+            let book = read(&Document::parse(&source).unwrap());
+            assert_eq!(book.date, expected);
+            let output = write(&book, chrono::Utc::now()).unwrap();
+            assert_eq!(
+                output.xml.matches("<dc:date").count(),
+                usize::from(!expected.is_empty())
+            );
+        }
+    }
+
+    #[test]
     fn isbn_forms_and_other_numeric_identifiers() {
         for (attrs, text, expected) in [
             ("", "URN:ISBN:9787302000002", "9787302000002"),
@@ -295,7 +385,9 @@ mod tests {
             );
             let book = read(&Document::parse(&xml).unwrap());
             assert_eq!(book.isbn, expected);
-            let (uid, exported) = write(&book, chrono::Utc::now()).unwrap();
+            let Metadata {
+                uid, xml: exported, ..
+            } = write(&book, chrono::Utc::now()).unwrap();
             assert_eq!(uid, text);
             let output = format!(
                 r#"<package unique-identifier="uid"><metadata xmlns:dc="{DC}">{exported}</metadata></package>"#
@@ -308,11 +400,11 @@ mod tests {
     fn editing_or_clearing_the_only_identifier_updates_the_uid() {
         let mut book = read(&Document::parse(r#"<package unique-identifier="old"><metadata><identifier id="old">9787302000002</identifier></metadata></package>"#).unwrap());
         book.isbn = "9787302000003".into();
-        let (uid, xml) = write(&book, chrono::Utc::now()).unwrap();
+        let Metadata { uid, xml, .. } = write(&book, chrono::Utc::now()).unwrap();
         assert_eq!(uid, "urn:isbn:9787302000003");
         assert!(!xml.contains("9787302000002"));
         book.isbn.clear();
-        let (uid, xml) = write(&book, chrono::Utc::now()).unwrap();
+        let Metadata { uid, xml, .. } = write(&book, chrono::Utc::now()).unwrap();
         assert!(uid.starts_with("urn:epub-tool:"));
         assert!(!xml.contains("9787302000002"));
     }
