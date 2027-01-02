@@ -1,3 +1,5 @@
+import { usePersistentState } from "./usePersistentState";
+import { previewPreferences } from "./typesetPreview";
 import { wireBook } from "./typesetVolumes";
 import { initialLayout, type InitialPosition } from "./typesetLayout";
 import { computed, reactive, ref, watch } from "vue";
@@ -46,6 +48,7 @@ export const chapterRules = [
 ];
 
 export function useTypeset() {
+  const preview = usePersistentState("typeset.preview", previewPreferences(), previewPreferences);
   const chapter = reactive({ selected: "", custom: "" });
   const books = reactive(new Map<string, Book>());
   const imagesByPath = reactive(new Map<string, Artwork[]>());
@@ -289,5 +292,5 @@ export function useTypeset() {
       }
   }
   const presets = { entries, fontPaths, error: presetError, save: savePreset, apply: applyPreset, remove: removePreset };
-  return { books, imagesByPath, removedCovers, hasEdit, settings, chapter, busy, slot, addFont, pickAsset, addImage, options, discardRemoved, drafts, profile, presets };
+  return { preview, books, imagesByPath, removedCovers, hasEdit, settings, chapter, busy, slot, addFont, pickAsset, addImage, options, discardRemoved, drafts, profile, presets };
 }

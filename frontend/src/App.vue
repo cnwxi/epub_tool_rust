@@ -16,6 +16,7 @@ import { formatOpfXml } from "./composables/formatOpfXml";
 import TypesetBookPanel from "./components/TypesetBookPanel.vue";
 import TypesetPanel from "./components/TypesetPanel.vue";
 import { useTypeset } from "./composables/useTypeset";
+import TypesetWorkspace from "./components/TypesetWorkspace.vue";
 import DropZone from "./components/DropZone.vue";
 import SettingToggle from "./components/SettingToggle.vue";
 import SettingSelect from "./components/SettingSelect.vue";
@@ -2154,7 +2155,7 @@ onBeforeUnmount(() => {
       @select="selectSection" />
 
     <div class="workspace-frame">
-      <main id="main-content" ref="workspaceRef" class="workspace-shell" aria-labelledby="workspace-title" tabindex="0">
+      <main id="main-content" ref="workspaceRef" class="workspace-shell" :class="{ 'typeset-shell': activeTask === 'typeset' }" aria-labelledby="workspace-title" tabindex="0">
         <div class="workspace" :class="{ 'workspace-compact': !isTaskSection && activeSection !== 'overview' }">
           <section v-if="activeSection !== 'settings' && updateNoticeVisible && updateStatus === 'available'"
             class="update-toast workspace-animated-block">
@@ -2215,72 +2216,80 @@ onBeforeUnmount(() => {
             </DropZone>
             <p v-if="activeTask === 'create_comic_epub' && comicError" role="alert" class="status-tag error">{{ comicError }}</p>
 
-            <section class="task-command-bar" aria-label="输出与执行">
-              <div class="task-command-status">
-                <span class="task-command-icon" aria-hidden="true">
-                  <AppIcon :name="sectionIconName(activeSection)" :size="18" />
-                </span>
-                <div class="task-command-copy">
-                  <div class="command-title">
-                    <strong class="content-animated-value">{{ activeTitle }}</strong>
-                    <span aria-live="polite" :class="{ 'has-errors': completedResult && (!completedResult.ok || completedResult.summary.failed) }">{{ feedbackSummary }}</span>
+            <section class="task-command-dock" aria-label="输出与执行">
+              <div class="task-command-bar">
+                <div class="task-command-status">
+                  <span class="task-command-icon" aria-hidden="true">
+                    <AppIcon :name="sectionIconName(activeSection)" :size="18" />
+                  </span>
+                  <div class="task-command-copy">
+                    <div class="command-title">
+                      <strong class="content-animated-value">{{ activeTitle }}</strong>
+                      <span aria-live="polite" :class="{ 'has-errors': completedResult && (!completedResult.ok || completedResult.summary.failed) }">{{ feedbackSummary }}</span>
+                    </div>
+                    <p :title="commandSummary">{{ commandSummary }}</p>
                   </div>
-                  <p :title="commandSummary">{{ commandSummary }}</p>
                 </div>
-              </div>
-              <div class="task-command-actions">
-                <TaskPopover panel-id="task-feedback" label="结果与日志" icon="queue" :open="taskPopover === 'feedback'"
-                  @toggle="toggleTaskPopover('feedback')" @close="taskPopover = null">
-                  <div class="segmented-control typeset-modes" role="group" aria-label="查看内容">
-                    <button type="button" :aria-pressed="feedbackView === 'summary'" @click="feedbackView = 'summary'">摘要</button>
-                    <button type="button" :aria-pressed="feedbackView === 'logs'" @click="feedbackView = 'logs'">日志</button>
-                  </div>
-                  <TaskResultPanel v-if="feedbackView === 'summary'" :result="result" :is-mobile="isMobile"
-                    @open-output="openOutputFolder" />
-                  <TaskLogPanel v-else :logs="logs" :can-open-log="platformCapabilities.supportsOpenPath"
-                    @open-log="openLogFile" @export-log="exportTaskLog" @clear-log="clearLogs" />
-                </TaskPopover>
-                <TaskPopover panel-id="task-output" label="输出设置" icon="folder" :open="taskPopover === 'output'"
-                  @toggle="toggleTaskPopover('output')" @close="taskPopover = null">
-                  <div>
-                    <strong class="output-heading">输出设置</strong>
-                    <p class="muted">处理后自动保存。各功能单独记住输出目录。</p>
-                  </div>
-                  <p v-if="outputError" role="alert" class="problem">{{ outputError }}</p>
-                  <div class="field output-path">
-                    <label for="floating-output-directory">输出目录</label>
-                    <input id="floating-output-directory" :value="outputDirLabel"
-                      :title="outputDirLabel" readonly type="text" />
-                  </div>
-                  <p v-if="isMobile" class="muted">默认目录会自动创建。Android 11 及以上不能直接选择存储根目录或「下载」目录，请选择或新建子文件夹。</p>
-                  <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
-                    <button class="secondary-btn" type="button" :disabled="outputBusy || taskRunning" @click="pickOutputDirectory">选择输出目录</button>
-                    <button class="ghost-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">恢复默认</button>
-                  </div>
-                </TaskPopover>
-                <button class="primary-btn task-action command-run-btn" :disabled="!canRunTask" type="button"
-                  @click="runSelectedTask">
-                  <AppIcon v-if="!taskRunning && !isViewingFontLoad" name="play" :size="16" />
-                  <AppIcon v-else class="command-run-spinner" name="refresh" :size="16" />
-                  <span>{{ runButtonLabel }}</span>
+                <button v-if="activeTask === 'typeset' && studio.preview.value.collapsed" type="button"
+                  class="secondary-btn task-action show-preview" aria-label="展开预览" title="展开预览" @click="studio.preview.value.collapsed = false">
+                  <AppIcon name="typeset" :size="16" /><span>展开预览</span>
                 </button>
-              </div>
-              <div v-if="isViewingRunningTask || isViewingFontLoad" class="task-progress">
-                <div class="task-progress-head">
-                  <strong>{{ visibleProgressText }}</strong><span>{{ formattedVisibleProgress }}%</span>
+                <div class="task-command-actions">
+                  <TaskPopover panel-id="task-feedback" label="结果与日志" icon="queue" :open="taskPopover === 'feedback'"
+                    @toggle="toggleTaskPopover('feedback')" @close="taskPopover = null">
+                    <div class="segmented-control typeset-modes" role="group" aria-label="查看内容">
+                      <button type="button" :aria-pressed="feedbackView === 'summary'" @click="feedbackView = 'summary'">摘要</button>
+                      <button type="button" :aria-pressed="feedbackView === 'logs'" @click="feedbackView = 'logs'">日志</button>
+                    </div>
+                    <TaskResultPanel v-if="feedbackView === 'summary'" :result="result" :is-mobile="isMobile"
+                      @open-output="openOutputFolder" />
+                    <TaskLogPanel v-else :logs="logs" :can-open-log="platformCapabilities.supportsOpenPath"
+                      @open-log="openLogFile" @export-log="exportTaskLog" @clear-log="clearLogs" />
+                  </TaskPopover>
+                  <TaskPopover panel-id="task-output" label="输出设置" icon="folder" :open="taskPopover === 'output'"
+                    @toggle="toggleTaskPopover('output')" @close="taskPopover = null">
+                    <div>
+                      <strong class="output-heading">输出设置</strong>
+                      <p class="muted">处理后自动保存。各功能单独记住输出目录。</p>
+                    </div>
+                    <p v-if="outputError" role="alert" class="problem">{{ outputError }}</p>
+                    <div class="field output-path">
+                      <label for="floating-output-directory">输出目录</label>
+                      <input id="floating-output-directory" :value="outputDirLabel"
+                        :title="outputDirLabel" readonly type="text" />
+                    </div>
+                    <p v-if="isMobile" class="muted">默认目录会自动创建。Android 11 及以上不能直接选择存储根目录或「下载」目录，请选择或新建子文件夹。</p>
+                    <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
+                      <button class="secondary-btn" type="button" :disabled="outputBusy || taskRunning" @click="pickOutputDirectory">选择输出目录</button>
+                      <button class="ghost-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">恢复默认</button>
+                    </div>
+                  </TaskPopover>
+                  <button class="primary-btn task-action command-run-btn" :disabled="!canRunTask" type="button"
+                    @click="runSelectedTask">
+                    <AppIcon v-if="!taskRunning && !isViewingFontLoad" name="play" :size="16" />
+                    <AppIcon v-else class="command-run-spinner" name="refresh" :size="16" />
+                    <span>{{ runButtonLabel }}</span>
+                  </button>
                 </div>
-                <div class="task-progress-track" role="progressbar" :aria-label="visibleProgressText"
-                  :aria-valuenow="visibleProgressValue">
-                  <div class="task-progress-fill" :style="{ width: `${visibleProgressValue}%` }" />
+                <div v-if="isViewingRunningTask || isViewingFontLoad" class="task-progress">
+                  <div class="task-progress-head">
+                    <strong>{{ visibleProgressText }}</strong><span>{{ formattedVisibleProgress }}%</span>
+                  </div>
+                  <div class="task-progress-track" role="progressbar" :aria-label="visibleProgressText"
+                    :aria-valuenow="visibleProgressValue">
+                    <div class="task-progress-fill" :style="{ width: `${visibleProgressValue}%` }" />
+                  </div>
+                  <p v-if="visibleProgressMessage" class="task-progress-message">{{ visibleProgressMessage }}</p>
                 </div>
-                <p v-if="visibleProgressMessage" class="task-progress-message">{{ visibleProgressMessage }}</p>
+                <p v-if="activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr" class="task-command-note">
+                  字体 OCR 解密当前不可用
+                </p>
               </div>
-              <p v-if="activeTask === 'decrypt_font' && !platformCapabilities.supportsFontOcr" class="task-command-note">
-                字体 OCR 解密当前不可用
-              </p>
             </section>
 
-            <div class="workbench-main" aria-label="任务工作区">
+            <component :is="activeTask === 'typeset' ? TypesetWorkspace : 'div'"
+              v-bind="activeTask === 'typeset' ? { studio, path: selectedFile?.path, running: taskRunning } : { class: 'workbench-main' }"
+              aria-label="任务工作区">
                 <article class="panel content-animated-block">
                   <div class="panel-head">
                     <div>
@@ -2465,7 +2474,7 @@ onBeforeUnmount(() => {
 
                     </div>
                   </article>
-            </div>
+            </component>
           </template>
 
           <section v-if="activeSection === 'engine'" class="settings-panel section-animated-panel">

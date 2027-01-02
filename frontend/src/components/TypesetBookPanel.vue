@@ -2,12 +2,11 @@
 import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { chapterRules, type Artwork, type Book, type ImagePlacement, type useTypeset } from "../composables/useTypeset";
-import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v2/engine_pb";
-import { canMergePrevious, isImagePage, restoreVolumeEdits, volumePaths, wireBook, wireChapter } from "../composables/typesetVolumes";
+import type { EngineRequestJson } from "../generated/epub_tool/v2/engine_pb";
+import { canMergePrevious, isImagePage, restoreVolumeEdits, volumePaths, wireBook } from "../composables/typesetVolumes";
 import TypesetSection from "./TypesetSection.vue";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
-import TypesetChapterPreview from "./TypesetChapterPreview.vue";
 import TypesetImageLibrary from "./TypesetImageLibrary.vue";
 import TypesetCover from "./TypesetCover.vue";
 
@@ -82,20 +81,6 @@ const canMerge = computed(() => !!book.value && canMergePrevious(book.value.chap
 const imagePage = computed(() => isImagePage(chapter.value?.text ?? ""));
 const volumes = computed(() => book.value ? volumePaths(book.value) : []);
 const currentVolume = computed(() => volumes.value[index.value] ?? "");
-const previewOpen = ref(true);
-const narrowPreview = ref(false);
-const editingChapter = ref(false);
-const previewRequest = computed<ChapterPreviewRequestJson | undefined>(() => {
-  if (!chapter.value) return undefined;
-  return {
-    sourcePath: props.path,
-    index: index.value,
-    chapter: wireChapter(chapter.value, currentVolume.value),
-    language: book.value?.languages.find(language => language.trim()),
-    options: props.studio.options([]),
-    artwork: images.value,
-  };
-});
 const chapters = computed(
   () =>
     book.value?.chapters.map((c, value) => ({
@@ -437,8 +422,8 @@ async function addIllustration(fromLibrary = false) {
           </TypesetSection>
           <TypesetSection
             v-if="book"
-            label="章节编辑与预览" icon="typeset" :value="book.chapters.length + ' 章'"
-            open @toggle="previewOpen = ($event.currentTarget as HTMLDetailsElement).open"
+            label="章节编辑" icon="typeset" :value="book.chapters.length + ' 章'"
+            open
           >
             <h3 class="group-title">分卷与章节</h3>
             <SettingToggle :model-value="book.autoVolume ?? true" @update:model-value="book.autoVolume = $event">
@@ -468,18 +453,7 @@ async function addIllustration(fromLibrary = false) {
               </template>
               <h3 class="group-title">正文</h3>
               <p v-if="imagePage" class="muted">纯图片页保留原图，不添加章名和配图。</p>
-              <div v-else class="segmented-control typeset-modes" role="group" aria-label="章节显示方式">
-                <button type="button" :aria-pressed="!editingChapter" @click="editingChapter = false">简排预览</button>
-                <button type="button" :aria-pressed="editingChapter" @click="editingChapter = true">编辑正文</button>
-              </div>
-              <TypesetChapterPreview
-                v-if="(!editingChapter || imagePage) && previewOpen && previewRequest"
-                :key="JSON.stringify([path, index])"
-                v-model:narrow="narrowPreview"
-                :request="previewRequest"
-                :paused="running || busy"
-              />
-              <template v-if="editingChapter && !imagePage">
+              <template v-else>
                 <textarea aria-label="正文"
                   ref="editor"
                   v-model="chapter.text"

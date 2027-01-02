@@ -120,6 +120,9 @@ const icons: Record<string, IconDefinition> = {
       "M14 9h2",
     ],
   },
+  expand: { paths: ["M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5"] },
+  shrink: { paths: ["M4 9h5V4M20 9h-5V4M9 20v-5H4M15 20v-5h5"] },
+  locate: { paths: ["M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z", "M12 2v4m0 12v4M2 12h4m12 0h4", "M12 12h.01"] },
   "chevron-down": {
     paths: ["m6 9 6 6 6-6"],
   },
