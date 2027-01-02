@@ -2,7 +2,9 @@
 
 ### 未发布
 
-暂无待发布更新。
+1. **开发与发布构建改用 Rust 1.101.0。**<br>
+   应用功能和使用方式不变；这项变更只影响开发和 CI 构建使用的 Rust 工具链。<br>
+   *开发说明*　`rust-toolchain.toml` 与 `.github/workflows/build.yml` 的 Rust 工具链从 `1.100.1` 升级至 `1.101.0`，依赖锁定和 ONNX Runtime 版本未变。已在 Rust 1.101.0 下通过核心（默认特性与 `--no-default-features`）、应用与 `xtask` 测试、`clippy --all-targets -- -D warnings` 和 `rustfmt --check`。
 
 ### 27.1.2
 
