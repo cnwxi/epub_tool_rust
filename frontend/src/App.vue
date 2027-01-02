@@ -542,6 +542,25 @@ const closeOutputMenu = () => {
   }
 };
 
+const commandBarRef = ref<HTMLElement | null>(null);
+const feedbackRef = ref<HTMLElement | null>(null);
+const narrowWorkbench = window.matchMedia("(max-width: 1180px)");
+const isNarrowWorkbench = ref(narrowWorkbench.matches);
+const updateWorkbenchWidth = () => { isNarrowWorkbench.value = narrowWorkbench.matches; };
+narrowWorkbench.addEventListener("change", updateWorkbenchWidth);
+onBeforeUnmount(() => narrowWorkbench.removeEventListener("change", updateWorkbenchWidth));
+const stackedFeedback = computed(() => isNarrowWorkbench.value || activeTask.value === "create_comic_epub");
+
+const showFeedback = () => {
+  closeOutputMenu();
+  const feedback = feedbackRef.value;
+  if (!feedback) return;
+  if (feedback instanceof HTMLDetailsElement) feedback.open = true;
+  feedback.style.scrollMarginTop = `${(commandBarRef.value?.offsetHeight ?? 0) + 12}px`;
+  (feedback.querySelector("summary") ?? feedback).focus({ preventScroll: true });
+  feedback.scrollIntoView({ block: "start" });
+};
+
 const selectSection = async (section: SectionKey) => {
   closeOutputMenu();
   if (activeSection.value === section) {
@@ -721,6 +740,14 @@ const overviewChartStyle = computed(() => {
 const isViewingRunningTask = computed(
   () => taskRunning.value && activeTask.value === runningTaskType.value,
 );
+const completedResult = computed(() =>
+  isViewingRunningTask.value || result.value?.status === "running" ? null : result.value,
+);
+const feedbackSummary = computed(() => {
+  if (!completedResult.value) return "";
+  const { success, failed, skipped } = completedResult.value.summary;
+  return `成功 ${success} · 失败 ${failed}${skipped ? ` · 跳过 ${skipped}` : ""}`;
+});
 const isViewingFontLoad = computed(
   () => !!activeTask.value && fontLoadByTask.value[activeTask.value].active,
 );
@@ -2337,7 +2364,7 @@ onBeforeUnmount(() => {
             </DropZone>
             <p v-if="activeTask === 'create_comic_epub' && comicError" role="alert" class="status-tag error">{{ comicError }}</p>
 
-            <section class="task-command-bar" aria-label="输出与执行">
+            <section ref="commandBarRef" class="task-command-bar" aria-label="输出与执行">
               <div class="task-command-status">
                 <span class="task-command-icon" aria-hidden="true">
                   <AppIcon :name="sectionIconName(activeSection)" :size="18" />
@@ -2346,6 +2373,12 @@ onBeforeUnmount(() => {
                   <strong class="content-animated-value">{{ activeTitle }}</strong>
                   <p :title="commandSummary">{{ commandSummary }}</p>
                 </div>
+                <button type="button" class="ghost-btn feedback-link" aria-controls="task-feedback"
+                  :class="{ 'has-errors': completedResult && (!completedResult.ok || completedResult.summary.failed) }"
+                  @click="showFeedback">
+                  结果与日志
+                  <span aria-live="polite">{{ feedbackSummary }}</span>
+                </button>
               </div>
               <div class="task-command-actions">
                 <details ref="outputMenuRef" class="output-menu">
@@ -2399,7 +2432,7 @@ onBeforeUnmount(() => {
               </p>
             </section>
 
-            <div class="workbench" :class="{ 'comic-workbench': activeTask === 'create_comic_epub' }" aria-label="任务工作区">
+            <div class="workbench" :class="{ 'stacked-workbench': stackedFeedback }" aria-label="任务工作区">
               <div class="workbench-main">
                 <article class="panel content-animated-block">
                   <div class="panel-head">
@@ -2587,9 +2620,10 @@ onBeforeUnmount(() => {
                   </article>
               </div>
 
-              <component :is="activeTask === 'create_comic_epub' ? 'details' : 'aside'" class="workbench-feedback"
-                :open="activeTask === 'create_comic_epub' && (!!result || isViewingRunningTask)">
-                <summary v-if="activeTask === 'create_comic_epub'">执行结果与处理日志</summary>
+              <component :is="stackedFeedback ? 'details' : 'aside'" :key="activeTask" ref="feedbackRef"
+                id="task-feedback" class="workbench-feedback" :tabindex="stackedFeedback ? undefined : -1"
+                :open="stackedFeedback && (!!result || isViewingRunningTask)">
+                <summary v-if="stackedFeedback">结果与日志</summary>
                 <div class="workbench-side">
                   <TaskResultPanel :result="result" :is-mobile="isMobile"
                     @open-output="openOutputFolder" />

@@ -616,6 +616,27 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   gap: 8px;
 }
 
+.task-command-status .feedback-link {
+  flex: 0 0 auto;
+  flex-direction: column;
+  max-width: 52%;
+  gap: 0;
+  margin-left: auto;
+  padding: 5px 10px;
+}
+
+.feedback-link span {
+  white-space: normal;
+  text-wrap: balance;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.feedback-link.has-errors {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
 .command-run-btn {
   padding-inline: 18px;
 }
@@ -847,8 +868,8 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 .workbench-feedback { min-width: 0; }
-.workbench.comic-workbench { grid-template-columns: minmax(0, 1fr); }
-.comic-workbench .workbench-feedback > summary {
+.workbench.stacked-workbench { grid-template-columns: minmax(0, 1fr); }
+.workbench-feedback > summary {
   padding: var(--layout-pad-md);
   border: 1px solid var(--border-subtle);
   border-radius: var(--layout-radius-md);
@@ -857,7 +878,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   font-weight: 600;
   cursor: pointer;
 }
-.comic-workbench .workbench-side {
+.stacked-workbench .workbench-side {
   margin-top: var(--layout-gap-3);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
   align-items: start;
@@ -2542,10 +2563,6 @@ textarea {
    -------------------------------------------------------------------------- */
 
 @media (max-width: 1180px) {
-  .workbench {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .overview-card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
