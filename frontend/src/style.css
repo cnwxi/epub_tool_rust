@@ -507,8 +507,7 @@ button:focus:not(:focus-visible) {
 }
 
 .secondary-btn:hover:not(:disabled),
-.secondary-btn[aria-expanded="true"].task-action,
-.output-menu[open] > .secondary-btn {
+.secondary-btn[aria-expanded="true"].task-action {
   background: var(--accent-soft);
   border-color: var(--accent-border);
 }
@@ -652,28 +651,15 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   }
 }
 
-.output-menu {
-  position: relative;
-}
-
-.output-menu > summary {
-  list-style: none;
-}
-
-.output-menu > summary::-webkit-details-marker {
-  display: none;
-}
-
-.output-popover {
-  position: absolute;
+.task-popover {
+  position: fixed;
   z-index: 60;
-  top: calc(100% + 8px);
-  right: 0;
+  right: var(--trigger-right);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: max-content;
   gap: 12px;
-  width: min(360px, calc(100vw - 24px));
-  max-height: 60vh;
+  width: min(500px, var(--bar-width));
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
@@ -684,40 +670,15 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   box-shadow: var(--shadow-raised);
 }
 
-.feedback-popover {
-  width: min(500px, 100%);
-  grid-template-columns: minmax(0, 1fr);
+#task-feedback {
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 10px;
-}
-
-@media (min-width: 901px) and (min-height: 801px) {
-  .feedback-menu {
-    position: relative;
-  }
-
-  .feedback-popover {
-    width: 500px;
-    top: calc(100% + 22px);
-    max-height: min(60dvh, 100dvh - 430px);
-  }
 }
 
 .output-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.output-heading strong {
   font-size: 14px;
 }
 
-.output-heading .output-close {
-  display: none;
-}
-
-.output-popover .muted {
+.task-popover .muted {
   margin-top: 0;
 }
 
@@ -2662,20 +2623,10 @@ textarea {
     min-width: 0;
   }
 
-  .output-menu {
-    position: static;
-    display: flex;
-  }
-
-  .output-popover {
+  .task-popover {
     right: auto;
-    left: 0;
-    width: min(360px, 100%);
-  }
-
-  .output-menu > summary {
-    flex: 1 1 auto;
-    width: 100%;
+    left: var(--bar-center);
+    transform: translateX(-50%);
   }
 
   .command-run-btn {
@@ -2756,10 +2707,6 @@ textarea {
     gap: 2px;
   }
 
-  .output-popover {
-    width: 100%;
-  }
-
   .task-command-copy p {
     white-space: normal;
   }
@@ -2790,42 +2737,6 @@ textarea {
 @media (max-width: 359px) {
   .task-action .app-icon:not(.command-run-spinner) {
     display: none;
-  }
-}
-
-/* A sticky command bar can leave too little room below it in landscape. */
-@media (max-height: 600px) {
-  .output-heading .output-close {
-    display: inline-flex;
-    min-width: 44px;
-    min-height: 44px;
-    margin-block: -8px;
-  }
-
-  .output-popover {
-    position: fixed;
-    top: auto;
-    bottom: calc(var(--mobile-safe-bottom, 0px) + 12px);
-    right: calc(var(--mobile-safe-right, 0px) + 12px);
-    left: calc(var(--mobile-safe-left, 0px) + 12px);
-    margin-inline: auto;
-    width: auto;
-    max-width: 460px;
-    max-height: calc(100dvh - var(--topbar-height) - var(--mobile-safe-top, 0px) - var(--mobile-safe-bottom, 0px) - 26px);
-  }
-}
-
-@media (max-width: 900px), (max-height: 800px) {
-  .feedback-popover {
-    position: fixed;
-    top: var(--feedback-top);
-    bottom: var(--feedback-bottom);
-    right: calc(var(--mobile-safe-right, 0px) + 12px);
-    left: calc(var(--mobile-safe-left, 0px) + 12px);
-    margin-inline: auto;
-    width: auto;
-    max-width: 460px;
-    max-height: min(500px, var(--feedback-space));
   }
 }
 

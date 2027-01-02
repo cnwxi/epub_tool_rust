@@ -22,6 +22,7 @@ import SettingSlider from "./components/SettingSlider.vue";
 import AppHeader from "./components/AppHeader.vue";
 import AppIcon from "./components/AppIcon.vue";
 import { sectionIconName } from "./icons";
+import TaskPopover from "./components/TaskPopover.vue";
 import TaskLogPanel from "./components/TaskLogPanel.vue";
 import TaskResultPanel from "./components/TaskResultPanel.vue";
 import { compareVersions, fetchLatestVersion, normalizeVersion } from "./composables/updateVersion";
@@ -534,70 +535,22 @@ const desktopFiles = computed(() => [
 ]);
 
 const workspaceRef = ref<HTMLElement | null>(null);
-const outputMenuRef = ref<HTMLDetailsElement | null>(null);
+const taskPopover = ref<"feedback" | "output" | null>(null);
+const feedbackView = ref<"summary" | "logs">("summary");
 
-const closeOutputMenu = () => {
-  if (outputMenuRef.value) {
-    outputMenuRef.value.open = false;
-  }
-};
-
-const feedbackMenuRef = ref<HTMLElement | null>(null);
-const feedbackButtonRef = ref<HTMLButtonElement | null>(null);
-const feedbackView = ref<"summary" | "logs" | null>(null);
-
-// Keep the trigger reachable when the popover is docked on a small screen.
-watch(() => !!feedbackView.value, (open, _, onCleanup) => {
-  const button = feedbackButtonRef.value;
-  const menu = feedbackMenuRef.value;
-  const workspace = workspaceRef.value;
-  if (!open || !button || !menu || !workspace) return;
-  const positionFeedback = () => {
-    const bounds = button.getBoundingClientRect();
-    const area = workspace.getBoundingClientRect();
-    const above = bounds.top - area.top;
-    const below = area.bottom - bounds.bottom;
-    menu.style.setProperty("--feedback-top", below >= above ? `${bounds.bottom + 8}px` : "auto");
-    menu.style.setProperty("--feedback-bottom", above > below ? `${window.innerHeight - bounds.top + 8}px` : "auto");
-    menu.style.setProperty("--feedback-space", `${Math.max(above, below) - 20}px`);
-  };
-  positionFeedback();
-  const observer = new ResizeObserver(positionFeedback);
-  observer.observe(workspace);
-  if (menu.parentElement) observer.observe(menu.parentElement);
-  workspace.addEventListener("scroll", positionFeedback);
-  onCleanup(() => {
-    observer.disconnect();
-    workspace.removeEventListener("scroll", positionFeedback);
-  });
-}, { flush: "post" });
-
-const closeFeedback = () => {
-  feedbackView.value = null;
-  feedbackButtonRef.value?.focus({ preventScroll: true });
-};
-
-const toggleFeedback = () => {
-  closeOutputMenu();
-  feedbackView.value = feedbackView.value ? null : "summary";
+const toggleTaskPopover = (name: "feedback" | "output") => {
+  taskPopover.value = taskPopover.value === name ? null : name;
+  if (taskPopover.value === "feedback") feedbackView.value = "summary";
 };
 
 const selectSection = async (section: SectionKey) => {
-  closeOutputMenu();
-  feedbackView.value = null;
+  taskPopover.value = null;
   if (activeSection.value === section) {
     return;
   }
   activeSection.value = section;
   await nextTick();
   workspaceRef.value?.scrollTo({ top: 0, behavior: "auto" });
-};
-
-const handleDocumentPointerDown = (event: PointerEvent) => {
-  const target = event.target;
-  if (!(target instanceof Node)) return;
-  if (!outputMenuRef.value?.contains(target)) closeOutputMenu();
-  if (!feedbackMenuRef.value?.contains(target)) feedbackView.value = null;
 };
 
 const handleDocumentKeydown = (event: KeyboardEvent) => {
@@ -607,10 +560,6 @@ const handleDocumentKeydown = (event: KeyboardEvent) => {
     !(event.target instanceof HTMLTextAreaElement)) {
     event.preventDefault();
     comicWorkspace.travel(event.shiftKey);
-  }
-  if (event.key === "Escape" && feedbackView.value) closeFeedback();
-  if (event.key === "Escape" && outputMenuRef.value?.open) {
-    closeOutputMenu();
   }
 };
 
@@ -2028,10 +1977,7 @@ const runSelectedTask = async () => {
     if (activeTask.value !== taskType) return;
     outputError.value = message;
     taskStatus.value = "输出目录无效，详情已写入处理日志";
-    if (isMobile.value && outputMenuRef.value) {
-      feedbackView.value = null;
-      outputMenuRef.value.open = true;
-    }
+    if (isMobile.value) taskPopover.value = "output";
     return;
   } finally {
     outputBusy.value = false;
@@ -2211,7 +2157,6 @@ let unlistenDrop: (() => void) | null = null;
 
 onMounted(async () => {
   if (typeof window !== "undefined") {
-    document.addEventListener("pointerdown", handleDocumentPointerDown);
     document.addEventListener("keydown", handleDocumentKeydown);
 
     if (systemThemeMediaQuery) {
@@ -2311,7 +2256,6 @@ onBeforeUnmount(() => {
   removeSystemThemeListener?.();
   removeSystemThemeListener = null;
   if (typeof document !== "undefined") {
-    document.removeEventListener("pointerdown", handleDocumentPointerDown);
     document.removeEventListener("keydown", handleDocumentKeydown);
   }
   unlistenDrop?.();
@@ -2401,53 +2345,35 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div class="task-command-actions">
-                <div ref="feedbackMenuRef" class="feedback-menu">
-                  <button ref="feedbackButtonRef" type="button" class="secondary-btn task-action feedback-link"
-                    aria-controls="task-feedback" :aria-expanded="!!feedbackView"
-                    @click="toggleFeedback">
-                    <AppIcon name="queue" :size="16" />
-                    <span>结果与日志</span>
-                  </button>
-                  <section v-if="feedbackView" id="task-feedback" class="output-popover feedback-popover" aria-label="结果与日志">
-                    <div class="segmented-control typeset-modes" role="group" aria-label="查看内容">
-                      <button type="button" :aria-pressed="feedbackView === 'summary'" @click="feedbackView = 'summary'">摘要</button>
-                      <button type="button" :aria-pressed="feedbackView === 'logs'" @click="feedbackView = 'logs'">日志</button>
-                    </div>
-                    <TaskResultPanel v-if="feedbackView === 'summary'" :result="result" :is-mobile="isMobile"
-                      @open-output="openOutputFolder" />
-                    <TaskLogPanel v-else :logs="logs" :can-open-log="platformCapabilities.supportsOpenPath"
-                      @open-log="openLogFile" @export-log="exportTaskLog" @clear-log="clearLogs" />
-                  </section>
-                </div>
-                <details ref="outputMenuRef" class="output-menu">
-                  <summary class="secondary-btn task-action" @click="feedbackView = null">
-                    <AppIcon name="folder" :size="16" />
-                    <span>输出设置</span>
-                  </summary>
-                  <div class="output-popover">
-                    <div>
-                      <div class="output-heading">
-                        <strong>输出设置</strong>
-                        <button class="ghost-btn output-close" type="button" aria-label="关闭输出设置"
-                          @click="closeOutputMenu">
-                          <AppIcon name="close" :size="18" />
-                        </button>
-                      </div>
-                      <p class="muted">处理后自动保存。各功能单独记住输出目录。</p>
-                    </div>
-                    <p v-if="outputError" role="alert" class="problem">{{ outputError }}</p>
-                    <div class="field output-path">
-                      <label for="floating-output-directory">输出目录</label>
-                      <input id="floating-output-directory" :value="outputDirLabel"
-                        :title="outputDirLabel" readonly type="text" />
-                    </div>
-                    <p v-if="isMobile" class="muted">默认目录会自动创建。Android 11 及以上不能直接选择存储根目录或「下载」目录，请选择或新建子文件夹。</p>
-                    <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
-                      <button class="secondary-btn" type="button" :disabled="outputBusy || taskRunning" @click="pickOutputDirectory">选择输出目录</button>
-                      <button class="ghost-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">恢复默认</button>
-                    </div>
+                <TaskPopover panel-id="task-feedback" label="结果与日志" icon="queue" :open="taskPopover === 'feedback'"
+                  @toggle="toggleTaskPopover('feedback')" @close="taskPopover = null">
+                  <div class="segmented-control typeset-modes" role="group" aria-label="查看内容">
+                    <button type="button" :aria-pressed="feedbackView === 'summary'" @click="feedbackView = 'summary'">摘要</button>
+                    <button type="button" :aria-pressed="feedbackView === 'logs'" @click="feedbackView = 'logs'">日志</button>
                   </div>
-                </details>
+                  <TaskResultPanel v-if="feedbackView === 'summary'" :result="result" :is-mobile="isMobile"
+                    @open-output="openOutputFolder" />
+                  <TaskLogPanel v-else :logs="logs" :can-open-log="platformCapabilities.supportsOpenPath"
+                    @open-log="openLogFile" @export-log="exportTaskLog" @clear-log="clearLogs" />
+                </TaskPopover>
+                <TaskPopover panel-id="task-output" label="输出设置" icon="folder" :open="taskPopover === 'output'"
+                  @toggle="toggleTaskPopover('output')" @close="taskPopover = null">
+                  <div>
+                    <strong class="output-heading">输出设置</strong>
+                    <p class="muted">处理后自动保存。各功能单独记住输出目录。</p>
+                  </div>
+                  <p v-if="outputError" role="alert" class="problem">{{ outputError }}</p>
+                  <div class="field output-path">
+                    <label for="floating-output-directory">输出目录</label>
+                    <input id="floating-output-directory" :value="outputDirLabel"
+                      :title="outputDirLabel" readonly type="text" />
+                  </div>
+                  <p v-if="isMobile" class="muted">默认目录会自动创建。Android 11 及以上不能直接选择存储根目录或「下载」目录，请选择或新建子文件夹。</p>
+                  <div v-if="platformCapabilities.supportsDirectoryPicker" class="output-actions">
+                    <button class="secondary-btn" type="button" :disabled="outputBusy || taskRunning" @click="pickOutputDirectory">选择输出目录</button>
+                    <button class="ghost-btn" type="button" :disabled="!outputDir || outputBusy || taskRunning" @click="resetOutput">恢复默认</button>
+                  </div>
+                </TaskPopover>
                 <button class="primary-btn task-action command-run-btn" :disabled="!canRunTask" type="button"
                   @click="runSelectedTask">
                   <AppIcon v-if="!taskRunning && !isViewingFontLoad" name="play" :size="16" />
