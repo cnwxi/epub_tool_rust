@@ -1,6 +1,26 @@
 use super::{media_type_for, resolve_reference, EpubWorkspace};
 use crate::encoding::{decode_epub_text, TextKind};
 
+pub(crate) struct CoverPage {
+    pub href: &'static str,
+}
+
+impl CoverPage {
+    pub fn guide(&self) -> String {
+        format!(
+            r#"<guide><reference type="cover" title="封面" href="{}"/></guide>"#,
+            self.href
+        )
+    }
+
+    pub fn landmarks(&self) -> String {
+        format!(
+            r#"<nav epub:type="landmarks" hidden="hidden"><h2>导航</h2><ol><li><a epub:type="cover" href="{}">封面</a></li></ol></nav>"#,
+            self.href
+        )
+    }
+}
+
 pub(crate) fn image_href(node: &dom_query::NodeRef<'_>) -> Option<String> {
     node.attr("src")
         .or_else(|| node.attr("href"))

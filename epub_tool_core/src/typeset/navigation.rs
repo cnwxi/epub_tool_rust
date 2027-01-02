@@ -83,9 +83,11 @@ pub(super) fn pages(
     book: &Book,
     bgs: &[String],
     o: &TypesetOptions,
+    cover: Option<&crate::epub::cover::CoverPage>,
 ) -> Result<(), String> {
+    let landmarks = cover.map(|page| page.landmarks()).unwrap_or_default();
     let nav = format!(
-        r#"<nav epub:type="toc"><h1>目录</h1>{}</nav>"#,
+        r#"<nav epub:type="toc"><h1>目录</h1>{}</nav>{landmarks}"#,
         entries(&book.chapters, 0, false, &mut Vec::new())
     );
     pkg.page("nav.xhtml", "目录", &nav)?;

@@ -750,39 +750,7 @@ fn epub(path: &Path) -> Result<Book, String> {
     let ws = EpubWorkspace::open_lazy(path)?;
     let xml = ws.read_opf_xml()?;
     let opf = roxmltree::Document::parse(&xml).map_err(|e| e.to_string())?;
-    let meta = |name: &str| {
-        opf.descendants()
-            .filter(|n| n.tag_name().name() == name)
-            .filter_map(|n| n.text())
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let mut book = Book {
-        title: meta("title"),
-        languages: opf
-            .descendants()
-            .filter(|n| {
-                n.has_tag_name("language") && n.parent().is_some_and(|p| p.has_tag_name("metadata"))
-            })
-            .filter_map(|n| n.text())
-            .map(str::trim)
-            .filter(|language| !language.is_empty())
-            .map(str::to_owned)
-            .collect(),
-        author: meta("creator"),
-        description: meta("description"),
-        date: meta("date"),
-        publisher: meta("publisher"),
-        tags: meta("subject"),
-        isbn: opf
-            .descendants()
-            .filter(|n| n.has_tag_name("identifier"))
-            .filter_map(|n| n.text())
-            .find_map(|v| v.strip_prefix("urn:isbn:"))
-            .unwrap_or_default()
-            .into(),
-        ..Default::default()
-    };
+    let mut book = super::metadata::read(&opf);
     let mut items = HashMap::new();
     let mut rasters = std::collections::HashSet::new();
     let mut nav = None;

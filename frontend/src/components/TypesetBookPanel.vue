@@ -240,7 +240,7 @@ function mark() {
 }
 const metadata = {
   title: "书名",
-  author: "作者",
+  author: "作者（多人用分号分隔）",
   publisher: "出版社",
   isbn: "ISBN",
   date: "出版日期",

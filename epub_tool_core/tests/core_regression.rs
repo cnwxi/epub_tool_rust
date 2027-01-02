@@ -1097,7 +1097,12 @@ fn typeset_ad_rules_only_remove_matching_body_lines() {
     assert!(run("clean_ads", ".*").is_err());
 }
 
-fn assert_typeset_cover_metadata(output: &std::path::Path, expected: bool) {
+fn assert_typeset_cover_metadata(output: &Path, expected: bool) {
+    assert_cover_metadata(output, expected.then_some("cover.xhtml"));
+}
+
+fn assert_cover_metadata(output: &Path, page: Option<&str>) {
+    let expected = page.is_some();
     let opf = archive_text(output, "book.opf");
     assert_eq!(opf.matches("cover-image").count(), usize::from(expected));
     let doc = roxmltree::Document::parse(&opf).unwrap();
@@ -1118,6 +1123,39 @@ fn assert_typeset_cover_metadata(output: &std::path::Path, expected: bool) {
         .map(|node| node.attribute("id").unwrap())
         .collect();
     assert_eq!(cover_refs, cover_ids, "{}", output.display());
+    let guide = doc
+        .descendants()
+        .find(|n| n.has_tag_name("reference") && n.attribute("type") == Some("cover"));
+    assert_eq!(guide.and_then(|n| n.attribute("href")), page);
+    let nav = archive_text(output, "nav.xhtml");
+    let nav_doc = roxmltree::Document::parse(&nav).unwrap();
+    let kind = ("http://www.idpf.org/2007/ops", "type");
+    let landmarks = nav_doc
+        .descendants()
+        .find(|n| n.attribute(kind) == Some("landmarks"));
+    assert_eq!(landmarks.is_some(), expected);
+    if let Some(path) = page {
+        let link = landmarks
+            .unwrap()
+            .descendants()
+            .find(|n| n.attribute(kind) == Some("cover"))
+            .unwrap();
+        assert_eq!(link.attribute("href"), Some(path));
+        let html = archive_text(output, path);
+        assert!(roxmltree::Document::parse(&html)
+            .unwrap()
+            .descendants()
+            .any(|n| n.attribute(kind) == Some("cover")));
+        let first = doc
+            .descendants()
+            .find(|n| n.has_tag_name("itemref"))
+            .unwrap()
+            .attribute("idref")
+            .unwrap();
+        assert!(doc
+            .descendants()
+            .any(|n| n.attribute("id") == Some(first) && n.attribute("href") == Some(path)));
+    }
 }
 
 #[test]
@@ -1310,6 +1348,107 @@ fn typeset_txt_edit_export_and_reimport() {
         TaskOptions::Typeset(Default::default()),
     );
     assert_eq!(skipped.summary.skipped, 1);
+}
+
+#[test]
+fn typeset_roundtrips_authors_series_identifiers_and_draft_edits() {
+    use epub_tool_core::{read_book, typeset::*};
+    let dir = TestDirectory::new("bibliography");
+    let source = dir.path().join("source.epub");
+    let opf = r##"<package unique-identifier="main" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+    <metadata><dc:title>书名</dc:title>
+    <dc:identifier opf:scheme="ISBN">978-7-302-00000-1</dc:identifier>
+    <dc:identifier id="main">https://example.org/book?a=1&amp;b=2</dc:identifier>
+    <dc:creator id="c1.xhtml" opf:file-as="Doe, Jane">Doe, Jane</dc:creator>
+    <dc:creator>乙</dc:creator>
+    <dc:contributor id="tr" opf:role="trl">译者</dc:contributor>
+    <dc:rights>版权 &amp; 声明</dc:rights><dc:source>底本</dc:source>
+    <meta name="calibre:series" content="丛书"/><meta name="calibre:series_index" content="2"/>
+    <meta property="belongs-to-collection" id="set">丛书</meta>
+    <meta refines="#set" property="collection-type">series</meta>
+    <meta refines="#set" property="group-position">2</meta>
+    <meta name="cover" content="missing"/><link href="missing.xml"/>
+    <meta property="dcterms:modified">2000-01-01T00:00:00Z</meta>
+    </metadata><manifest><item id="ch" href="Text/chapter.xhtml"/></manifest>
+    <spine><itemref idref="ch"/></spine></package>"##;
+    write_test_epub_with(&source, &[], Some(("OPS/package.opf", opf)));
+    let read = |path: &Path| {
+        read_book(ReadBookRequest {
+            path: path.display().to_string(),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let mut book = read(&source);
+    assert_eq!(book.author, "Doe, Jane; 乙");
+    assert_eq!(book.isbn, "978-7-302-00000-1");
+    for edited in [false, true] {
+        let mut options = TypesetOptions::default();
+        if edited {
+            book.title = "改名".into();
+            book.author = "Doe, Jane；丙".into();
+            book.isbn = "9787302000002".into();
+            options.edits.push(BookEdit {
+                path: source.display().to_string(),
+                book: Some(book.clone()),
+                ..Default::default()
+            });
+        }
+        let (result, _) = run_task(
+            dir.path(),
+            "bibliography",
+            TaskType::Typeset,
+            source.clone(),
+            TaskOptions::Typeset(Box::new(options)),
+        );
+        assert!(result.ok, "{:?}", result.errors);
+        let file = Path::new(&result.outputs[0]);
+        let xml = archive_text(file, "book.opf");
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let values = |name: &str| {
+            doc.descendants()
+                .filter(|n| n.has_tag_name(name))
+                .filter_map(|n| n.text())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            values("creator"),
+            ["Doe, Jane", if edited { "丙" } else { "乙" }]
+        );
+        assert_eq!(values("rights"), ["版权 & 声明"]);
+        assert_eq!(values("source"), ["底本"]);
+        assert_eq!(values("identifier").len(), 2);
+        assert!(xml.contains(r#"id="uid">https://example.org/book?a=1&amp;b=2</dc:identifier>"#));
+        assert!(archive_text(file, "toc.ncx")
+            .contains(r#"name="dtb:uid" content="https://example.org/book?a=1&amp;b=2""#));
+        assert!(xml.contains(r#"name="calibre:series_index" content="2""#));
+        assert!(xml.contains(r#"name="calibre:series" content="丛书""#));
+        assert_eq!(xml.matches("dcterms:modified").count(), 1);
+        assert!(!xml.contains("missing"));
+        for (prop, text, target) in [
+            ("role", "trl", "译者"),
+            ("group-position", "2", "丛书"),
+            ("collection-type", "series", "丛书"),
+        ] {
+            let node = doc
+                .descendants()
+                .find(|n| n.attribute("property") == Some(prop))
+                .unwrap();
+            assert_eq!(node.text(), Some(text));
+            let id = node
+                .attribute("refines")
+                .unwrap()
+                .strip_prefix('#')
+                .unwrap();
+            assert!(doc
+                .descendants()
+                .any(|n| n.attribute("id") == Some(id) && n.text() == Some(target)));
+        }
+        let again = read(file);
+        assert_eq!(again.isbn, book.isbn);
+        assert_eq!(again.title, book.title);
+        assert_eq!(again.author, book.author.replace('；', "; "));
+    }
 }
 
 #[test]
@@ -2641,6 +2780,7 @@ fn comic_cbz_rtl_split_and_chapters() {
     assert_event_contract(&events, "comic");
     assert!(result.ok, "{:?}", result.errors);
     let output = dir.path().join("漫画_create_comic_epub.epub");
+    assert_cover_metadata(&output, Some("pages/1.xhtml"));
     let opf = archive_text(&output, "book.opf");
     roxmltree::Document::parse(&opf).unwrap();
     for text in [
