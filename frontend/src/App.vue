@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 
-import { filterQueue, importBookPaths } from "./composables/taskQueue";
+import { filterQueue, importBookPaths, useQueueRemoval } from "./composables/taskQueue";
 import { useComicWorkspace } from "./composables/useComicWorkspace";
 import ComicPanel from "./components/ComicPanel.vue";
 import { previewFiles, comicExtensions, looseImage, newComic, validComic, type ComicPage, type ComicBook } from "./composables/comic";
@@ -1230,20 +1230,11 @@ const releaseCoverPreview = (file: QueuedFile) => {
   file.originalCoverPreviewStatus = "idle";
 };
 
-const removeFile = (path: string) => {
-  if (!activeTask.value) return;
-  const removed = files.value.find(file => file.path === path);
-  if (removed) releaseCoverPreview(removed);
-  filterTaskQueue(activeTask.value, file => file.path !== path);
-  scheduleCachePrune();
-};
-
-const clearFiles = () => {
-  files.value.forEach(releaseCoverPreview);
-  files.value = [];
-  selectedFilePath.value = "";
-  scheduleCachePrune();
-};
+const { removalLocked, removeFile, clearFiles } = useQueueRemoval(
+  files, selectedFilePath,
+  () => activeTask.value === "create_comic_epub" && (comicBusy.value || taskRunning.value),
+  releaseCoverPreview, scheduleCachePrune,
+);
 
 const queueBrowserFiles = (selected: File[]) => {
   if (activeTask.value === "create_comic_epub") previewComicFiles(selected);
@@ -2215,7 +2206,7 @@ onBeforeUnmount(() => {
 
           <template v-if="isTaskSection">
             <DropZone :comic="activeTask === 'create_comic_epub'" :typeset="activeTask === 'typeset'" :supports-directory-scan="platformCapabilities.supportsDirectoryScan" :is-active="dragActive"
-              :file-count="files.length" @drag-state="dragActive = $event" @drop-files="handleDropZoneFiles"
+              :file-count="files.length" :removal-locked="removalLocked" @drag-state="dragActive = $event" @drop-files="handleDropZoneFiles"
               @pick-files="pickFiles" @scan-directory="scanInputDirectory" @clear="clearFiles">
               <template v-if="activeTask === 'create_comic_epub'">{{ comicBusy ? '正在整理漫画页面…' : '每次选择的散图合为一本，压缩包' + (isMobile ? '' : '和目录') + '各自成书。首图作为封面。' }}</template>
               <template v-else-if="activeTask === 'decrypt_epub'">仅还原文件名与资源引用，不支持 DRM 解密。</template>
@@ -2338,7 +2329,7 @@ onBeforeUnmount(() => {
                         <span class="file-path">{{ file.path }}</span>
                       </button>
                       <button class="ghost-btn compact-btn" type="button" :aria-label="`移除 ${file.name}`"
-                        @click.stop="removeFile(file.path)">
+                        :disabled="removalLocked" @click.stop="removeFile(file.path)">
                         移除
                       </button>
                     </div>

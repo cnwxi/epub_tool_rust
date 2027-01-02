@@ -6,6 +6,7 @@ defineProps<{
   comic?: boolean;
   isActive: boolean;
   fileCount: number;
+  removalLocked: boolean;
   supportsDirectoryScan: boolean;
 }>();
 
@@ -69,7 +70,7 @@ const handleDrop = (event: DragEvent) => {
         <AppIcon name="search" :size="16" />
         扫描目录
       </button>
-      <button class="secondary-btn task-action" type="button" :disabled="fileCount === 0" @click="emit('clear')">
+      <button class="secondary-btn task-action" type="button" :disabled="removalLocked || fileCount === 0" @click="emit('clear')">
         <AppIcon name="trash" :size="16" />
         清空队列
       </button>

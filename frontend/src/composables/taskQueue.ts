@@ -1,3 +1,4 @@
+import { computed, type Ref } from "vue";
 import type { QueuedFile, TaskType } from "../types";
 
 export function filterQueue(
@@ -14,6 +15,29 @@ export function filterQueue(
   }
   const current = remaining[index] ?? remaining[index - 1];
   return { files: remaining, selected: current?.path ?? "" };
+}
+
+// Only guard manual edits. Task events still remove completed books while running.
+export function useQueueRemoval(
+  files: Ref<QueuedFile[]>,
+  selected: Ref<string>,
+  isLocked: () => boolean,
+  release: (file: QueuedFile) => void,
+  schedulePrune: () => void,
+) {
+  const removalLocked = computed(isLocked);
+  function remove(path?: string) {
+    if (removalLocked.value) return;
+    const queue = filterQueue(files.value, selected.value, file => {
+      if (path !== undefined && file.path !== path) return true;
+      release(file);
+      return false;
+    });
+    files.value = queue.files;
+    selected.value = queue.selected;
+    schedulePrune();
+  }
+  return { removalLocked, removeFile: (path: string) => remove(path), clearFiles: () => remove() };
 }
 
 type BookTask = Exclude<TaskType, "create_comic_epub">;
