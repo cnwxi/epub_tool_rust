@@ -14,6 +14,7 @@
 ## 功能说明
 
 - [书籍简排](features/TYPESET.md) 介绍单本编辑、批量设置和排版规则。
+- [书籍简排默认 CSS 模板](features/typeset-default.css) · [自定义追加 CSS 教程](features/TYPESET_CSS.md)
 
 ## 更新日志
 

@@ -91,7 +91,7 @@ Vue / generated TypeScript protobuf types
 - Protobuf 只属于 IPC 边界。业务服务不得接收 wire message、动态 JSON 或 Tauri 类型。
 - 新任务必须在 `epub_tool_core` 中实现统一 `EpubTask`，通过 `TaskSpec`/`TaskOptions` 输入并产生 `TaskEvent`/`TaskResult`。
 - 所有平台必须通过 `spawn_blocking` 调用同一个进程内 `EngineRuntime`，不得新增任务子进程、sidecar 或动态适配层。
-- `epub_tool_core` 的 `backend/font/font_style.rs` 中的 Stylo 是生产环境唯一的 CSS 选择器、级联与计算样式引擎。不得添加第二套 cascade、旧规则 fallback 或按节点静默降级。
+- `epub_tool_core` 的 `src/font/font_style.rs` 中的 Stylo 是生产环境唯一的 CSS 选择器、级联与计算样式引擎。不得添加第二套 cascade、旧规则 fallback 或按节点静默降级。
 - 字体扫描、加密和解密必须复用 `FontEncryptionPlan` 及其字符级字体分配结果。
 - 字体管线必须保留 family stack、weight、style、stretch、`unicode-range`、多 `src`、来源顺序、继承、变量、`!important` 与复杂选择器语义。
 - TTF、OTF、WOFF、WOFF2 必须以原容器格式读取、改写 cmap 并回写。
@@ -204,5 +204,7 @@ npm run build:verify-ocr-model
 
 - 当前在 `main` 分支时，开发新功能或修复问题前必须新建开发分支。
 - 当前已在 `main` 以外的开发分支时，除非用户明确要求新建分支，否则在当前分支上修改并提交。
+- 判断开发分支的主要更新方向时，优先查看提交标题（`git log --oneline main..HEAD`），并用 `git status --short` 留意未提交的改动。仅在提交信息不足以判断方向或未提交的改动可能改变判断时，再查看相对 `main` 的变更统计，必要时按文件查看差异。
+- 若分支名已不能准确反映主要更新方向，须重命名本地分支。仅当原分支已推送时，才同步重命名远程分支并确认上游跟踪关系。未推送的分支只在本地改名，不主动推送。
 - 未经用户明确要求，不得创建 PR 或合并到 main 分支。
 - 用户明确要求合并 PR 时，统一使用压缩合并（Squash and merge）。

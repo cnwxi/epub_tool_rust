@@ -3,7 +3,7 @@ import { computed, nextTick, ref, useId } from "vue";
 
 const props = defineProps<{
   label: string;
-  options: { label: string; value: T; description?: string }[];
+  options: { label: string; value: T; description?: string; icon?: string }[];
   editable?: boolean;
 }>();
 const model = defineModel<T>({ required: true });
@@ -89,6 +89,7 @@ function typeSlot(event: Event) {
         @click="open ? close() : show()"
       >
         <template v-if="!editable">
+          <img v-if="options[current]?.icon" class="option-icon" :src="options[current].icon" alt="" />
           <span>{{ options[current]?.label ?? "请选择" }}</span>
           <span class="font-select-chevron" aria-hidden="true"></span>
         </template>
@@ -120,6 +121,7 @@ function typeSlot(event: Event) {
           @mousedown.prevent
           @click="choose(i)"
         >
+          <img v-if="item.icon" class="option-icon" :src="item.icon" alt="" />
           <span class="font-select-option-copy">
             <strong>{{ item.label }}</strong>
             <small v-if="item.description">{{ item.description }}</small>
@@ -134,6 +136,21 @@ function typeSlot(event: Event) {
 .setting-select,
 .font-select-trigger > span:first-child {
   min-width: 0;
+}
+.option-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 2px;
+  border-radius: 5px;
+  background: white;
+  object-fit: contain;
+}
+.option-icon + span {
+  margin-inline-end: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .font-select-menu {
   max-height: min(40vh, 300px);

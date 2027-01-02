@@ -105,6 +105,7 @@ impl From<wire::BookEdit> for core::BookEdit {
         Self {
             path: value.path,
             book: value.book.map(Into::into),
+            remove_cover: value.remove_cover,
             images: value.images.into_iter().map(Into::into).collect(),
         }
     }
@@ -115,6 +116,7 @@ impl TryFrom<wire::ChapterPreviewRequest> for core::ChapterPreviewRequest {
 
     fn try_from(value: wire::ChapterPreviewRequest) -> Result<Self, Self::Error> {
         Ok(Self {
+            source_path: value.source_path,
             index: value.index,
             chapter: value.chapter.ok_or("缺少预览章节")?.into(),
             language: value.language,
@@ -175,6 +177,7 @@ impl From<wire::Artwork> for core::Artwork {
             align: value.align,
             every: value.every,
             placement: value.placement,
+            source_key: value.source_key,
         }
     }
 }
@@ -374,6 +377,40 @@ fn task_options(
         (TaskType::Typeset, task_options::Kind::Typeset(options)) => {
             Ok(TaskOptions::Typeset(Box::new(options.clone().into())))
         }
+        (TaskType::CreateComicEpub, task_options::Kind::CreateComicEpub(options)) => {
+            Ok(TaskOptions::CreateComicEpub(
+                options
+                    .books
+                    .iter()
+                    .map(|(key, b)| {
+                        (
+                            key.clone(),
+                            epub_tool_core::ComicBook {
+                                pages: b
+                                    .pages
+                                    .iter()
+                                    .map(|p| epub_tool_core::ComicPage {
+                                        path: p.path.clone(),
+                                        member: p.member.clone(),
+                                        chapter: p.chapter.clone(),
+                                    })
+                                    .collect(),
+                                title: b.title.clone(),
+                                author: b.author.clone(),
+                                language: b.language.clone(),
+                                publisher: b.publisher.clone(),
+                                description: b.description.clone(),
+                                rtl: b.rtl,
+                                spread: b.spread,
+                                split_wide: b.split_wide,
+                                jpeg_quality: b.jpeg_quality,
+                                max_width: b.max_width,
+                            },
+                        )
+                    })
+                    .collect(),
+            ))
+        }
         (TaskType::EditMetadata, task_options::Kind::EditMetadata(options)) => {
             Ok(TaskOptions::EditMetadata(edit_metadata_options(
                 options.cover_path_by_file.clone().into_iter().collect(),
@@ -423,6 +460,7 @@ fn task_type(value: i32) -> Result<TaskType, String> {
         Some(WireTaskType::ImageToWebp) => Ok(TaskType::ImageToWebp),
         Some(WireTaskType::ChineseConvert) => Ok(TaskType::ChineseConvert),
         Some(WireTaskType::Typeset) => Ok(TaskType::Typeset),
+        Some(WireTaskType::CreateComicEpub) => Ok(TaskType::CreateComicEpub),
         Some(WireTaskType::EditMetadata) => Ok(TaskType::EditMetadata),
         _ => Err("任务请求使用了不支持的 taskType".to_string()),
     }
@@ -566,6 +604,23 @@ mod tests {
     }
 
     #[test]
+    fn typeset_preserves_epub_cover_choice_and_preview_source() {
+        let edit: wire::BookEdit =
+            serde_json::from_value(serde_json::json!({"path":"book.epub","removeCover":true}))
+                .unwrap();
+        assert!(core::BookEdit::from(edit).remove_cover);
+        let preview: wire::ChapterPreviewRequest = serde_json::from_value(serde_json::json!({
+            "sourcePath": "book.epub", "chapter": {"text": "正文"}, "options": {},
+            "artwork": [{"role":"header", "path":"Images/banner.png", "sourceKey":"7-1234abcd"}]
+        }))
+        .unwrap();
+        let request = core::ChapterPreviewRequest::try_from(preview).unwrap();
+        assert_eq!(request.source_path, "book.epub");
+        assert_eq!(request.artwork[0].source_key, "7-1234abcd");
+        assert_eq!(request.artwork[0].path, "Images/banner.png");
+    }
+
+    #[test]
     fn typeset_images_do_not_require_an_edited_book() {
         let wire: RunTaskRequest = serde_json::from_value(serde_json::json!({
             "taskId": "artwork", "taskType": "TASK_TYPE_TYPESET",
@@ -592,6 +647,11 @@ mod tests {
                 "TYPESET",
                 11,
                 json!({"typeset":{"edits":[{"path":"book.txt","book":{"chapters":[{"title":"第一章","text":"正文"}]}}],"fonts":[{"slot":"body","path":"font.ttf"}],"targetKb":2048}}),
+            ),
+            (
+                "CREATE_COMIC_EPUB",
+                12,
+                json!({"createComicEpub":{"books":{"book.cbz":{"title":"漫画","rtl":true,"splitWide":true,"pages":[{"path":"book.cbz","member":"01.png"}]}}}}),
             ),
             ("REFORMAT_EPUB", 1, json!({"empty": {}})),
             ("DECRYPT_EPUB", 2, json!({"empty": {}})),
@@ -630,6 +690,10 @@ mod tests {
             assert_eq!(wire.task_type, number);
             let task = task_spec(&wire).unwrap();
             assert_eq!(task.task_type.as_str(), name.to_ascii_lowercase());
+            if let TaskOptions::CreateComicEpub(books) = &task.options {
+                assert!(books["book.cbz"].rtl && books["book.cbz"].split_wide);
+                assert_eq!(books["book.cbz"].pages[0].member, "01.png");
+            }
             if let TaskOptions::Image(options) = task.options {
                 assert_eq!(options.png_quantize, Some(false));
                 if number == 7 {

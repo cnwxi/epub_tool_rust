@@ -32,7 +32,8 @@
 - `image_to_webp`：将 EPUB 内 JPG、PNG、BMP 转为 WebP，并同步更新清单和内容引用；旧版阅读器可能不支持 WebP
 - `edit_metadata`：逐本查看并编辑 EPUB `<metadata>` 中的全部条目，保留原顺序和属性；可选更换封面并同步更新封面资源引用
 - `chinese_convert`：使用 OpenCC 双向转换可见简体/繁体中文文本，保留资源路径、ID、CSS 与脚本内容
-- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；不保留原 EPUB 的样式和图片（详见[书籍简排](assets/docs/features/TYPESET.md)）
+- `create_comic_epub`：从散图、ZIP、CBZ 或桌面图片目录制作固定版式 EPUB 3，支持排序分章、横图拆分、双页展开和从右向左阅读（详见[漫画制作](assets/docs/features/COMIC.md)）
+- `typeset`：将 TXT 或 EPUB 文字重排为新书，支持分卷、清理、字体子集、脚注、章头图和插图；默认保留原 EPUB 的封面和纯图片页，图文混排中的图片可从原书素材库添加，样式按简排设置重新生成（详见[书籍简排](assets/docs/features/TYPESET.md)）
 
 ## 当前实现
 
@@ -126,6 +127,7 @@ npm run tauri:android:build -- aarch64 --split-per-abi --apk --ci
 - [`assets/docs/development/BUILD_AND_BUNDLE.md`](./assets/docs/development/BUILD_AND_BUNDLE.md)：本地构建、打包与发布说明
 - [`assets/docs/development/UI_DESIGN_GUIDELINES.md`](./assets/docs/development/UI_DESIGN_GUIDELINES.md)：界面布局、配色、动效和验收要求
 - [`assets/docs/features/TYPESET.md`](./assets/docs/features/TYPESET.md)：书籍简排的编辑、版式与导出规则
+- [书籍简排默认 CSS 模板](./assets/docs/features/typeset-default.css) · [自定义追加 CSS 教程](./assets/docs/features/TYPESET_CSS.md)
 
 ## 常见排查
 

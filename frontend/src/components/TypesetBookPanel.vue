@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { chapterRules, type Artwork, type Book, type useTypeset } from "../composables/useTypeset";
+import { chapterRules, type Artwork, type Book, type ImagePlacement, type useTypeset } from "../composables/useTypeset";
 import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v2/engine_pb";
-import { restoreVolumeEdits, volumePaths, wireBook, wireChapter } from "../composables/typesetVolumes";
+import { canMergePrevious, isImagePage, restoreVolumeEdits, volumePaths, wireBook, wireChapter } from "../composables/typesetVolumes";
 import TypesetSection from "./TypesetSection.vue";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
 import TypesetChapterPreview from "./TypesetChapterPreview.vue";
+import TypesetImageLibrary from "./TypesetImageLibrary.vue";
 import TypesetCover from "./TypesetCover.vue";
 
 const props = defineProps<{
@@ -18,7 +19,7 @@ const props = defineProps<{
 }>();
 const s = props.studio.settings;
 const emit = defineEmits<{ restore: [path: string] }>();
-const { drafts, profile, slot, busy, imagesByPath } = props.studio;
+const { drafts, profile, slot, busy, imagesByPath, removedCovers } = props.studio;
 const deleting = ref("");
 const splitOptions = [
   ...chapterRules.map((rule) => ({ label: rule.label, value: rule.pattern })),
@@ -41,11 +42,22 @@ const placement = [
   { value: "after", label: "之后" },
 ];
 
+const epub = computed(() => !!props.path && /\.epub$/i.test(props.path));
+const useLibrary = ref(false);
+const picker = ref<ImagePlacement>();
 const images = computed(() => props.path ? imagesByPath.get(props.path) ?? [] : []);
 const cover = computed(() => images.value.find(image => image.role === "cover"));
 const illustrations = computed(() => images.value.filter(image => image.role !== "cover"));
-const needsRestore = computed(() => props.path && drafts.state.paths.includes(props.path) && !props.studio.hasEdit(props.path));
+const needsRestore = computed(() => props.path && drafts.state.paths.includes(props.path) && !drafts.positions.has(props.path) && !props.studio.hasEdit(props.path));
 const canEditImages = computed(() => drafts.state.ready && !needsRestore.value);
+
+const removedCover = computed(() => !!props.path && removedCovers.has(props.path));
+function resetCover(remove: boolean) {
+  if (!props.path) return;
+  if (cover.value) removeImage(cover.value);
+  if (remove && epub.value) removedCovers.add(props.path);
+  else removedCovers.delete(props.path);
+}
 
 function removeImage(image: Artwork) {
   if (!props.path) return;
@@ -66,13 +78,17 @@ const index = ref(drafts.positions.get(props.path || "") ?? 0),
   replacement = ref(""),
   regex = ref(false);
 const chapter = computed(() => book.value?.chapters[index.value]);
+const canMerge = computed(() => !!book.value && canMergePrevious(book.value.chapters, index.value));
+const imagePage = computed(() => isImagePage(chapter.value?.text ?? ""));
 const volumes = computed(() => book.value ? volumePaths(book.value) : []);
 const currentVolume = computed(() => volumes.value[index.value] ?? "");
 const previewOpen = ref(true);
+const narrowPreview = ref(false);
 const editingChapter = ref(false);
 const previewRequest = computed<ChapterPreviewRequestJson | undefined>(() => {
   if (!chapter.value) return undefined;
   return {
+    sourcePath: props.path,
     index: index.value,
     chapter: wireChapter(chapter.value, currentVolume.value),
     language: book.value?.languages.find(language => language.trim()),
@@ -95,6 +111,8 @@ watch(
   () => {
     index.value = drafts.positions.get(props.path || "") ?? 0;
     error.value = scan.value = selection.value = "";
+    picker.value = undefined;
+    useLibrary.value = false;
   },
 );
 const adPattern = computed(() => profile.ads
@@ -116,7 +134,7 @@ watch([() => props.path, book], ([path, current], [previousPath]) => {
   resetScan();
   if (path && path === previousPath && current) drafts.save(path, current, index.value);
 }, { deep: true });
-watch([() => props.path, images], ([path], [previousPath]) => {
+watch([() => props.path, images, removedCover], ([path], [previousPath]) => {
   // Switching selection must not rewrite the next book's unopened draft.
   if (path && path === previousPath) drafts.save(path, book.value, index.value);
 }, { deep: true });
@@ -190,7 +208,10 @@ function insert() {
 function remove(merge = false) {
   if (!book.value || !chapter.value) return;
   const chapters = book.value.chapters;
-  if (merge) chapters[index.value - 1].text += "\n" + chapter.value.text;
+  if (merge) {
+    if (!canMerge.value) return;
+    chapters[index.value - 1].text += "\n" + chapter.value.text;
+  }
   chapters.splice(index.value, 1);
   index.value = Math.max(0, index.value - 1);
 }
@@ -207,7 +228,7 @@ function mark() {
     prefix.lastIndexOf("{{") > prefix.lastIndexOf("}}") ||
     (prefix.endsWith("{") && selected.startsWith("{"))
   ) {
-    error.value = "请避开已有的字体或脚注标记，再选择正文。";
+    error.value = "请避开已有的字体、插图或脚注标记，再选择正文。";
     return;
   }
   const marked = selected.replace(/[^\n]+/g, line =>
@@ -226,13 +247,25 @@ const metadata = {
   tags: "标签（逗号分隔）",
 };
 
-async function addImage(role: string, anchor = "", chapterNumber = 0, paragraph = 1) {
+function chooseSource(key: string, name: string) {
+  if (!props.path || !picker.value) return;
+  props.studio.addImage(props.path, picker.value, name, key);
+  picker.value = undefined;
+}
+
+async function addImage(role: string, fromLibrary = useLibrary.value, anchor = "", paragraph = 1) {
   const path = props.path;
   if (!path) return;
   error.value = "";
+  const placement = { role, anchor, paragraph, chapters: anchor ? String(index.value + 1) : "" };
+  if (role !== "cover" && fromLibrary) {
+    picker.value = placement;
+    return;
+  }
   busy.value = true;
   try {
-    await props.studio.addAsset(role, props.mobile, path, anchor, chapterNumber, paragraph);
+    const file = await props.studio.pickAsset("image", props.mobile);
+    if (file) props.studio.addImage(path, placement, file);
   } catch (e) {
     error.value = String(e);
   } finally {
@@ -240,10 +273,9 @@ async function addImage(role: string, anchor = "", chapterNumber = 0, paragraph 
   }
 }
 
-async function addIllustration() {
+async function addIllustration(fromLibrary = false) {
   let anchor = selection.value;
   let paragraph = 1;
-  const chapterNumber = index.value + 1;
   if (anchor && editor.value) {
     const el = editor.value;
     const first = anchor.search(/\S/);
@@ -253,12 +285,14 @@ async function addIllustration() {
     paragraph = prefix.split("\n").filter(line => line.trim()).length;
     anchor = anchor.trim().split("\n", 1)[0].trim();
   }
-  await addImage("inline", anchor, chapterNumber, paragraph);
+  await addImage("inline", fromLibrary, anchor, paragraph);
 }
 </script>
 
 <template>
   <section class="panel content-animated-block" aria-labelledby="typeset-book">
+    <TypesetImageLibrary v-if="path && picker" :path="path" :label="roles[picker.role as keyof typeof roles]"
+      @close="picker = undefined" @choose="chooseSource" />
     <div class="panel-head typeset-head">
       <div>
         <h2 id="typeset-book">单本编辑</h2>
@@ -313,8 +347,8 @@ async function addIllustration() {
             <label>简介<textarea v-model="book.description" rows="2" /></label>
           </TypesetSection>
           <TypesetCover
-            v-if="canEditImages" :key="path" :cover="cover"
-            @choose="addImage('cover')" @remove="removeImage"
+            v-if="canEditImages" :key="path" :cover="cover" :epub-path="epub ? path : undefined" :removed="removedCover"
+            @choose="addImage('cover')" @remove="resetCover(true)" @restore="resetCover(false)"
           />
           <TypesetSection v-if="book" label="书前与书后说明" icon="file">
             <label>书前说明<textarea v-model="book.frontMatter" rows="4" /></label>
@@ -324,10 +358,14 @@ async function addIllustration() {
         <div v-if="book || canEditImages" class="typeset-menu-group">
           <p class="typeset-menu-label">章节与正文</p>
           <TypesetSection
-            label="插图与背景" icon="image" :value="illustrations.length + ' 张'"
+            label="插图与背景" icon="image" :value="illustrations.length + ' 张手动配图'"
             v-if="canEditImages" :key="path"
           >
-            <p class="muted">图片尺寸和默认插入位置可在「批量设置」中调整。</p>
+            <div v-if="epub" class="segmented-control typeset-modes" role="group" aria-label="图片来源">
+              <button :aria-pressed="!useLibrary" @click="useLibrary = false">本地图片</button>
+              <button :aria-pressed="useLibrary" @click="useLibrary = true">原书素材库</button>
+            </div>
+            <p class="muted">{{ useLibrary ? '选择下方用途，再从原书中挑选图片。' : '图片尺寸和默认插入位置可在「批量设置」中调整。' }}</p>
             <div class="actions">
               <button
                 class="secondary-btn"
@@ -344,7 +382,7 @@ async function addIllustration() {
               :key="i"
             >
               <div class="typeset-card-head">
-                <strong>{{ roles[img.role as keyof typeof roles] }} · {{ filename(img.path) }}</strong>
+                <strong>{{ roles[img.role as keyof typeof roles] }} · {{ img.sourceKey ? "原书 · " : "" }}{{ filename(img.path) }}</strong>
                 <button class="ghost-btn" @click="removeImage(img)">移除</button>
               </div>
               <div v-if="img.role !== 'toc'" class="grid">
@@ -429,17 +467,19 @@ async function addIllustration() {
                 </SettingToggle>
               </template>
               <h3 class="group-title">正文</h3>
-              <div class="segmented-control typeset-modes" role="group" aria-label="章节显示方式">
+              <p v-if="imagePage" class="muted">纯图片页保留原图，不添加章名和配图。</p>
+              <div v-else class="segmented-control typeset-modes" role="group" aria-label="章节显示方式">
                 <button type="button" :aria-pressed="!editingChapter" @click="editingChapter = false">简排预览</button>
                 <button type="button" :aria-pressed="editingChapter" @click="editingChapter = true">编辑正文</button>
               </div>
               <TypesetChapterPreview
-                v-if="!editingChapter && previewOpen && previewRequest"
+                v-if="(!editingChapter || imagePage) && previewOpen && previewRequest"
                 :key="JSON.stringify([path, index])"
+                v-model:narrow="narrowPreview"
                 :request="previewRequest"
                 :paused="running || busy"
               />
-              <template v-if="editingChapter">
+              <template v-if="editingChapter && !imagePage">
                 <textarea aria-label="正文"
                   ref="editor"
                   v-model="chapter.text"
@@ -470,6 +510,7 @@ async function addIllustration() {
                   ><button class="secondary-btn" @click="addIllustration()">
                     {{ s.inlineBefore ? "选段前插图" : "选段后插图" }}
                   </button>
+                  <button v-if="epub" class="secondary-btn" @click="addIllustration(true)">从原书选图</button>
                 </div>
               </template>
               <h3 class="group-title">章节操作</h3>
@@ -477,7 +518,7 @@ async function addIllustration() {
                 <button class="secondary-btn" @click="insert">插入章</button
                 ><button
                   class="secondary-btn"
-                  :disabled="!index"
+                  :disabled="!canMerge"
                   @click="remove(true)"
                 >
                   并入上一章</button
@@ -556,22 +597,6 @@ async function addIllustration() {
 </template>
 
 <style scoped>
-.typeset-current {
-  display: flex;
-  align-items: center;
-  gap: var(--layout-gap-2);
-  min-width: 0;
-  padding: var(--layout-gap-2) var(--layout-pad-md);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--layout-radius-md);
-  background: var(--surface-muted);
-}
-
-.typeset-current strong {
-  min-width: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-}
 
 .draft-card .file-path {
   font-size: 12px;

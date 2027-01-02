@@ -1,8 +1,12 @@
 <script setup lang="ts">
+import AppIcon from "./AppIcon.vue";
+
 defineProps<{
   typeset?: boolean;
+  comic?: boolean;
   isActive: boolean;
   fileCount: number;
+  removalLocked: boolean;
   supportsDirectoryScan: boolean;
 }>();
 
@@ -51,20 +55,23 @@ const handleDrop = (event: DragEvent) => {
         </svg>
       </span>
       <div>
-        <h2>{{ (isActive ? "松开以添加 " : "添加 ") + (typeset ? "TXT 或 EPUB" : "EPUB") }}</h2>
+        <h2>{{ (isActive ? "松开以添加 " : "添加 ") + (comic ? "图片、ZIP 或 CBZ" : typeset ? "TXT 或 EPUB" : "EPUB") }}</h2>
         <p class="muted">
           <slot>{{ supportsDirectoryScan ? "可拖入文件或文件夹" : "可多选" }}</slot>
         </p>
       </div>
     </div>
     <div class="dropzone-actions">
-      <button class="secondary-btn" type="button" @click="emit('pick-files')">
+      <button class="secondary-btn task-action" type="button" @click="emit('pick-files')">
+        <AppIcon name="file" :size="16" />
         选择文件
       </button>
-      <button v-if="supportsDirectoryScan" class="secondary-btn" type="button" @click="emit('scan-directory')">
+      <button v-if="supportsDirectoryScan" class="secondary-btn task-action" type="button" @click="emit('scan-directory')">
+        <AppIcon name="search" :size="16" />
         扫描目录
       </button>
-      <button class="secondary-btn" type="button" :disabled="fileCount === 0" @click="emit('clear')">
+      <button class="secondary-btn task-action" type="button" :disabled="removalLocked || fileCount === 0" @click="emit('clear')">
+        <AppIcon name="trash" :size="16" />
         清空队列
       </button>
     </div>

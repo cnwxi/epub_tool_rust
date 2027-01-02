@@ -18,6 +18,7 @@ export type Book = Required<Omit<BookJson, "chapters">> & {
   chapters: (Required<ChapterJson> & { endVolume?: boolean })[];
 };
 export type Artwork = Required<ArtworkJson>;
+export type ImagePlacement = Pick<Artwork, "role" | "anchor" | "chapters" | "paragraph">;
 
 const number = "[零〇一二三四五六七八九十百千万两0-9０-９]+";
 export const chapterRules = [
@@ -48,9 +49,10 @@ export function useTypeset() {
   const chapter = reactive({ selected: "", custom: "" });
   const books = reactive(new Map<string, Book>());
   const imagesByPath = reactive(new Map<string, Artwork[]>());
-  const drafts = useTypesetDrafts(books, imagesByPath);
+  const removedCovers = reactive(new Set<string>());
+  const drafts = useTypesetDrafts(books, imagesByPath, removedCovers);
   function hasEdit(path: string) {
-    return books.has(path) || imagesByPath.has(path);
+    return books.has(path) || imagesByPath.has(path) || removedCovers.has(path);
   }
   const profile = reactive({
     error: "",
@@ -122,40 +124,39 @@ export function useTypeset() {
   const busy = ref(false);
   const slot = ref("body");
   const { stageSourceForTask } = useTaskBridge();
-  async function addAsset(role: string, mobile: boolean, source?: string, anchor = "", chapterNumber = 0, paragraph = 1) {
-    const font = role === "font";
+  async function pickAsset(kind: "font" | "image", mobile: boolean) {
     const selected = await open({
       multiple: false,
       filters: [
-        font
+        kind === "font"
           ? { name: "字体", extensions: ["ttf", "otf"] }
           : { name: "图片", extensions: ["jpg", "jpeg", "png", "webp"] },
       ],
     });
     if (!selected) return;
-    const path = mobile
-      ? await stageSourceForTask(selected, font ? "font" : "image")
-      : selected;
-    if (font) {
-      const used = settings.fonts.find((f) => f.slot === slot.value);
-      if (used) used.path = path;
-      else settings.fonts.push({ slot: slot.value, path });
-    } else if (source) {
-      const current = imagesByPath.get(source) ?? [];
-      const images = role === "cover" ? current.filter(image => image.role !== "cover") : [...current];
-      images.push({
-        role,
-        path,
-        chapters: anchor ? String(chapterNumber) : "",
-        anchor,
-        paragraph,
-        width: 100,
-        align: "none",
-        every: 0,
-        placement: "",
-      });
-      imagesByPath.set(source, images);
-    }
+    return mobile ? stageSourceForTask(selected, kind) : selected;
+  }
+  async function addFont(mobile: boolean) {
+    const path = await pickAsset("font", mobile);
+    if (!path) return;
+    const used = settings.fonts.find(f => f.slot === slot.value);
+    if (used) used.path = path;
+    else settings.fonts.push({ slot: slot.value, path });
+  }
+  function addImage(source: string, placement: ImagePlacement, path: string, sourceKey = "") {
+    const current = imagesByPath.get(source) ?? [];
+    const images = placement.role === "cover" ? current.filter(image => image.role !== "cover") : [...current];
+    images.push({
+      ...placement,
+      path,
+      sourceKey,
+      width: 100,
+      align: "none",
+      every: 0,
+      placement: "",
+    });
+    if (placement.role === "cover") removedCovers.delete(source);
+    imagesByPath.set(source, images);
   }
 
   const profileKey = "typeset.profile.v2";
@@ -264,7 +265,7 @@ export function useTypeset() {
       top, right, bottom, left, spacing, line, indent, drop, dropSize, initialPosition,
       dropKeepIndent, titleSize, titleBold, noteBold, noteItalic, ...wire
     } = settings;
-    const layout = `body{margin:${top}% ${right}% ${bottom}% ${left}%;line-height:${line}}`
+    const layout = `body{line-height:${line}}.chapter,.book-matter,nav{margin:${top}% ${right}% ${bottom}% ${left}%}`
       + `p{text-indent:${indent}em;margin:${spacing}em 0}`;
     return {
       ...wire,
@@ -273,19 +274,20 @@ export function useTypeset() {
       noteCss: `font-weight:${noteBold ? "bold" : "normal"};font-style:${noteItalic ? "italic" : "normal"};` + wire.noteCss,
       css: layout + `h1{font-size:${titleSize || 1.5}em;font-weight:${titleBold ? "bold" : "normal"}}` + wire.css,
       edits: paths.filter(hasEdit).map(path => ({
-        path, book: wireBook(books.get(path)), images: imagesByPath.get(path),
+        path, removeCover: removedCovers.has(path), book: wireBook(books.get(path)), images: imagesByPath.get(path),
       })),
     };
   }
   function discardRemoved(paths: string[]) {
     const queued = new Set(paths);
-    for (const path of new Set([...books.keys(), ...imagesByPath.keys()]))
+    for (const path of new Set([...books.keys(), ...imagesByPath.keys(), ...removedCovers]))
       if (!queued.has(path)) {
+        removedCovers.delete(path);
         imagesByPath.delete(path);
         books.delete(path);
         drafts.positions.delete(path);
       }
   }
   const presets = { entries, fontPaths, error: presetError, save: savePreset, apply: applyPreset, remove: removePreset };
-  return { books, imagesByPath, hasEdit, settings, chapter, busy, slot, addAsset, options, discardRemoved, drafts, profile, presets };
+  return { books, imagesByPath, removedCovers, hasEdit, settings, chapter, busy, slot, addFont, pickAsset, addImage, options, discardRemoved, drafts, profile, presets };
 }

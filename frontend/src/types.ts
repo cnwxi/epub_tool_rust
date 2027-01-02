@@ -11,6 +11,7 @@ export const TASK_TYPES = [
   "edit_metadata",
   "chinese_convert",
   "typeset",
+  "create_comic_epub",
 ] as const;
 
 export type TaskType = (typeof TASK_TYPES)[number];
@@ -42,7 +43,10 @@ export interface MetadataBook {
   originalOpfXml: string;
 }
 
+export type CoverPreviewStatus = "idle" | "available" | "missing" | "too_large" | "error";
+
 export interface QueuedFile {
+  comic?: import("./composables/comic").ComicBook;
   path: string;
   name: string;
   fontFamilies: string[];
@@ -61,7 +65,7 @@ export interface QueuedFile {
   originalEntryCount: number;
   metadataStatus: "idle" | "loading" | "loaded" | "error";
   originalCoverPreviewUrl: string;
-  originalCoverPreviewStatus: "idle" | "available" | "missing" | "too_large" | "error";
+  originalCoverPreviewStatus: CoverPreviewStatus;
 }
 
 export interface ImagePreviewResponse {

@@ -18,22 +18,17 @@ const visibleLogs = computed(() => [...props.logs].reverse());
 </script>
 
 <template>
-  <article class="panel panel-console content-animated-block">
-    <div class="panel-head">
-      <div>
-        <h2>处理日志</h2>
-      </div>
-      <div class="panel-actions">
-        <button class="secondary-btn compact-btn" type="button" @click="emit('export-log')">
-          导出日志
-        </button>
-        <button v-if="canOpenLog" class="secondary-btn compact-btn" type="button" @click="emit('open-log')">
-          打开处理日志
-        </button>
-        <button class="ghost-btn compact-btn" type="button" :disabled="logs.length === 0" @click="emit('clear-log')">
-          清空面板
-        </button>
-      </div>
+  <article class="panel-console" aria-label="处理日志">
+    <div class="panel-actions">
+      <button class="secondary-btn compact-btn" type="button" @click="emit('export-log')">
+        导出日志
+      </button>
+      <button v-if="canOpenLog" class="secondary-btn compact-btn" type="button" @click="emit('open-log')">
+        打开处理日志
+      </button>
+      <button class="ghost-btn compact-btn" type="button" :disabled="logs.length === 0" @click="emit('clear-log')">
+        清空面板
+      </button>
     </div>
     <div class="log-list">
       <div v-if="logs.length === 0" class="log-empty">暂无日志</div>

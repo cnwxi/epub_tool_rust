@@ -868,6 +868,7 @@ fn typeset_selects_per_image_by_compressed_zip_size() {
     let options = TypesetOptions {
         target_kb: 1,
         edits: vec![BookEdit {
+            remove_cover: false,
             path: input.display().to_string(),
             book: None,
             images: vec![
@@ -928,6 +929,7 @@ fn typeset_stops_at_unchanged_compression_settings() {
         colors: 64,
         target_kb: 1,
         edits: vec![BookEdit {
+            remove_cover: false,
             path: input.display().to_string(),
             book: None,
             images: vec![Artwork {
@@ -965,6 +967,7 @@ fn typeset_exports_smallest_trial_with_intact_resources() {
     let options = TypesetOptions {
         target_kb: 1,
         edits: vec![BookEdit {
+            remove_cover: false,
             path: input.display().to_string(),
             book: None,
             images: vec![Artwork {
@@ -1112,6 +1115,7 @@ fn typeset_batch_keeps_artwork_with_its_source() {
             ..Default::default()
         };
         BookEdit {
+            remove_cover: false,
             path: inputs[i].display().to_string(),
             book: None,
             images: if i == 0 {
@@ -1189,6 +1193,7 @@ fn typeset_txt_edit_export_and_reimport() {
     fs::write(&image, fixture_png(80, 80)).unwrap();
     let options = TypesetOptions {
         edits: vec![BookEdit {
+            remove_cover: false,
             path,
             book: Some(book),
             images: ["cover", "header", "full", "inline", "toc"]
@@ -1269,9 +1274,10 @@ fn typeset_txt_edit_export_and_reimport() {
     .unwrap();
     assert_eq!(imported.author, "作者 & 朋友");
     assert_eq!(imported.languages, ["zh"]);
-    assert_eq!(imported.chapters[0].volume, "上部 › 卷一");
-    assert_eq!(imported.chapters.len(), 2);
-    assert!(imported.chapters[1].text.contains("再见"));
+    assert_eq!(imported.chapters.len(), 3);
+    assert!(imported.chapters[0].text.starts_with("{{图页:"));
+    assert_eq!(imported.chapters[1].volume, "上部 › 卷一");
+    assert!(imported.chapters[2].text.contains("再见"));
     let (skipped, _) = run_task(
         dir.path(),
         "skip",
@@ -1471,6 +1477,7 @@ fn typeset_missing_source_requires_matching_draft() {
     let options = TypesetOptions {
         edits: vec![
             BookEdit {
+                remove_cover: false,
                 path: other.display().to_string(),
                 images: vec![],
                 book: Some(Book {
@@ -1484,6 +1491,7 @@ fn typeset_missing_source_requires_matching_draft() {
                 }),
             },
             BookEdit {
+                remove_cover: false,
                 path: input.display().to_string(),
                 book: None,
                 images: vec![],
@@ -1687,6 +1695,7 @@ fn typeset_assigns_glyphs_and_reuses_subsets() {
                 },
             ],
             edits: vec![BookEdit {
+                remove_cover: false,
                 path: input.display().to_string(),
                 book: None,
                 images: vec![Artwork {
@@ -2177,4 +2186,498 @@ fn cover_preview_checks_member_size_before_reading_cover_bytes() {
         read_epub_cover(&path, 128).unwrap(),
         CoverPreview::Image(image) if image == bytes
     ));
+}
+
+#[test]
+fn typeset_skips_only_the_guided_cover_after_front_matter() {
+    use epub_tool_core::{read_book, typeset::*};
+    let dir = TestDirectory::new("guided-cover");
+    let path = dir.path().join("guided.epub");
+    let opf = r#"<package><metadata><title>样书</title></metadata><manifest>
+        <item id="start" href="start.xhtml"/>
+        <item id="cover" href="titlepage.xhtml"/>
+        <item id="plate" href="plate.xhtml"/>
+        <item id="art" href="Images/sample.png" media-type="image/png"/>
+        </manifest><spine><itemref idref="start"/><itemref idref="cover"/>
+        <itemref idref="plate"/></spine>
+        <guide><reference type="cover" href="titlepage.xhtml#front"/></guide></package>"#;
+    let page = br#"<body id="front"><img src="Images/sample.png"/></body>"#;
+    write_test_epub_with(
+        &path,
+        &[
+            ("OPS/start.xhtml", b"<p>Copyright</p>"),
+            ("OPS/titlepage.xhtml", page),
+            ("OPS/plate.xhtml", page),
+        ],
+        Some(("OPS/package.opf", opf)),
+    );
+    let book = read_book(ReadBookRequest {
+        path: path.display().to_string(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(book.chapters.len(), 2);
+    assert_eq!(book.chapters[0].text, "Copyright");
+    assert!(book.chapters[1].text.starts_with("{{图页:"));
+}
+
+#[test]
+fn typeset_preserves_image_volume_parent_on_round_trip() {
+    use epub_tool_core::{read_book, typeset::*};
+    let dir = TestDirectory::new("image-parent");
+    let path = dir.path().join("volume.epub");
+    let opf = r#"<package><metadata><title>样书</title></metadata><manifest>
+        <item id="nav" href="nav.xhtml" properties="nav"/>
+        <item id="vol" href="volume.xhtml"/><item id="ch" href="Text/chapter.xhtml"/>
+        </manifest><spine><itemref idref="vol"/><itemref idref="ch"/></spine></package>"#;
+    let nav = r#"<nav epub:type="toc"><ol><li><a href="volume.xhtml">卷一</a><ol>
+        <li><a href="Text/chapter.xhtml">第一章</a></li></ol></li></ol></nav>"#;
+    write_test_epub_with(
+        &path,
+        &[
+            ("OPS/nav.xhtml", nav.as_bytes()),
+            ("OPS/volume.xhtml", br#"<img src="Images/sample.png"/>"#),
+        ],
+        Some(("OPS/package.opf", opf)),
+    );
+    let (result, _) = run_task(
+        dir.path(),
+        "volume",
+        TaskType::Typeset,
+        path,
+        TaskOptions::Typeset(Box::default()),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let out = Path::new(&result.outputs[0]);
+    for file in ["nav.xhtml", "toc.ncx"] {
+        assert_eq!(archive_text(out, file).matches("卷一").count(), 1, "{file}");
+    }
+    let book = read_book(ReadBookRequest {
+        path: out.display().to_string(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(book.chapters[0].toc_parent);
+    assert_eq!(book.chapters[1].volume, "卷一");
+}
+
+#[test]
+fn typeset_epub_media_batch_preview_and_cover_choices() {
+    use epub_tool_core::{preview_chapter, read_book, read_epub_cover, typeset::*, CoverPreview};
+    let dir = TestDirectory::new("source-media");
+    let root = dir.path();
+    let inputs = ["inherit", "replace", "remove", "restore", "fallback"]
+        .map(|stem| root.join(format!("{stem}.epub")));
+    let replacement = root.join("new.png");
+    fs::write(&replacement, fixture_png(47, 60)).unwrap();
+    let mut edits = vec![];
+    for (i, input) in inputs.iter().enumerate() {
+        let (meta, prop) = match i {
+            0 | 1 => ("", r#"properties="cover-image""#),
+            4 => ("", ""),
+            _ => (r#"<meta name="cover" content="art"/>"#, ""),
+        };
+        let opf = format!(
+            r#"<package><metadata><title>原书</title>{meta}</metadata><manifest>
+          <item id="art" href="Images/front.png" media-type="image/png" {prop}/>
+          <item id="coverpage" href="Text/cover.xhtml" media-type="application/xhtml+xml"/>
+          <item id="start" href="Text/start.xhtml" media-type="application/xhtml+xml"/>
+          <item id="map" href="Images/sample.png" media-type="image/png"/>
+          <item id="copy" href="Images/a%20b.png" media-type="image/png"/>
+          <item id="plate" href="Text/plate.xhtml" media-type="application/xhtml+xml"/>
+          <item id="last" href="Text/last.xhtml" media-type="application/xhtml+xml"/>
+          </manifest><spine><itemref idref="coverpage"/><itemref idref="start"/><itemref idref="plate"/><itemref idref="last"/></spine></package>"#
+        );
+        let original = fixture_png(60 + i as u32, 80);
+        write_test_epub_with(input,&[
+          ("OPS/Images/front.png",&original),
+          ("OPS/Images/a b.png",&fixture_png(32,32)),
+          ("OPS/Text/cover.xhtml",br#"<body><svg><image xlink:href="../Images/front.png"/></svg></body>"#),
+          ("OPS/Text/start.xhtml",r#"<h1>第一章</h1><p>甲<img src="../Images/sample.png"/>乙</p><p><img src="../Images/./sample.png"/></p><p>丙</p>"#.as_bytes()),
+          ("OPS/Text/plate.xhtml",br#"<div><img src="../Images/a%20b.png"/></div>"#),
+          ("OPS/Text/last.xhtml",r#"<h1>第二章</h1><p>尾声</p>"#.as_bytes()),
+        ],Some(("OPS/package.opf",&opf)));
+        assert!(
+            matches!(read_epub_cover(input,100000).unwrap(),CoverPreview::Image(data) if data==original)
+        );
+        let path = input.display().to_string();
+        let book = read_book(ReadBookRequest {
+            path: path.clone(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(book.chapters.len(), 3);
+        assert_eq!(book.chapters[0].text, "甲乙\n丙");
+        assert!(book.chapters[1].text.starts_with("{{图页:"));
+        assert_eq!(book.chapters[2].text, "尾声");
+        let library = epub_tool_core::list_epub_images(input, None).unwrap();
+        assert_eq!(library.len(), 2, "duplicate copies should share a tile");
+        if i == 0 || i == 4 {
+            continue;
+        }
+        let mut images = vec![];
+        if i == 1 {
+            images.push(Artwork {
+                path: replacement.display().to_string(),
+                role: "cover".into(),
+                ..Default::default()
+            });
+        }
+        if i == 2 {
+            let (key, name) = library
+                .iter()
+                .find(|(_, name)| !name.ends_with("front.png"))
+                .unwrap();
+            for role in ["header", "inline", "full", "toc"] {
+                images.push(Artwork {
+                    source_key: key.clone(),
+                    path: name.clone(),
+                    role: role.into(),
+                    width: 100,
+                    paragraph: 1,
+                    ..Default::default()
+                });
+            }
+            let preview = preview_chapter(
+                ChapterPreviewRequest {
+                    source_path: path.clone(),
+                    chapter: book.chapters[0].clone(),
+                    artwork: images.clone(),
+                    ..Default::default()
+                },
+                None,
+            )
+            .unwrap();
+            assert!(preview.html.find("<img").unwrap() < preview.html.find("<h1>").unwrap());
+            assert!(preview.html.matches("<img").count() >= 2);
+        }
+        let page = preview_chapter(
+            ChapterPreviewRequest {
+                source_path: path.clone(),
+                chapter: book.chapters[1].clone(),
+                index: 1,
+                artwork: images.clone(),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(page.html.matches("<img").count(), 1);
+        assert!(!page.html.contains("<h1>"));
+        assert_eq!(page.assets[0].data, fixture_png(32, 32));
+        edits.push(BookEdit {
+            path,
+            remove_cover: i == 2,
+            images,
+            book: Some(book),
+        });
+    }
+    let result = run(
+        TaskSpec {
+            task_id: "media".into(),
+            task_type: TaskType::Typeset,
+            input_files: inputs.to_vec(),
+            output_dir: Some(root.into()),
+            options: TaskOptions::Typeset(Box::new(TypesetOptions {
+                edits,
+                toc_page_size: 10,
+                target_kb: 1,
+                ..Default::default()
+            })),
+        },
+        EngineConfig::new(root.join("media.log")),
+        &mut |_| Ok::<_, EngineError>(()),
+    )
+    .unwrap();
+    assert!(result.ok, "{:?}", result.errors);
+    for (i, input) in inputs.iter().enumerate() {
+        let output = root.join(format!(
+            "{}_typeset.epub",
+            input.file_stem().unwrap().to_string_lossy()
+        ));
+        let opf = archive_text(&output, "book.opf");
+        assert_eq!(opf.matches("cover-image").count(), usize::from(i != 2));
+        assert_eq!(
+            archive_members(&output).contains(&"cover.xhtml".into()),
+            i != 2
+        );
+        if i != 2 {
+            let CoverPreview::Image(data) = read_epub_cover(&output, 100000).unwrap() else {
+                panic!()
+            };
+            assert_eq!(
+                image::load_from_memory(&data).unwrap().width(),
+                if i == 1 { 47 } else { 60 + i as u32 }
+            );
+        }
+        let body = archive_text(&output, "c1.xhtml");
+        assert_eq!(body.contains("<img"), i == 2);
+        let plate = archive_text(&output, "c2.xhtml");
+        assert_eq!(plate.matches("<img").count(), 1);
+        assert!(!plate.contains("<h1>"));
+        let file = plate
+            .split_once("src=\"")
+            .unwrap()
+            .1
+            .split('"')
+            .next()
+            .unwrap();
+        assert_eq!(archive_bytes(&output, file), fixture_png(32, 32));
+        assert!(archive_text(&output, "c3.xhtml").contains("尾声"));
+        assert_eq!(
+            archive_members(&output)
+                .iter()
+                .any(|n| n.starts_with("plate")),
+            i == 2
+        );
+        assert_eq!(
+            archive_members(&output)
+                .iter()
+                .filter(|n| n.starts_with("img"))
+                .count(),
+            if i == 2 { 5 } else { 2 }
+        );
+    }
+}
+
+#[test]
+#[ignore = "manual EPUB media round trip; set EPUB_TOOL_REAL_EPUB"]
+fn typeset_real_epub_media_roundtrip() {
+    use epub_tool_core::{read_book, read_epub_cover, typeset::*, CoverPreview};
+    let dir = TestDirectory::new("typeset-real");
+    let src = PathBuf::from(std::env::var_os("EPUB_TOOL_REAL_EPUB").unwrap())
+        .canonicalize()
+        .unwrap();
+    let input = dir.path().join("original.epub");
+    fs::copy(src, &input).unwrap();
+    let book = read_book(ReadBookRequest {
+        path: input.display().to_string(),
+        ..Default::default()
+    })
+    .unwrap();
+    let count = epub_tool_core::list_epub_images(&input, None)
+        .unwrap()
+        .len();
+    let cover = matches!(read_epub_cover(&input, 0).unwrap(), CoverPreview::TooLarge);
+    let (result, _) = run_task(
+        dir.path(),
+        "media",
+        TaskType::Typeset,
+        input,
+        TaskOptions::Typeset(Default::default()),
+    );
+    assert!(result.ok, "{:?}", result.errors);
+    let output = dir.path().join("original_typeset.epub");
+    let members = archive_members(&output);
+    let mut refs = 0;
+    for name in members.iter().filter(|n| n.ends_with(".xhtml")) {
+        let xml = archive_text(&output, name);
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        for image in doc.descendants().filter(|n| n.has_tag_name("img")) {
+            refs += 1;
+            assert!(members
+                .iter()
+                .any(|m| Some(m.as_str()) == image.attribute("src")));
+        }
+        assert!(!xml.contains("{{插图:") && !xml.contains("{{图页:"));
+    }
+    eprintln!(
+        "{} chapters, {count} library images, cover={cover}, {refs} output references, {} assets",
+        book.chapters.len(),
+        members.iter().filter(|n| n.starts_with("img")).count()
+    );
+    assert_eq!(
+        refs,
+        book.chapters
+            .iter()
+            .map(|c| c.text.matches("{{图页:").count())
+            .sum::<usize>()
+            + usize::from(cover)
+    );
+    assert_eq!(members.contains(&"cover.xhtml".into()), cover);
+}
+
+#[test]
+fn typeset_library_includes_unused_assets_and_checks_selection() {
+    use epub_tool_core::{preview_chapter, read_book, typeset::*};
+    let dir = TestDirectory::new("move-image");
+    let src = dir.path().join("images.epub");
+    let path = src.display().to_string();
+    let opf = r#"<package><metadata/><manifest>
+        <item id="first" href="Text/chapter.xhtml"/>
+        <item id="image" href="Images/sample.png" media-type="image/png"/>
+        <item id="second" href="other.xhtml"/>
+        </manifest><spine><itemref idref="first"/><itemref idref="image"/>
+        <itemref idref="image"/><itemref idref="second"/></spine></package>"#;
+    write_test_epub_with(
+        &src,
+        &[
+            ("OPS/other.xhtml", r#"<h1>第二章</h1><p>乙</p>"#.as_bytes()),
+            ("unused.PNG", &fixture_png(300, 150)),
+        ],
+        Some(("OPS/package.opf", opf)),
+    );
+    let book = read_book(ReadBookRequest {
+        path: path.clone(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(book.chapters.len(), 4);
+    assert_eq!(book.chapters[1].text, book.chapters[2].text);
+    let mut edited = book.clone();
+    for action in ["merge", "split", "clean_ads", "replace"] {
+        edited = read_book(ReadBookRequest {
+            book: Some(edited),
+            action: action.into(),
+            find: "图".into(),
+            regex: true,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(
+            edited
+                .chapters
+                .iter()
+                .filter(|c| c.text == book.chapters[1].text)
+                .count(),
+            2
+        );
+    }
+    let (key, name) = epub_tool_core::list_epub_images(&src, None)
+        .unwrap()
+        .into_iter()
+        .find(|(_, n)| n == "unused.PNG")
+        .unwrap();
+    let thumb = epub_tool_core::preview_epub_image(&src, &key, false).unwrap();
+    assert_eq!(image::load_from_memory(&thumb).unwrap().width(), 192);
+    let preview = |key: &str| {
+        preview_chapter(
+            ChapterPreviewRequest {
+                source_path: path.clone(),
+                chapter: book.chapters[0].clone(),
+                artwork: vec![Artwork {
+                    path: name.clone(),
+                    source_key: key.into(),
+                    role: "header".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            None,
+        )
+    };
+    assert!(preview(&key).unwrap().html.contains("<img"));
+    assert!(preview("9999-00000000").unwrap_err().contains("已变更"));
+    fs::remove_file(src).unwrap();
+    assert!(preview(&key).unwrap_err().contains("恢复源 EPUB"));
+}
+
+#[test]
+fn comic_cbz_rtl_split_and_chapters() {
+    use epub_tool_core::{comic_pages, comic_preview, ComicBook};
+    let dir = TestDirectory::new("comic");
+    let input = dir.path().join("漫画.cbz");
+    let mut archive = ZipWriter::new(fs::File::create(&input).unwrap());
+    let mut bytes = Cursor::new(Vec::new());
+    RgbImage::from_fn(5, 3, |x, _| Rgb([x as u8, 0, 0]))
+        .write_to(&mut bytes, ImageFormat::Png)
+        .unwrap();
+    for name in ["章/1.png", "__MACOSX/junk.png", "章/.DS_Store", "note.txt"] {
+        archive
+            .start_file(name, SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(bytes.get_ref()).unwrap();
+    }
+    archive.finish().unwrap();
+    let mut pages = comic_pages(&input).unwrap();
+    assert_eq!(pages.len(), 1);
+    assert!(comic_preview(&pages[0]).unwrap().starts_with(b"\x89PNG"));
+    let cover = dir.path().join("cover.png");
+    fs::write(&cover, fixture_png(12, 18)).unwrap();
+    pages[0].chapter = "第 1 话 & <续>".into();
+    pages.insert(0, comic_pages(&cover).unwrap().remove(0));
+    let book = ComicBook {
+        pages,
+        title: "A & B".into(),
+        author: "<作者>".into(),
+        language: "ja".into(),
+        rtl: true,
+        spread: true,
+        split_wide: true,
+        ..Default::default()
+    };
+    let options =
+        TaskOptions::CreateComicEpub(BTreeMap::from([(input.display().to_string(), book)]));
+    let (result, events) = run_task(
+        dir.path(),
+        "comic",
+        TaskType::CreateComicEpub,
+        input,
+        options,
+    );
+    assert_event_contract(&events, "comic");
+    assert!(result.ok, "{:?}", result.errors);
+    let output = dir.path().join("漫画_create_comic_epub.epub");
+    let opf = archive_text(&output, "book.opf");
+    roxmltree::Document::parse(&opf).unwrap();
+    for text in [
+        "A &amp; B",
+        "pre-paginated",
+        "cover-image",
+        "page-progression-direction=\"rtl\"",
+        "rendition:page-spread-center",
+    ] {
+        assert!(opf.contains(text), "{opf}")
+    }
+    assert_eq!(opf.matches("<itemref ").count(), 3);
+    assert!(archive_text(&output, "nav.xhtml").contains("pages/2.xhtml\">第 1 话 &amp; &lt;续&gt;"));
+    assert_eq!(
+        archive_bytes(&output, "images/1.png"),
+        fs::read(cover).unwrap()
+    );
+    for (n, w, x) in [(2, 3, 2), (3, 2, 0)] {
+        let image = image::load_from_memory(&archive_bytes(&output, &format!("images/{n}.png")))
+            .unwrap()
+            .to_rgb8();
+        assert_eq!(image.width(), w);
+        assert_eq!(image.get_pixel(0, 0)[0], x);
+    }
+}
+
+#[test]
+fn comic_folder_resizes_and_rejects_invalid_pages() {
+    use epub_tool_core::{comic_pages, ComicBook};
+    let dir = TestDirectory::new("comic-folder");
+    let input = dir.path().join("Book.01");
+    fs::create_dir_all(input.join("chapter")).unwrap();
+    let page = input.join("chapter/1.webp");
+    RgbImage::new(10, 20).save(&page).unwrap();
+    let pages = comic_pages(&input).unwrap();
+    assert_eq!(pages.len(), 1);
+    for bad in [false, true] {
+        if bad {
+            fs::write(&page, b"bad").unwrap()
+        }
+        let book = ComicBook {
+            pages: pages.clone(),
+            title: "Book".into(),
+            language: "zh-CN".into(),
+            max_width: 5,
+            jpeg_quality: 85,
+            ..Default::default()
+        };
+        let options =
+            TaskOptions::CreateComicEpub(BTreeMap::from([(input.display().to_string(), book)]));
+        let (result, _) = run_task(
+            dir.path(),
+            "folder",
+            TaskType::CreateComicEpub,
+            input.clone(),
+            options,
+        );
+        assert_eq!(result.ok, !bad, "{:?}", result.errors);
+        let output = dir.path().join("Book.01_create_comic_epub.epub");
+        assert!(archive_text(&output, "pages/1.xhtml").contains("width=5, height=10"));
+        assert!(archive_bytes(&output, "images/1.jpg").starts_with(&[255, 216]));
+    }
 }

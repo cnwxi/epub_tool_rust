@@ -49,7 +49,7 @@ pub async fn read_image_preview(path: String) -> Result<ImagePreviewResponse, St
     }
     let bytes = fs::read(&image_path).map_err(|error| format!("读取封面文件失败: {error}"))?;
     let mime_type = detect_preview_image_mime(&bytes)
-        .ok_or_else(|| "封面预览仅支持有效的 JPG、PNG 或 WebP 图片。".to_string())?;
+        .ok_or_else(|| "封面预览仅支持有效的 JPG、PNG、GIF 或 WebP 图片。".to_string())?;
     Ok(ImagePreviewResponse {
         bytes,
         mime_type: mime_type.to_string(),
@@ -80,7 +80,7 @@ pub async fn read_epub_cover_preview(path: String) -> Result<EpubCoverPreviewRes
             });
         };
         let mime_type = detect_preview_image_mime(&bytes)
-            .ok_or_else(|| "EPUB 封面预览仅支持有效的 JPG、PNG 或 WebP 图片。".to_string())?;
+            .ok_or_else(|| "EPUB 封面预览仅支持有效的 JPG、PNG、GIF 或 WebP 图片。".to_string())?;
         Ok(EpubCoverPreviewResponse {
             preview: Some(ImagePreviewResponse {
                 bytes,
@@ -133,6 +133,9 @@ pub async fn resolve_input_sources(
 }
 
 fn detect_preview_image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() >= 10 && (bytes.starts_with(b"GIF89a") || bytes.starts_with(b"GIF87a")) {
+        return Some("image/gif");
+    }
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         return Some("image/jpeg");
     }
@@ -268,6 +271,33 @@ pub async fn take_opened_sources(state: State<'_, OpenedSources>) -> Result<Vec<
     state.take()
 }
 
+#[tauri::command]
+pub async fn list_epub_images(
+    services: State<'_, RuntimeServices>,
+    path: String,
+) -> Result<Vec<(String, String)>, String> {
+    let engine = services.engine();
+    tauri::async_runtime::spawn_blocking(move || engine.list_epub_images(path.into()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn preview_epub_image(
+    services: State<'_, RuntimeServices>,
+    path: String,
+    key: String,
+    large: bool,
+) -> Result<tauri::ipc::Response, String> {
+    let engine = services.engine();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine.preview_epub_image(path.into(), &key, large)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map(tauri::ipc::Response::new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{detect_preview_image_mime, OpenedSources};
@@ -304,5 +334,9 @@ mod tests {
             Some("image/webp")
         );
         assert_eq!(detect_preview_image_mime(b"GIF89a"), None);
+        assert_eq!(
+            detect_preview_image_mime(b"GIF89a\x01\0\x01\0"),
+            Some("image/gif")
+        );
     }
 }

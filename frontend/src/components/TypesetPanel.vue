@@ -5,6 +5,14 @@ import SettingSlider from "./SettingSlider.vue";
 import TypesetSection from "./TypesetSection.vue";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
+import viewIcon from "../../../epub_tool_core/assets/typeset-icons/查看.png?inline";
+import boatIcon from "../../../epub_tool_core/assets/typeset-icons/船.png?inline";
+import bookIcon from "../../../epub_tool_core/assets/typeset-icons/书.png?inline";
+import treeIcon from "../../../epub_tool_core/assets/typeset-icons/树.png?inline";
+import leafIcon from "../../../epub_tool_core/assets/typeset-icons/树叶.png?inline";
+import dataIcon from "../../../epub_tool_core/assets/typeset-icons/数据.png?inline";
+import birdIcon from "../../../epub_tool_core/assets/typeset-icons/小鸟.png?inline";
+import musicIcon from "../../../epub_tool_core/assets/typeset-icons/音符.png?inline";
 
 const props = defineProps<{
   studio: ReturnType<typeof useTypeset>;
@@ -54,7 +62,16 @@ const slots = computed(() =>
 );
 const noteOptions = [
   { value: "", label: "文字编号" },
-  ...names(["查看", "船", "书", "树", "树叶", "数据", "小鸟", "音符"]),
+  ...Object.entries({
+    查看: viewIcon,
+    船: boatIcon,
+    书: bookIcon,
+    树: treeIcon,
+    树叶: leafIcon,
+    数据: dataIcon,
+    小鸟: birdIcon,
+    音符: musicIcon,
+  }).map(([value, icon]) => ({ value, label: value, icon })),
 ];
 const colors = [0, 256, 128, 64].map((value) => ({
   value,
@@ -99,7 +116,7 @@ const snippets = {
 async function addFont() {
   error.value = "";
   try {
-    await props.studio.addAsset("font", props.mobile);
+    await props.studio.addFont(props.mobile);
   } catch (e) {
     error.value = String(e);
   }
@@ -263,6 +280,7 @@ async function addFont() {
           <h3 class="group-title">插入顺序</h3>
           <SettingToggle v-model="s.inlineBefore">正文插图放在段前</SettingToggle>
           <SettingToggle v-model="s.fullPageAfter">全屏插图放在章节或定位段落之后</SettingToggle>
+          <p class="muted">章头图和独立图片页不受页面边距影响。章头图宽度设为 100%，上、左、右间距设为 0，即可贴边显示。</p>
           <h3 class="group-title">章头边缘</h3>
           <div class="edges">
             <button

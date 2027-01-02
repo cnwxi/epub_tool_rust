@@ -36,6 +36,10 @@ impl Default for EngineStatus {
 }
 
 pub trait EngineRuntime: Send + Sync {
+    fn list_epub_images(&self, path: PathBuf) -> Result<Vec<(String, String)>, String>;
+    fn preview_epub_image(&self, path: PathBuf, key: &str, large: bool) -> Result<Vec<u8>, String>;
+    fn comic_pages(&self, path: PathBuf) -> Result<Vec<epub_tool_core::ComicPage>, String>;
+    fn comic_preview(&self, page: epub_tool_core::ComicPage) -> Result<Vec<u8>, String>;
     fn read_book(
         &self,
         request: epub_tool_core::typeset::ReadBookRequest,
@@ -72,6 +76,12 @@ impl InProcessRuntime {
         }
     }
 
+    fn lock_execution(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+        self.execution
+            .lock()
+            .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())
+    }
+
     fn config(&self, log_path: PathBuf) -> EngineConfig {
         let mut config = EngineConfig::new(log_path);
         if let Some(directory) = &self.resources.opencc_dir {
@@ -96,14 +106,28 @@ impl InProcessRuntime {
 }
 
 impl EngineRuntime for InProcessRuntime {
+    fn list_epub_images(&self, path: PathBuf) -> Result<Vec<(String, String)>, String> {
+        let _execution = self.lock_execution()?;
+        epub_tool_core::list_epub_images(&path, self.resources.temp_dir.as_deref())
+    }
+
+    fn preview_epub_image(&self, path: PathBuf, key: &str, large: bool) -> Result<Vec<u8>, String> {
+        let _execution = self.lock_execution()?;
+        epub_tool_core::preview_epub_image(&path, key, large)
+    }
+
+    fn comic_pages(&self, path: PathBuf) -> Result<Vec<epub_tool_core::ComicPage>, String> {
+        epub_tool_core::comic_pages(&path)
+    }
+    fn comic_preview(&self, page: epub_tool_core::ComicPage) -> Result<Vec<u8>, String> {
+        let _execution = self.lock_execution()?;
+        epub_tool_core::comic_preview(&page)
+    }
     fn read_book(
         &self,
         request: epub_tool_core::typeset::ReadBookRequest,
     ) -> Result<epub_tool_core::typeset::Book, String> {
-        let _execution = self
-            .execution
-            .lock()
-            .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())?;
+        let _execution = self.lock_execution()?;
         epub_tool_core::read_book(request)
     }
 
@@ -111,10 +135,7 @@ impl EngineRuntime for InProcessRuntime {
         &self,
         request: epub_tool_core::typeset::ChapterPreviewRequest,
     ) -> Result<epub_tool_core::typeset::ChapterPreview, String> {
-        let _execution = self
-            .execution
-            .lock()
-            .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())?;
+        let _execution = self.lock_execution()?;
         epub_tool_core::preview_chapter(request, self.resources.temp_dir.as_deref())
     }
 
@@ -123,10 +144,7 @@ impl EngineRuntime for InProcessRuntime {
         request: ExecutionRequest,
         emit: &mut dyn FnMut(TaskEvent) -> Result<(), String>,
     ) -> Result<TaskResult, String> {
-        let _execution = self
-            .execution
-            .lock()
-            .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())?;
+        let _execution = self.lock_execution()?;
         self.update_status("busy", "进程内 Rust 处理引擎正在执行请求", None);
         let config = self.config(request.log_path);
         let reporter = EventReporter {
@@ -173,6 +191,69 @@ impl TaskReporter for EventReporter<'_> {
 mod tests {
     use super::{create, EngineStatus};
     use crate::runtime::RuntimeResources;
+
+    #[test]
+    fn comic_staged_image_roundtrip_through_runtime() {
+        use crate::{engine_adapter, engine_protocol::v2 as wire};
+        use std::{
+            fs,
+            time::{SystemTime, UNIX_EPOCH},
+        };
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("comic-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let original = include_bytes!("../../../assets/img/icon.png");
+        let path = crate::runtime::files::staging::stage_reader(
+            &root,
+            "content://provider/1",
+            "comic",
+            &mut original.as_slice(),
+        )
+        .unwrap();
+        let runtime = create(RuntimeResources {
+            opencc_dir: None,
+            ocr_model_dir: None,
+            temp_dir: Some(root.clone()),
+        });
+        let pages = runtime.comic_pages(path.clone()).unwrap();
+        assert!(!runtime.comic_preview(pages[0].clone()).unwrap().is_empty());
+        let key = path.to_string_lossy().to_string();
+        let request:wire::RunTaskRequest=serde_json::from_value(serde_json::json!({
+            "taskId":"comic-runtime","taskType":"TASK_TYPE_CREATE_COMIC_EPUB","inputFiles":[key],
+            "options":{"createComicEpub":{"books":{(key):{"pages":pages,"title":"测试","language":"zh-CN"}}}}
+        })).unwrap();
+        let result = runtime
+            .execute(
+                super::ExecutionRequest {
+                    task: engine_adapter::task_spec(&request).unwrap(),
+                    log_path: root.join("run.log"),
+                    #[cfg(target_os = "android")]
+                    publish_output: Box::new(|path| Ok(path.to_string_lossy().into_owned())),
+                },
+                &mut |_| Ok(()),
+            )
+            .unwrap();
+        assert!(result.ok, "{:?}", result.errors);
+        let output = path.with_file_name("1_create_comic_epub.epub");
+        let epub_tool_core::CoverPreview::Image(cover) =
+            epub_tool_core::read_epub_cover(&output, original.len() as u64).unwrap()
+        else {
+            panic!("missing comic cover")
+        };
+        assert_eq!(cover.as_slice(), original.as_slice());
+        let images = runtime.list_epub_images(output.clone()).unwrap();
+        assert_eq!(images.len(), 1);
+        for large in [false, true] {
+            let bytes = runtime
+                .preview_epub_image(output.clone(), &images[0].0, large)
+                .unwrap();
+            assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn typeset_wire_roundtrip_through_runtime() {
@@ -222,6 +303,7 @@ mod tests {
         book.chapters[1].text = "修改后的尾段".into();
         let options = wire::TypesetOptions {
             edits: vec![wire::BookEdit {
+                remove_cover: false,
                 path: input.clone(),
                 book: Some(book),
                 images: vec![wire::Artwork {

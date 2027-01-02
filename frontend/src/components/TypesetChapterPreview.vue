@@ -8,12 +8,12 @@ const documentHtml = ref("");
 const error = ref("");
 const pending = ref(false);
 const omitted = ref(0);
-const narrow = ref(false);
+const narrow = defineModel<boolean>("narrow", { required: true });
 
 function previewDocument(preview: ChapterPreviewJson): string {
   const urls = new Map<string, string>();
   const formats: Record<string, string> = {
-    jpg: "image/jpeg", png: "image/png", ttf: "font/ttf", otf: "font/otf",
+    jpg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", ttf: "font/ttf", otf: "font/otf",
   };
   for (const asset of preview.assets ?? []) {
     if (!asset.name || !asset.data || !/^[A-Za-z0-9+/=_-]+$/.test(asset.data)) continue;
@@ -24,7 +24,7 @@ function previewDocument(preview: ChapterPreviewJson): string {
     const url = urls.get(name);
     return url ? `url("${url}")` : value;
   });
-  const html = (preview.html ?? "").replace(/(<img\b[^>]*?\bsrc=")((?:img\d+\.(?:jpg|png))|note\.png)"/g,
+  const html = (preview.html ?? "").replace(/(<img\b[^>]*?\bsrc=")((?:img\d+\.(?:jpg|png|gif|webp|bmp))|note\.png)"/g,
     (value, prefix: string, name: string) => urls.has(name) ? `${prefix}${urls.get(name)}"` : value);
   const language = (preview.language || "zh").replace(/[&"<>]/g, char => ({
     "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;",

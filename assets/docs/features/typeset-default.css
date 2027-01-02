@@ -1,0 +1,88 @@
+/*
+ * 书籍简排默认样式模板
+ * 按应用初始设置整理，合并了重复声明。用法见 TYPESET_CSS.md。
+ * 只复制需要修改的规则到「追加 CSS」，整份粘贴会覆盖部分界面设置。
+ * 字体槽未绑定字体时使用阅读器提供的后备字体。
+ */
+
+/* 全书排版。边距放在文字区域，给章头图和独立图片页留出整页宽度。 */
+body {
+  font-family: f-body, serif;
+  line-height: 1.5;
+  margin: 0;
+}
+.chapter,
+.book-matter,
+nav {
+  margin: 3%;
+}
+
+/* 正文与书前、书后说明共用段落样式。h1 也用于目录标题。 */
+p {
+  text-indent: 2em;
+  margin: 0.5em 0;
+}
+h1 {
+  text-align: center;
+  font:
+    bold 1.5em f-title,
+    serif;
+}
+nav {
+  font-family: f-toc, serif;
+}
+
+/* 全屏插图。直接位于 body 下的图片容器也用于封面和纯图片页。 */
+img {
+  max-width: 100%;
+}
+.full {
+  text-align: center;
+  break-before: page;
+  break-after: page;
+}
+.full img {
+  max-height: 95vh;
+}
+body > .full {
+  line-height: 0;
+}
+body > .full img {
+  vertical-align: middle;
+  max-height: 100vh;
+  object-fit: contain;
+}
+
+/* 正文中的脚注标记和章末注释 */
+.ref img {
+  height: 1em;
+}
+.ref {
+  vertical-align: super;
+  font-size: 0.7em;
+}
+.note {
+  text-indent: 0;
+  font-size: 0.85em;
+}
+.note,
+.ref {
+  font-weight: normal;
+  font-style: normal;
+}
+
+/* 章头图宽度由图片设置写入元素的 style 属性。 */
+.header {
+  display: block;
+  height: auto;
+  margin: auto;
+  margin-top: 0em;
+  margin-bottom: 0.5em;
+  margin-inline: auto;
+}
+
+/* 目录、脚注及返回链接 */
+a {
+  text-decoration: none;
+  color: inherit;
+}

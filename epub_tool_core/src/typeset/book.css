@@ -1,0 +1,62 @@
+body {
+  font-family: f-body, serif;
+  line-height: 1.5;
+  margin: 0;
+}
+.chapter,
+.book-matter,
+nav {
+  margin: 3%;
+}
+p {
+  text-indent: 2em;
+  margin: 0.5em 0;
+}
+h1 {
+  text-align: center;
+  font:
+    bold 1.5em f-title,
+    serif;
+}
+nav {
+  font-family: f-toc, serif;
+}
+img {
+  max-width: 100%;
+}
+.full {
+  text-align: center;
+  break-before: page;
+  break-after: page;
+}
+.full img {
+  max-height: 95vh;
+}
+body > .full {
+  line-height: 0;
+}
+body > .full img {
+  vertical-align: middle;
+  max-height: 100vh;
+  object-fit: contain;
+}
+.ref img {
+  height: 1em;
+}
+.ref {
+  vertical-align: super;
+  font-size: 0.7em;
+}
+.note {
+  text-indent: 0;
+  font-size: 0.85em;
+}
+.header {
+  display: block;
+  height: auto;
+  margin: auto;
+}
+a {
+  text-decoration: none;
+  color: inherit;
+}
