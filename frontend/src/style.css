@@ -616,12 +616,16 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   gap: 8px;
 }
 
-.task-command-status .feedback-link {
+.feedback-menu {
   flex: 0 0 auto;
-  flex-direction: column;
   max-width: 52%;
-  gap: 0;
   margin-left: auto;
+}
+
+.feedback-menu .feedback-link {
+  width: 100%;
+  flex-direction: column;
+  gap: 0;
   padding: 5px 10px;
 }
 
@@ -701,6 +705,36 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   border-radius: 12px;
   background: var(--surface-panel);
   box-shadow: var(--shadow-raised);
+}
+
+.feedback-popover {
+  width: min(500px, 100%);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+}
+
+.feedback-heading {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.feedback-heading > button {
+  padding: 0;
+  width: var(--control-height);
+}
+
+@media (min-width: 901px) and (min-height: 801px) {
+  .task-command-status {
+    position: relative;
+  }
+
+  .feedback-popover {
+    top: calc(100% + 22px);
+    max-height: min(60dvh, 100dvh - 430px);
+  }
 }
 
 .output-heading {
@@ -856,37 +890,12 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 /* --------------------------------------------------------------------------
-   Task workbench (two-column)
+   Task workbench
    -------------------------------------------------------------------------- */
 
-.workbench {
+.workbench-main {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(340px, 1fr);
-  gap: 18px;
-  align-items: start;
-  min-width: 0;
-}
-
-.workbench-feedback { min-width: 0; }
-.workbench.stacked-workbench { grid-template-columns: minmax(0, 1fr); }
-.workbench-feedback > summary {
-  padding: var(--layout-pad-md);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--layout-radius-md);
-  background: var(--surface-panel);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.stacked-workbench .workbench-side {
-  margin-top: var(--layout-gap-3);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
-  align-items: start;
-}
-
-.workbench-main,
-.workbench-side {
-  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-content: start;
   min-width: 0;
@@ -1592,6 +1601,8 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 
 .panel-console {
   display: grid;
+  gap: 10px;
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .panel-console .panel-actions {
@@ -1606,7 +1617,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 .log-list {
   display: grid;
   gap: 0;
-  max-height: min(24rem, 42vh);
+  align-content: start;
   overflow-y: auto;
   padding-right: 4px;
   scrollbar-width: thin;
@@ -1666,7 +1677,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   display: grid;
   gap: 14px;
   align-content: start;
-  max-height: min(28rem, 50vh);
   overflow-y: auto;
   padding-right: 4px;
   scrollbar-width: thin;
@@ -2497,18 +2507,15 @@ textarea {
   animation-delay: 200ms;
 }
 
-.workbench-main > .content-animated-block:nth-child(1),
-.workbench-side > .content-animated-block:nth-child(1) {
+.workbench-main > .content-animated-block:nth-child(1) {
   animation-delay: 0ms;
 }
 
-.workbench-main > .content-animated-block:nth-child(2),
-.workbench-side > .content-animated-block:nth-child(2) {
+.workbench-main > .content-animated-block:nth-child(2) {
   animation-delay: 50ms;
 }
 
-.workbench-main > .content-animated-block:nth-child(3),
-.workbench-side > .content-animated-block:nth-child(3) {
+.workbench-main > .content-animated-block:nth-child(3) {
   animation-delay: 100ms;
 }
 
@@ -2656,9 +2663,7 @@ textarea {
     gap: 14px;
   }
 
-  .workbench,
-  .workbench-main,
-  .workbench-side {
+  .workbench-main {
     gap: 14px;
   }
 
@@ -2824,6 +2829,21 @@ textarea {
   }
 
   .output-popover {
+    position: fixed;
+    top: auto;
+    bottom: calc(var(--mobile-safe-bottom, 0px) + 12px);
+    right: calc(var(--mobile-safe-right, 0px) + 12px);
+    left: calc(var(--mobile-safe-left, 0px) + 12px);
+    margin-inline: auto;
+    width: auto;
+    max-width: 460px;
+    max-height: calc(100dvh - var(--topbar-height) - var(--mobile-safe-top, 0px) - var(--mobile-safe-bottom, 0px) - 26px);
+  }
+}
+
+@media (max-width: 900px), (max-height: 800px) {
+  .feedback-popover {
+    height: min(65dvh, 500px);
     position: fixed;
     top: auto;
     bottom: calc(var(--mobile-safe-bottom, 0px) + 12px);

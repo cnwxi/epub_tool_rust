@@ -35,13 +35,7 @@ const detailGroups = computed<DetailGroup[]>(() => {
 </script>
 
 <template>
-  <article class="panel panel-result content-animated-block">
-    <div class="panel-head">
-      <div>
-        <h2>最近一次执行摘要</h2>
-      </div>
-    </div>
-
+  <article class="panel-result" aria-label="最近一次执行摘要">
     <div v-if="!result" class="result-empty">暂无执行结果</div>
     <div v-else class="result-block">
       <div class="result-metrics">

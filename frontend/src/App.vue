@@ -542,27 +542,23 @@ const closeOutputMenu = () => {
   }
 };
 
-const commandBarRef = ref<HTMLElement | null>(null);
-const feedbackRef = ref<HTMLElement | null>(null);
-const narrowWorkbench = window.matchMedia("(max-width: 1180px)");
-const isNarrowWorkbench = ref(narrowWorkbench.matches);
-const updateWorkbenchWidth = () => { isNarrowWorkbench.value = narrowWorkbench.matches; };
-narrowWorkbench.addEventListener("change", updateWorkbenchWidth);
-onBeforeUnmount(() => narrowWorkbench.removeEventListener("change", updateWorkbenchWidth));
-const stackedFeedback = computed(() => isNarrowWorkbench.value || activeTask.value === "create_comic_epub");
+const feedbackMenuRef = ref<HTMLElement | null>(null);
+const feedbackButtonRef = ref<HTMLButtonElement | null>(null);
+const feedbackView = ref<"summary" | "logs" | null>(null);
 
-const showFeedback = () => {
+const closeFeedback = () => {
+  feedbackView.value = null;
+  feedbackButtonRef.value?.focus({ preventScroll: true });
+};
+
+const toggleFeedback = () => {
   closeOutputMenu();
-  const feedback = feedbackRef.value;
-  if (!feedback) return;
-  if (feedback instanceof HTMLDetailsElement) feedback.open = true;
-  feedback.style.scrollMarginTop = `${(commandBarRef.value?.offsetHeight ?? 0) + 12}px`;
-  (feedback.querySelector("summary") ?? feedback).focus({ preventScroll: true });
-  feedback.scrollIntoView({ block: "start" });
+  feedbackView.value = feedbackView.value ? null : "summary";
 };
 
 const selectSection = async (section: SectionKey) => {
   closeOutputMenu();
+  feedbackView.value = null;
   if (activeSection.value === section) {
     return;
   }
@@ -572,13 +568,10 @@ const selectSection = async (section: SectionKey) => {
 };
 
 const handleDocumentPointerDown = (event: PointerEvent) => {
-  if (!outputMenuRef.value?.open) {
-    return;
-  }
   const target = event.target;
-  if (target instanceof Node && !outputMenuRef.value.contains(target)) {
-    closeOutputMenu();
-  }
+  if (!(target instanceof Node)) return;
+  if (!outputMenuRef.value?.contains(target)) closeOutputMenu();
+  if (!feedbackMenuRef.value?.contains(target)) feedbackView.value = null;
 };
 
 const handleDocumentKeydown = (event: KeyboardEvent) => {
@@ -589,6 +582,7 @@ const handleDocumentKeydown = (event: KeyboardEvent) => {
     event.preventDefault();
     comicWorkspace.travel(event.shiftKey);
   }
+  if (event.key === "Escape" && feedbackView.value) closeFeedback();
   if (event.key === "Escape" && outputMenuRef.value?.open) {
     closeOutputMenu();
   }
@@ -2008,7 +2002,10 @@ const runSelectedTask = async () => {
     if (activeTask.value !== taskType) return;
     outputError.value = message;
     taskStatus.value = "输出目录无效，详情已写入处理日志";
-    if (isMobile.value && outputMenuRef.value) outputMenuRef.value.open = true;
+    if (isMobile.value && outputMenuRef.value) {
+      feedbackView.value = null;
+      outputMenuRef.value.open = true;
+    }
     return;
   } finally {
     outputBusy.value = false;
@@ -2364,7 +2361,7 @@ onBeforeUnmount(() => {
             </DropZone>
             <p v-if="activeTask === 'create_comic_epub' && comicError" role="alert" class="status-tag error">{{ comicError }}</p>
 
-            <section ref="commandBarRef" class="task-command-bar" aria-label="输出与执行">
+            <section class="task-command-bar" aria-label="输出与执行">
               <div class="task-command-status">
                 <span class="task-command-icon" aria-hidden="true">
                   <AppIcon :name="sectionIconName(activeSection)" :size="18" />
@@ -2373,16 +2370,34 @@ onBeforeUnmount(() => {
                   <strong class="content-animated-value">{{ activeTitle }}</strong>
                   <p :title="commandSummary">{{ commandSummary }}</p>
                 </div>
-                <button type="button" class="ghost-btn feedback-link" aria-controls="task-feedback"
-                  :class="{ 'has-errors': completedResult && (!completedResult.ok || completedResult.summary.failed) }"
-                  @click="showFeedback">
-                  结果与日志
-                  <span aria-live="polite">{{ feedbackSummary }}</span>
-                </button>
+                <div ref="feedbackMenuRef" class="feedback-menu">
+                  <button ref="feedbackButtonRef" type="button" class="secondary-btn feedback-link"
+                    aria-controls="task-feedback" :aria-expanded="!!feedbackView"
+                    :class="{ 'has-errors': completedResult && (!completedResult.ok || completedResult.summary.failed) }"
+                    @click="toggleFeedback">
+                    结果与日志
+                    <span aria-live="polite">{{ feedbackSummary }}</span>
+                  </button>
+                  <section v-if="feedbackView" id="task-feedback" class="output-popover feedback-popover" aria-label="结果与日志">
+                    <div class="feedback-heading">
+                      <div class="segmented-control typeset-modes" role="group" aria-label="查看内容">
+                        <button type="button" :aria-pressed="feedbackView === 'summary'" @click="feedbackView = 'summary'">摘要</button>
+                        <button type="button" :aria-pressed="feedbackView === 'logs'" @click="feedbackView = 'logs'">日志</button>
+                      </div>
+                      <button class="ghost-btn" type="button" aria-label="关闭结果与日志" @click="closeFeedback">
+                        <AppIcon name="close" :size="18" />
+                      </button>
+                    </div>
+                    <TaskResultPanel v-if="feedbackView === 'summary'" :result="result" :is-mobile="isMobile"
+                      @open-output="openOutputFolder" />
+                    <TaskLogPanel v-else :logs="logs" :can-open-log="platformCapabilities.supportsOpenPath"
+                      @open-log="openLogFile" @export-log="exportTaskLog" @clear-log="clearLogs" />
+                  </section>
+                </div>
               </div>
               <div class="task-command-actions">
                 <details ref="outputMenuRef" class="output-menu">
-                  <summary>
+                  <summary @click="feedbackView = null">
                     <AppIcon name="folder" :size="16" />
                     <span>输出设置</span>
                   </summary>
@@ -2432,8 +2447,7 @@ onBeforeUnmount(() => {
               </p>
             </section>
 
-            <div class="workbench" :class="{ 'stacked-workbench': stackedFeedback }" aria-label="任务工作区">
-              <div class="workbench-main">
+            <div class="workbench-main" aria-label="任务工作区">
                 <article class="panel content-animated-block">
                   <div class="panel-head">
                     <div>
@@ -2618,21 +2632,6 @@ onBeforeUnmount(() => {
 
                     </div>
                   </article>
-              </div>
-
-              <component :is="stackedFeedback ? 'details' : 'aside'" :key="activeTask" ref="feedbackRef"
-                id="task-feedback" class="workbench-feedback" :tabindex="stackedFeedback ? undefined : -1"
-                :open="stackedFeedback && (!!result || isViewingRunningTask)">
-                <summary v-if="stackedFeedback">结果与日志</summary>
-                <div class="workbench-side">
-                  <TaskResultPanel :result="result" :is-mobile="isMobile"
-                    @open-output="openOutputFolder" />
-
-                  <TaskLogPanel :logs="logs"
-                    :can-open-log="platformCapabilities.supportsOpenPath" @open-log="openLogFile"
-                    @export-log="exportTaskLog" @clear-log="clearLogs" />
-                </div>
-              </component>
             </div>
           </template>
 
