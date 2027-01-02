@@ -546,6 +546,32 @@ const feedbackMenuRef = ref<HTMLElement | null>(null);
 const feedbackButtonRef = ref<HTMLButtonElement | null>(null);
 const feedbackView = ref<"summary" | "logs" | null>(null);
 
+// Keep the trigger reachable when the popover is docked on a small screen.
+watch(() => !!feedbackView.value, (open, _, onCleanup) => {
+  const button = feedbackButtonRef.value;
+  const menu = feedbackMenuRef.value;
+  const workspace = workspaceRef.value;
+  if (!open || !button || !menu || !workspace) return;
+  const positionFeedback = () => {
+    const bounds = button.getBoundingClientRect();
+    const area = workspace.getBoundingClientRect();
+    const above = bounds.top - area.top;
+    const below = area.bottom - bounds.bottom;
+    menu.style.setProperty("--feedback-top", below >= above ? `${bounds.bottom + 8}px` : "auto");
+    menu.style.setProperty("--feedback-bottom", above > below ? `${window.innerHeight - bounds.top + 8}px` : "auto");
+    menu.style.setProperty("--feedback-space", `${Math.max(above, below) - 20}px`);
+  };
+  positionFeedback();
+  const observer = new ResizeObserver(positionFeedback);
+  observer.observe(workspace);
+  if (menu.parentElement) observer.observe(menu.parentElement);
+  workspace.addEventListener("scroll", positionFeedback);
+  onCleanup(() => {
+    observer.disconnect();
+    workspace.removeEventListener("scroll", positionFeedback);
+  });
+}, { flush: "post" });
+
 const closeFeedback = () => {
   feedbackView.value = null;
   feedbackButtonRef.value?.focus({ preventScroll: true });
@@ -2367,26 +2393,23 @@ onBeforeUnmount(() => {
                   <AppIcon :name="sectionIconName(activeSection)" :size="18" />
                 </span>
                 <div class="task-command-copy">
-                  <strong class="content-animated-value">{{ activeTitle }}</strong>
+                  <div class="command-title">
+                    <strong class="content-animated-value">{{ activeTitle }}</strong>
+                    <span aria-live="polite" :class="{ 'has-errors': completedResult && (!completedResult.ok || completedResult.summary.failed) }">{{ feedbackSummary }}</span>
+                  </div>
                   <p :title="commandSummary">{{ commandSummary }}</p>
                 </div>
                 <div ref="feedbackMenuRef" class="feedback-menu">
-                  <button ref="feedbackButtonRef" type="button" class="secondary-btn feedback-link"
+                  <button ref="feedbackButtonRef" type="button" class="feedback-link"
                     aria-controls="task-feedback" :aria-expanded="!!feedbackView"
-                    :class="{ 'has-errors': completedResult && (!completedResult.ok || completedResult.summary.failed) }"
                     @click="toggleFeedback">
-                    结果与日志
-                    <span aria-live="polite">{{ feedbackSummary }}</span>
+                    <AppIcon name="queue" :size="16" />
+                    <span>结果与日志</span>
                   </button>
                   <section v-if="feedbackView" id="task-feedback" class="output-popover feedback-popover" aria-label="结果与日志">
-                    <div class="feedback-heading">
-                      <div class="segmented-control typeset-modes" role="group" aria-label="查看内容">
-                        <button type="button" :aria-pressed="feedbackView === 'summary'" @click="feedbackView = 'summary'">摘要</button>
-                        <button type="button" :aria-pressed="feedbackView === 'logs'" @click="feedbackView = 'logs'">日志</button>
-                      </div>
-                      <button class="ghost-btn" type="button" aria-label="关闭结果与日志" @click="closeFeedback">
-                        <AppIcon name="close" :size="18" />
-                      </button>
+                    <div class="segmented-control typeset-modes" role="group" aria-label="查看内容">
+                      <button type="button" :aria-pressed="feedbackView === 'summary'" @click="feedbackView = 'summary'">摘要</button>
+                      <button type="button" :aria-pressed="feedbackView === 'logs'" @click="feedbackView = 'logs'">日志</button>
                     </div>
                     <TaskResultPanel v-if="feedbackView === 'summary'" :result="result" :is-mobile="isMobile"
                       @open-output="openOutputFolder" />

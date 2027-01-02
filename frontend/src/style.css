@@ -554,7 +554,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   top: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px 18px;
+  gap: 10px 8px;
   align-items: center;
   padding: 12px 16px;
   border: 1px solid var(--border-subtle);
@@ -617,28 +617,26 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 .feedback-menu {
-  flex: 0 0 auto;
-  max-width: 52%;
+  flex: none;
   margin-left: auto;
 }
 
-.feedback-menu .feedback-link {
-  width: 100%;
-  flex-direction: column;
-  gap: 0;
-  padding: 5px 10px;
-}
-
-.feedback-link span {
-  white-space: normal;
-  text-wrap: balance;
+.command-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 500;
 }
 
-.feedback-link.has-errors {
+.command-title strong {
+  color: var(--text-primary);
+}
+
+.command-title .has-errors {
   color: var(--danger);
-  background: var(--danger-soft);
+  font-weight: 600;
 }
 
 .command-run-btn {
@@ -659,8 +657,10 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   position: relative;
 }
 
+.feedback-link,
 .output-menu > summary {
   display: inline-flex;
+  line-height: 1.3;
   align-items: center;
   gap: 7px;
   min-height: var(--control-height);
@@ -681,6 +681,8 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   display: none;
 }
 
+.feedback-link:hover,
+.feedback-link[aria-expanded="true"],
 .output-menu > summary:hover,
 .output-menu[open] > summary {
   background: var(--surface-hover);
@@ -712,18 +714,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 10px;
-}
-
-.feedback-heading {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 10px;
-  align-items: center;
-}
-
-.feedback-heading > button {
-  padding: 0;
-  width: var(--control-height);
 }
 
 @media (min-width: 901px) and (min-height: 801px) {
@@ -2843,16 +2833,15 @@ textarea {
 
 @media (max-width: 900px), (max-height: 800px) {
   .feedback-popover {
-    height: min(65dvh, 500px);
     position: fixed;
-    top: auto;
-    bottom: calc(var(--mobile-safe-bottom, 0px) + 12px);
+    top: var(--feedback-top);
+    bottom: var(--feedback-bottom);
     right: calc(var(--mobile-safe-right, 0px) + 12px);
     left: calc(var(--mobile-safe-left, 0px) + 12px);
     margin-inline: auto;
     width: auto;
     max-width: 460px;
-    max-height: calc(100dvh - var(--topbar-height) - var(--mobile-safe-top, 0px) - var(--mobile-safe-bottom, 0px) - 26px);
+    max-height: min(500px, var(--feedback-space));
   }
 }
 
