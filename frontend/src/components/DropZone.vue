@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AppIcon from "./AppIcon.vue";
+
 defineProps<{
   typeset?: boolean;
   comic?: boolean;
@@ -59,13 +61,16 @@ const handleDrop = (event: DragEvent) => {
       </div>
     </div>
     <div class="dropzone-actions">
-      <button class="secondary-btn" type="button" @click="emit('pick-files')">
+      <button class="secondary-btn task-action" type="button" @click="emit('pick-files')">
+        <AppIcon name="file" :size="16" />
         选择文件
       </button>
-      <button v-if="supportsDirectoryScan" class="secondary-btn" type="button" @click="emit('scan-directory')">
+      <button v-if="supportsDirectoryScan" class="secondary-btn task-action" type="button" @click="emit('scan-directory')">
+        <AppIcon name="search" :size="16" />
         扫描目录
       </button>
-      <button class="secondary-btn" type="button" :disabled="fileCount === 0" @click="emit('clear')">
+      <button class="secondary-btn task-action" type="button" :disabled="fileCount === 0" @click="emit('clear')">
+        <AppIcon name="trash" :size="16" />
         清空队列
       </button>
     </div>

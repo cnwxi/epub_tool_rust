@@ -506,7 +506,9 @@ button:focus:not(:focus-visible) {
   border-color: var(--border-control);
 }
 
-.secondary-btn:hover:not(:disabled) {
+.secondary-btn:hover:not(:disabled),
+.secondary-btn[aria-expanded="true"].task-action,
+.output-menu[open] > .secondary-btn {
   background: var(--accent-soft);
   border-color: var(--accent-border);
 }
@@ -556,7 +558,7 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px 8px;
   align-items: center;
-  padding: 12px 16px;
+  padding: 12px 18px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--layout-radius-xl);
   background: var(--surface-panel);
@@ -616,11 +618,6 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   gap: 8px;
 }
 
-.feedback-menu {
-  flex: none;
-  margin-left: auto;
-}
-
 .command-title {
   display: flex;
   align-items: center;
@@ -639,8 +636,10 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   font-weight: 600;
 }
 
-.command-run-btn {
-  padding-inline: 18px;
+@media (min-width: 901px) {
+  .task-action {
+    min-width: 124px;
+  }
 }
 
 .command-run-spinner {
@@ -657,36 +656,12 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
   position: relative;
 }
 
-.feedback-link,
 .output-menu > summary {
-  display: inline-flex;
-  line-height: 1.3;
-  align-items: center;
-  gap: 7px;
-  min-height: var(--control-height);
-  padding: 8px 13px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--control-radius);
-  background: var(--surface-panel);
-  color: var(--text-primary);
-  font-size: 13.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
   list-style: none;
-  transition: background 140ms ease, border-color 140ms ease;
 }
 
 .output-menu > summary::-webkit-details-marker {
   display: none;
-}
-
-.feedback-link:hover,
-.feedback-link[aria-expanded="true"],
-.output-menu > summary:hover,
-.output-menu[open] > summary {
-  background: var(--surface-hover);
-  border-color: var(--accent-border);
 }
 
 .output-popover {
@@ -717,11 +692,12 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
 }
 
 @media (min-width: 901px) and (min-height: 801px) {
-  .task-command-status {
+  .feedback-menu {
     position: relative;
   }
 
   .feedback-popover {
+    width: 500px;
     top: calc(100% + 22px);
     max-height: min(60dvh, 100dvh - 430px);
   }
@@ -2672,8 +2648,14 @@ textarea {
 
   .task-command-actions {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: stretch;
+  }
+
+  .task-action {
+    width: 100%;
+    padding-inline: 2px;
+    gap: 4px;
   }
 
   .task-command-actions > * {
@@ -2696,25 +2678,21 @@ textarea {
     width: 100%;
   }
 
-  .output-menu > summary,
   .command-run-btn {
-    width: 100%;
-    justify-content: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .dropzone {
+    padding-inline: 12px;
     align-items: stretch;
   }
 
   .dropzone-actions {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
     width: 100%;
     margin-left: 0;
-  }
-
-  .dropzone-actions > * {
-    width: 100%;
   }
 
   .preferences {
@@ -2806,6 +2784,12 @@ textarea {
 
   .result-metrics span {
     font-size: 11.5px;
+  }
+}
+
+@media (max-width: 359px) {
+  .task-action .app-icon:not(.command-run-spinner) {
+    display: none;
   }
 }
 

@@ -2399,8 +2399,10 @@ onBeforeUnmount(() => {
                   </div>
                   <p :title="commandSummary">{{ commandSummary }}</p>
                 </div>
+              </div>
+              <div class="task-command-actions">
                 <div ref="feedbackMenuRef" class="feedback-menu">
-                  <button ref="feedbackButtonRef" type="button" class="feedback-link"
+                  <button ref="feedbackButtonRef" type="button" class="secondary-btn task-action feedback-link"
                     aria-controls="task-feedback" :aria-expanded="!!feedbackView"
                     @click="toggleFeedback">
                     <AppIcon name="queue" :size="16" />
@@ -2417,10 +2419,8 @@ onBeforeUnmount(() => {
                       @open-log="openLogFile" @export-log="exportTaskLog" @clear-log="clearLogs" />
                   </section>
                 </div>
-              </div>
-              <div class="task-command-actions">
                 <details ref="outputMenuRef" class="output-menu">
-                  <summary @click="feedbackView = null">
+                  <summary class="secondary-btn task-action" @click="feedbackView = null">
                     <AppIcon name="folder" :size="16" />
                     <span>输出设置</span>
                   </summary>
@@ -2448,10 +2448,10 @@ onBeforeUnmount(() => {
                     </div>
                   </div>
                 </details>
-                <button class="primary-btn command-run-btn" :disabled="!canRunTask" type="button"
+                <button class="primary-btn task-action command-run-btn" :disabled="!canRunTask" type="button"
                   @click="runSelectedTask">
-                  <AppIcon v-if="!taskRunning && !isViewingFontLoad" name="play" :size="15" />
-                  <AppIcon v-else class="command-run-spinner" name="refresh" :size="15" />
+                  <AppIcon v-if="!taskRunning && !isViewingFontLoad" name="play" :size="16" />
+                  <AppIcon v-else class="command-run-spinner" name="refresh" :size="16" />
                   <span>{{ runButtonLabel }}</span>
                 </button>
               </div>
