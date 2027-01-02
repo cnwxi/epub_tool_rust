@@ -82,7 +82,11 @@ pub fn preview_chapter(
     let mut names = BTreeSet::new();
     for page in pages {
         let source = String::from_utf8(ws.read_member(&page)?).map_err(|e| e.to_string())?;
-        let document = roxmltree::Document::parse(&source).map_err(|e| e.to_string())?;
+        // Parse and slice the same fragment without enabling DTD processing.
+        let source = source
+            .strip_prefix(crate::epub::XHTML_PROLOG)
+            .ok_or("预览页面缺少 XHTML 声明")?;
+        let document = roxmltree::Document::parse(source).map_err(|e| e.to_string())?;
         let body = document
             .root_element()
             .children()

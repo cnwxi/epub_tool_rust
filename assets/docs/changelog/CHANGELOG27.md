@@ -22,6 +22,10 @@
    应用功能和使用方式不变；这项变更只影响开发和 CI 构建使用的 Rust 工具链。<br>
    *开发说明*　`rust-toolchain.toml` 与 `.github/workflows/build.yml` 的 Rust 工具链从 `1.100.1` 升级至 `1.101.0`，依赖锁定和 ONNX Runtime 版本未变。已在 Rust 1.101.0 下通过核心（默认特性与 `--no-default-features`）、应用与 `xtask` 测试、`clippy --all-targets -- -D warnings` 和 `rustfmt --check`。
 
+6. **修复 Sigil 打开简排和漫画时提示缺少文档类型声明的问题。**<br>
+   「书籍简排」和「漫画制作」新生成的页面已补齐声明。此前导出的书可重新导出，或在 Sigil 自动修复后另存。<br>
+   *开发说明*　共享核心通过 `XHTML_PROLOG` 为正文、封面、插图和导航等 XHTML 页面统一写入 UTF-8 XML 声明和 `<!DOCTYPE html>`。简排预览在解析前移除固定声明，保持禁用 DTD 解析。调用方无需调整参数。
+
 ### 27.1.2
 
 1. **可以把图片和漫画压缩包制作为固定版式 EPUB。**<br>

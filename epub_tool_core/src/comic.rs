@@ -1,6 +1,6 @@
 //! Fixed-layout EPUB 3. Archive member names never become output paths.
 use super::{
-    epub::{escape, EpubWorkspace},
+    epub::{escape, EpubWorkspace, XHTML_PROLOG},
     task::{EpubTask, TaskOutcome, TaskUpdate},
     EngineConfig, TaskOptions, TaskType,
 };
@@ -218,7 +218,7 @@ impl Publication {
         }
         let semantics = if n == 1 { r#" epub:type="cover""# } else { "" };
         let html = format!(
-            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>第 {n} 页</title><meta name="viewport" content="width={w}, height={h}"/></head><body{semantics} style="margin:0"><img style="display:block" src="../{src}" width="{w}" height="{h}" alt="第 {n} 页"/></body></html>"#,
+            r#"{XHTML_PROLOG}<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>第 {n} 页</title><meta name="viewport" content="width={w}, height={h}"/></head><body{semantics} style="margin:0"><img style="display:block" src="../{src}" width="{w}" height="{h}" alt="第 {n} 页"/></body></html>"#,
             escape(&book.language)
         );
         ws.insert_member(src, bytes)?;
@@ -262,7 +262,7 @@ impl Publication {
             self.spine
         );
         let nav = format!(
-            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>目录</title></head><body><nav epub:type="toc"><h1>目录</h1><ol>{}</ol></nav>{landmarks}</body></html>"#,
+            r#"{XHTML_PROLOG}<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>目录</title></head><body><nav epub:type="toc"><h1>目录</h1><ol>{}</ol></nav>{landmarks}</body></html>"#,
             escape(&b.language),
             self.toc
         );

@@ -12,7 +12,7 @@ pub(crate) mod preview;
 mod typography;
 
 use super::{
-    epub::{escape, EpubWorkspace},
+    epub::{escape, EpubWorkspace, XHTML_PROLOG},
     task::{EpubTask, TaskOutcome, TaskUpdate},
 };
 use crate::{EngineConfig, TaskOptions, TaskType};
@@ -225,7 +225,7 @@ impl Package<'_> {
             self.spine += &format!(r#"<itemref idref="{file}"/>"#);
         }
         let page = format!(
-            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>{}</title><link rel="stylesheet" href="book.css" type="text/css"/></head><body>{html}</body></html>"#,
+            r#"{XHTML_PROLOG}<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>{}</title><link rel="stylesheet" href="book.css" type="text/css"/></head><body>{html}</body></html>"#,
             self.language,
             escape(title)
         );

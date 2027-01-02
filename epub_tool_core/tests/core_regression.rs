@@ -1097,6 +1097,31 @@ fn typeset_ad_rules_only_remove_matching_body_lines() {
     assert!(run("clean_ads", ".*").is_err());
 }
 
+fn parse_exported_xml<'a>(name: &str, xml: &'a str) -> roxmltree::Document<'a> {
+    let content = if name.ends_with(".xhtml") {
+        xml.strip_prefix("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n")
+            .unwrap_or_else(|| panic!("missing XHTML prolog in {name}"))
+    } else {
+        xml
+    };
+    let doc = roxmltree::Document::parse(content).unwrap_or_else(|e| panic!("{name}: {e}"));
+    if name.ends_with(".xhtml") {
+        let ns = "http://www.w3.org/1999/xhtml";
+        assert!(doc.root_element().has_tag_name((ns, "html")), "{name}");
+        for tag in ["head", "body"] {
+            assert_eq!(
+                doc.root_element()
+                    .children()
+                    .filter(|n| n.has_tag_name((ns, tag)))
+                    .count(),
+                1,
+                "{name}: {tag}"
+            );
+        }
+    }
+    doc
+}
+
 fn assert_typeset_cover_metadata(output: &Path, expected: bool) {
     assert_cover_metadata(output, expected.then_some("cover.xhtml"));
 }
@@ -1128,7 +1153,7 @@ fn assert_cover_metadata(output: &Path, page: Option<&str>) {
         .find(|n| n.has_tag_name("reference") && n.attribute("type") == Some("cover"));
     assert_eq!(guide.and_then(|n| n.attribute("href")), page);
     let nav = archive_text(output, "nav.xhtml");
-    let nav_doc = roxmltree::Document::parse(&nav).unwrap();
+    let nav_doc = parse_exported_xml("nav.xhtml", &nav);
     let kind = ("http://www.idpf.org/2007/ops", "type");
     let landmarks = nav_doc
         .descendants()
@@ -1142,8 +1167,7 @@ fn assert_cover_metadata(output: &Path, page: Option<&str>) {
             .unwrap();
         assert_eq!(link.attribute("href"), Some(path));
         let html = archive_text(output, path);
-        assert!(roxmltree::Document::parse(&html)
-            .unwrap()
+        assert!(parse_exported_xml(path, &html)
             .descendants()
             .any(|n| n.attribute(kind) == Some("cover")));
         let first = doc
@@ -1327,7 +1351,7 @@ fn typeset_txt_edit_export_and_reimport() {
         .into_iter()
         .filter(|n| n.ends_with(".xhtml") || n.ends_with(".opf"))
     {
-        roxmltree::Document::parse(&archive_text(&output, &name)).unwrap();
+        parse_exported_xml(&name, &archive_text(&output, &name));
     }
     let imported = read_book(ReadBookRequest {
         path: output.to_string_lossy().into_owned(),
@@ -1472,7 +1496,7 @@ fn typeset_preserves_languages_and_uses_the_first_for_pages_and_ncx() {
     let output = Path::new(&result.outputs[0]);
     for name in ["c1.xhtml", "nav.xhtml", "toc.ncx"] {
         let xml = archive_text(output, name);
-        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let doc = parse_exported_xml(name, &xml);
         assert_eq!(
             doc.root_element()
                 .attribute(("http://www.w3.org/XML/1998/namespace", "lang")),
@@ -1982,7 +2006,7 @@ fn typeset_preserves_linked_parents_and_anchor_aliases() {
     assert!(ncx.contains("src=\"c1.xhtml\"/><navPoint id=\"c2\""));
     for page in ["toc1.xhtml", "toc2.xhtml"] {
         let text = archive_text(out, page);
-        roxmltree::Document::parse(&text).unwrap();
+        parse_exported_xml(page, &text);
         assert_eq!(
             text.matches("<a href=").count(),
             if page == "toc1.xhtml" { 2 } else { 4 }
@@ -2634,7 +2658,7 @@ fn typeset_real_epub_media_roundtrip() {
     let mut refs = 0;
     for name in members.iter().filter(|n| n.ends_with(".xhtml")) {
         let xml = archive_text(&output, name);
-        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let doc = parse_exported_xml(name, &xml);
         for image in doc.descendants().filter(|n| n.has_tag_name("img")) {
             refs += 1;
             assert!(members
@@ -2781,6 +2805,9 @@ fn comic_cbz_rtl_split_and_chapters() {
     assert!(result.ok, "{:?}", result.errors);
     let output = dir.path().join("漫画_create_comic_epub.epub");
     assert_cover_metadata(&output, Some("pages/1.xhtml"));
+    for name in ["pages/2.xhtml", "pages/3.xhtml"] {
+        parse_exported_xml(name, &archive_text(&output, name));
+    }
     let opf = archive_text(&output, "book.opf");
     roxmltree::Document::parse(&opf).unwrap();
     for text in [

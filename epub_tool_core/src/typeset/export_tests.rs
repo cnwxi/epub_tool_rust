@@ -183,7 +183,7 @@ fn image(role: &str) -> Artwork {
 
 fn xml(ws: &EpubWorkspace, name: &str) -> String {
     let text = String::from_utf8(ws.read_member(name).unwrap()).unwrap();
-    roxmltree::Document::parse(&text).unwrap();
+    roxmltree::Document::parse(text.strip_prefix(XHTML_PROLOG).unwrap_or(&text)).unwrap();
     text
 }
 
