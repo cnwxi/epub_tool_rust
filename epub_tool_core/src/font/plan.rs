@@ -5,6 +5,7 @@ use super::{
         compute_epub_font_document_with_provider, normalize_font_family, ComputedFontMap,
         EpubStylesheetProvider, FontFace, FontFaceResolver, FontRequest,
     },
+    tag_end,
 };
 use crate::encoding::{decode_epub_text, text_kind_for_path, TextKind};
 use crate::epub::EpubWorkspace;
@@ -212,31 +213,41 @@ impl FontEncryptionPlan {
         })
     }
 
-    pub(super) fn collect_target_text(
+    fn visit_target_characters(
         &self,
         workspace: &EpubWorkspace,
-    ) -> Result<BTreeMap<String, String>, String> {
-        let mut text_by_font = BTreeMap::<String, String>::new();
+        mut visit: impl FnMut(&str, &str, char),
+    ) -> Result<(), String> {
         for member in &self.xhtml_members {
             let source = text_member(workspace, member, "XHTML")?;
-            transform_xhtml(
+            visit_resolved_characters(
                 &source,
                 self.computed_font_map(member)?,
                 self.font_resolver(member)?,
                 &self.available_font_paths,
-                &BTreeMap::new(),
-                None,
-                |font: &str, _family: &str, text: &str| {
+                |_, font, family, character| {
                     if self.target_fonts.contains(font) {
-                        text_by_font
-                            .entry(font.to_string())
-                            .or_default()
-                            .push_str(text);
+                        visit(font, family, character);
                     }
                 },
             )
             .map_err(|error| format!("{member}: {error}"))?;
         }
+        Ok(())
+    }
+
+    pub(super) fn collect_target_text(
+        &self,
+        workspace: &EpubWorkspace,
+    ) -> Result<BTreeMap<String, String>, String> {
+        let mut text_by_font = BTreeMap::<String, String>::new();
+        self.visit_target_characters(workspace, |font, _, character| {
+            if let Some(text) = text_by_font.get_mut(font) {
+                text.push(character);
+            } else {
+                text_by_font.insert(font.to_owned(), character.to_string());
+            }
+        })?;
         Ok(text_by_font)
     }
 
@@ -245,23 +256,11 @@ impl FontEncryptionPlan {
         workspace: &EpubWorkspace,
     ) -> Result<BTreeSet<String>, String> {
         let mut families = BTreeSet::new();
-        for member in &self.xhtml_members {
-            let source = text_member(workspace, member, "XHTML")?;
-            transform_xhtml(
-                &source,
-                self.computed_font_map(member)?,
-                self.font_resolver(member)?,
-                &self.available_font_paths,
-                &BTreeMap::new(),
-                None,
-                |font, family, _text| {
-                    if self.target_fonts.contains(font) {
-                        families.insert(family.to_string());
-                    }
-                },
-            )
-            .map_err(|error| format!("{member}: {error}"))?;
-        }
+        self.visit_target_characters(workspace, |_, family, _| {
+            if !families.contains(family) {
+                families.insert(family.to_owned());
+            }
+        })?;
         Ok(families)
     }
 
@@ -290,6 +289,7 @@ impl FontEncryptionPlan {
         member: &str,
         source: &str,
         replacements: &BTreeMap<String, BTreeMap<char, char>>,
+        failure_markup: Option<&BTreeMap<String, BTreeMap<char, String>>>,
     ) -> Result<String, String> {
         transform_xhtml(
             source,
@@ -297,27 +297,7 @@ impl FontEncryptionPlan {
             self.font_resolver(member)?,
             &self.available_font_paths,
             replacements,
-            None,
-            |_, _, _| {},
-        )
-        .map_err(|error| format!("{member}: {error}"))
-    }
-
-    pub(super) fn rewrite_xhtml_with_ocr_failures(
-        &self,
-        member: &str,
-        source: &str,
-        replacements: &BTreeMap<String, BTreeMap<char, char>>,
-        failure_markup: &BTreeMap<String, BTreeMap<char, String>>,
-    ) -> Result<String, String> {
-        transform_xhtml(
-            source,
-            self.computed_font_map(member)?,
-            self.font_resolver(member)?,
-            &self.available_font_paths,
-            replacements,
-            Some(failure_markup),
-            |_, _, _| {},
+            failure_markup,
         )
         .map_err(|error| format!("{member}: {error}"))
     }
@@ -401,23 +381,65 @@ fn transform_xhtml(
     available_font_paths: &BTreeSet<String>,
     replacements: &BTreeMap<String, BTreeMap<char, char>>,
     failure_markup: Option<&BTreeMap<String, BTreeMap<char, String>>>,
-    mut visit_text: impl FnMut(&str, &str, &str),
 ) -> Result<String, String> {
+    let mut output = String::with_capacity(source.len());
+    let mut cursor = 0;
+    visit_resolved_characters(
+        source,
+        computed_fonts,
+        font_resolver,
+        available_font_paths,
+        |offset, font, _, character| {
+            let markup = failure_markup
+                .and_then(|failures| failures.get(font))
+                .and_then(|failures| failures.get(&character));
+            let mut buffer = [0; 4];
+            let replacement = if let Some(markup) = markup {
+                markup.as_str()
+            } else if let Some(mapped) = replacements.get(font).and_then(|map| map.get(&character))
+            {
+                mapped.encode_utf8(&mut buffer)
+            } else {
+                return;
+            };
+            output.push_str(&source[cursor..offset]);
+            output.push_str(replacement);
+            cursor = offset + character.len_utf8();
+        },
+    )?;
+    output.push_str(&source[cursor..]);
+    Ok(output)
+}
+
+// Report byte offsets in the original XHTML so scans need no output buffer
+// and rewrites can copy untouched markup and entities verbatim.
+fn visit_resolved_characters(
+    source: &str,
+    computed_fonts: &ComputedFontMap,
+    font_resolver: &FontFaceResolver,
+    available_font_paths: &BTreeSet<String>,
+    mut visit: impl FnMut(usize, &str, &str, char),
+) -> Result<(), String> {
     static HTML_ENTITY: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"&(?:#[0-9]+|#[xX][0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9._-]*);")
             .expect("literal entity regex")
     });
-    walk_xhtml(source, computed_fonts, |text, request, result| {
-        result.push_str(&rewrite_text_with_resolver(
-            text,
-            request,
-            font_resolver,
-            available_font_paths,
-            replacements,
-            failure_markup,
-            &HTML_ENTITY,
-            &mut visit_text,
-        ));
+    walk_xhtml(source, computed_fonts, |text, request, offset| {
+        let mut fragment = |start: usize, end: usize| {
+            for (index, character) in text[start..end].char_indices() {
+                if let Some(face) = font_resolver.resolve_match(request, character, |source| {
+                    available_font_paths.contains(source)
+                }) {
+                    visit(offset + start + index, face.source, face.family, character);
+                }
+            }
+        };
+        let mut cursor = 0;
+        for entity in HTML_ENTITY.find_iter(text) {
+            fragment(cursor, entity.start());
+            cursor = entity.end();
+        }
+        fragment(cursor, text.len());
     })
 }
 
@@ -457,49 +479,36 @@ fn typeset_characters(mut text: &str) -> impl Iterator<Item = char> + '_ {
 fn walk_xhtml(
     source: &str,
     computed_fonts: &ComputedFontMap,
-    mut render: impl FnMut(&str, &FontRequest, &mut String),
-) -> Result<String, String> {
-    let mut result = String::with_capacity(source.len());
+    mut visit: impl FnMut(&str, &FontRequest, usize),
+) -> Result<(), String> {
     let mut stack = Vec::<ElementContext>::new();
     let mut cursor = 0;
     let mut marker = 0;
     while cursor < source.len() {
         let next_tag = source[cursor..].find('<').map(|offset| cursor + offset);
         let text_end = next_tag.unwrap_or(source.len());
-        let text = &source[cursor..text_end];
-        if let Some(context) = stack.last() {
-            if context.rewrites_text {
-                let request = context
-                    .font_request
-                    .as_deref()
-                    .ok_or_else(|| format!("Stylo 未返回 <{}> 的计算字体样式", context.name))?;
-                render(text, request, &mut result);
-            } else {
-                result.push_str(text);
-            }
-        } else {
-            result.push_str(text);
+        if let Some(context) = stack.last().filter(|context| context.rewrites_text) {
+            let request = context
+                .font_request
+                .as_deref()
+                .ok_or_else(|| format!("Stylo 未返回 <{}> 的计算字体样式", context.name))?;
+            visit(&source[cursor..text_end], request, cursor);
         }
         if text_end == source.len() {
             break;
         }
         if source[text_end..].starts_with("<!--") {
-            let end = terminated_markup_end(source, text_end, "-->", "XHTML 注释")?;
-            result.push_str(&source[text_end..end]);
-            cursor = end;
+            cursor = terminated_markup_end(source, text_end, "-->", "XHTML 注释")?;
             continue;
         }
         if source[text_end..].starts_with("<![CDATA[") {
-            let end = terminated_markup_end(source, text_end, "]]>", "XHTML CDATA")?;
-            result.push_str(&source[text_end..end]);
-            cursor = end;
+            cursor = terminated_markup_end(source, text_end, "]]>", "XHTML CDATA")?;
             continue;
         }
         let end = tag_end(source, text_end)?;
         let tag = &source[text_end..=end];
+        cursor = end + 1;
         if tag.starts_with("<?") || tag.starts_with("<!") {
-            result.push_str(tag);
-            cursor = end + 1;
             continue;
         }
         if tag.starts_with("</") {
@@ -510,8 +519,6 @@ fn walk_xhtml(
             if context.name != name {
                 return Err(format!("XHTML 标签未正确嵌套: </{name}>"));
             }
-            result.push_str(tag);
-            cursor = end + 1;
             continue;
         }
         let inner = &tag[1..tag.len() - 1];
@@ -528,92 +535,11 @@ fn walk_xhtml(
                 font_request,
             });
         }
-        result.push_str(tag);
-        cursor = end + 1;
     }
     if !stack.is_empty() {
         return Err("XHTML 标签未闭合".to_string());
     }
-    Ok(result)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn rewrite_text_with_resolver(
-    text: &str,
-    request: &FontRequest,
-    resolver: &FontFaceResolver,
-    available_font_paths: &BTreeSet<String>,
-    replacements: &BTreeMap<String, BTreeMap<char, char>>,
-    failure_markup: Option<&BTreeMap<String, BTreeMap<char, String>>>,
-    entity: &Regex,
-    visit_text: &mut impl FnMut(&str, &str, &str),
-) -> String {
-    let mut result = String::with_capacity(text.len());
-    let mut cursor = 0;
-    for matched in entity.find_iter(text) {
-        rewrite_resolved_fragment(
-            &mut result,
-            &text[cursor..matched.start()],
-            request,
-            resolver,
-            available_font_paths,
-            replacements,
-            failure_markup,
-            visit_text,
-        );
-        result.push_str(matched.as_str());
-        cursor = matched.end();
-    }
-    rewrite_resolved_fragment(
-        &mut result,
-        &text[cursor..],
-        request,
-        resolver,
-        available_font_paths,
-        replacements,
-        failure_markup,
-        visit_text,
-    );
-    result
-}
-
-#[allow(clippy::too_many_arguments)]
-fn rewrite_resolved_fragment(
-    output: &mut String,
-    text: &str,
-    request: &FontRequest,
-    resolver: &FontFaceResolver,
-    available_font_paths: &BTreeSet<String>,
-    replacements: &BTreeMap<String, BTreeMap<char, char>>,
-    failure_markup: Option<&BTreeMap<String, BTreeMap<char, String>>>,
-    visit_text: &mut impl FnMut(&str, &str, &str),
-) {
-    for character in text.chars() {
-        let resolved = resolver.resolve_match(request, character, |source| {
-            available_font_paths.contains(source)
-        });
-        let Some(resolved) = resolved else {
-            output.push(character);
-            continue;
-        };
-        let mut visible = String::new();
-        visible.push(character);
-        visit_text(resolved.source, resolved.family, &visible);
-        if let Some(markup) = failure_markup
-            .and_then(|failures| failures.get(resolved.source))
-            .and_then(|failures| failures.get(&character))
-        {
-            output.push_str(markup);
-        } else {
-            output.push(
-                replacements
-                    .get(resolved.source)
-                    .and_then(|mapping| mapping.get(&character))
-                    .copied()
-                    .unwrap_or(character),
-            );
-        }
-    }
+    Ok(())
 }
 
 fn terminated_markup_end(
@@ -626,22 +552,6 @@ fn terminated_markup_end(
         .find(terminator)
         .map(|offset| start + offset + terminator.len())
         .ok_or_else(|| format!("{label}未闭合"))
-}
-
-fn tag_end(source: &str, start: usize) -> Result<usize, String> {
-    let bytes = source.as_bytes();
-    let mut index = start + 1;
-    let mut quote = None;
-    while index < bytes.len() {
-        match (quote, bytes[index]) {
-            (Some(current), byte) if byte == current => quote = None,
-            (None, b'\'' | b'"') => quote = Some(bytes[index]),
-            (None, b'>') => return Ok(index),
-            _ => {}
-        }
-        index += 1;
-    }
-    Err("XHTML 标签未闭合".to_string())
 }
 
 fn tag_name(value: &str) -> Result<String, String> {
@@ -810,7 +720,7 @@ mod tests {
             BTreeMap::from([('甲', '乙')]),
         )]);
         let rewritten = decryption_plan
-            .rewrite_xhtml("OPS/Text/chapter.xhtml", xhtml, &replacements)
+            .rewrite_xhtml("OPS/Text/chapter.xhtml", xhtml, &replacements, None)
             .expect("rewritten XHTML");
         assert_eq!(rewritten.matches('乙').count(), 2);
         assert!(!rewritten.contains('甲'));
@@ -818,7 +728,7 @@ mod tests {
 
     #[test]
     fn stylo_rewrite_preserves_comments_cdata_entities_and_script_text() {
-        let xhtml = r#"<html><head></head><body><p>甲<!-- > 甲 --><![CDATA[甲]]><span>甲</span>&#x7532;</p><script>甲</script></body></html>"#;
+        let xhtml = r#"<html><head></head><body><p>甲<!-- > 甲 --><![CDATA[甲]]><span>甲</span>&#x7532;𠀀甲&amp;丙甲</p><script>甲</script></body></html>"#;
         let css = r#"
             @font-face { font-family: Target; src: url(../Fonts/target.ttf); }
             p, span, script { font-family: Target; }
@@ -829,21 +739,25 @@ mod tests {
         );
         let path = "OPS/Fonts/target.ttf".to_string();
         let available = BTreeSet::from([path.clone()]);
-        let replacements = BTreeMap::from([(path, BTreeMap::from([('甲', '乙')]))]);
+        let replacements = BTreeMap::from([(
+            path.clone(),
+            BTreeMap::from([('甲', '乙'), ('𠀀', 'A'), ('丙', 'X')]),
+        )]);
 
+        let failures =
+            BTreeMap::from([(path, BTreeMap::from([('丙', "<em>丙</em>".to_string())]))]);
         let rewritten = transform_xhtml(
             xhtml,
             &computed,
             &resolver,
             &available,
             &replacements,
-            None,
-            |_, _, _| {},
+            Some(&failures),
         )
         .expect("rewrite XHTML");
         assert_eq!(
             rewritten,
-            r#"<html><head></head><body><p>乙<!-- > 甲 --><![CDATA[甲]]><span>乙</span>&#x7532;</p><script>甲</script></body></html>"#
+            r#"<html><head></head><body><p>乙<!-- > 甲 --><![CDATA[甲]]><span>乙</span>&#x7532;A乙&amp;<em>丙</em>乙</p><script>甲</script></body></html>"#
         );
     }
 
@@ -863,16 +777,9 @@ mod tests {
         let available = BTreeSet::from([path.clone()]);
         let replacements = BTreeMap::from([(path, BTreeMap::from([('甲', '乙')]))]);
 
-        let rewritten = transform_xhtml(
-            xhtml,
-            &computed,
-            &resolver,
-            &available,
-            &replacements,
-            None,
-            |_, _, _| {},
-        )
-        .expect("title metadata does not need a computed font style");
+        let rewritten =
+            transform_xhtml(xhtml, &computed, &resolver, &available, &replacements, None)
+                .expect("title metadata does not need a computed font style");
 
         assert_eq!(
             rewritten,
@@ -898,16 +805,9 @@ mod tests {
         let available = BTreeSet::from([path.clone()]);
         let replacements = BTreeMap::from([(path, BTreeMap::from([('甲', '乙')]))]);
 
-        let rewritten = transform_xhtml(
-            xhtml,
-            &computed,
-            &resolver,
-            &available,
-            &replacements,
-            None,
-            |_, _, _| {},
-        )
-        .expect("display:none subtrees have no rendered text to rewrite");
+        let rewritten =
+            transform_xhtml(xhtml, &computed, &resolver, &available, &replacements, None)
+                .expect("display:none subtrees have no rendered text to rewrite");
 
         assert_eq!(
             rewritten,
@@ -931,16 +831,8 @@ mod tests {
         let available = BTreeSet::from([path.clone()]);
         let replacements = BTreeMap::from([(path, BTreeMap::from([('甲', '乙')]))]);
 
-        let error = transform_xhtml(
-            xhtml,
-            &computed,
-            &resolver,
-            &available,
-            &replacements,
-            None,
-            |_, _, _| {},
-        )
-        .expect_err("missing body styles must not use a manual inheritance fallback");
+        let error = transform_xhtml(xhtml, &computed, &resolver, &available, &replacements, None)
+            .expect_err("missing body styles must not use a manual inheritance fallback");
 
         assert!(error.contains("Stylo 未返回 <p> 的计算字体样式"));
     }

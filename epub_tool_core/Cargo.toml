@@ -1,6 +1,6 @@
 [package]
 name = "epub_tool_core"
-version = "27.1.2"
+version = "27.1.3"
 description = "Platform-independent EPUB processing engine for Epub Tool"
 authors = ["cnwxi"]
 edition = "2021"

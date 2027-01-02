@@ -116,6 +116,6 @@ TaskSpec / TaskOptions / TaskEvent / TaskResult (typed Rust core)
 
 `read_book` 命令接收 `readBook`，返回 `book`。首次读取提供本地 `path` 和可选切章正则 `pattern`。后续操作传入当前 `book`，通过 `action` 选择 `split`、`merge`、`normalize`、`scan` 或 `replace`。扫描结果只含匹配行。
 
-`preview_chapter` 命令接收当前章节、序号、语言、书籍配图和完整批量 `TypesetOptions`，返回与导出共用排版规则的章节 HTML、CSS 及所用插图和脚注图标。字体文件随选中字体槽内嵌，单次预览的图片与字体响应总量限制为 12 MiB，超额资产报告为省略项。前端使用带空 sandbox 与严格资源策略的独立 iframe 展示预览。
+`preview_chapter` 命令接收当前章节、序号、语言、书籍配图和完整批量 `TypesetOptions`，返回与导出共用排版规则的章节 HTML、CSS 及所用插图和脚注图标。字体文件随选中字体槽内嵌，单次预览的图片与字体响应总量限制为 12 MiB，超额资产报告为省略项。前端使用独立 iframe，sandbox 只设置 `allow-same-origin`，供父页面读取段落位置和恢复滚动。预览禁止脚本和外部资源，图片与字体仅使用内嵌数据。新页面载入并完成字体布局后才替换同章旧画面。
 
 执行使用 `runTask.options.typeset`。空对象按默认版式导出。`edits` 按输入路径关联 `book` 和 `images`。只指定图片时省略 `book`，由核心按需读取正文。封面、插图与目录背景只通过 `edits[].images` 传入。未配图的书保持无图。`fonts`、`rules`、版式和压缩参数按批共享。图片角色为 `cover`、`header`、`toc`、`inline` 或 `full`。详见[简排说明](../features/TYPESET.md)。

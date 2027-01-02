@@ -161,12 +161,13 @@ button:focus:not(:focus-visible) {
 }
 
 .workspace {
+  --workspace-gap: 18px;
   display: grid;
   align-content: start;
   width: min(100%, var(--content-max-width));
   min-height: 100%;
   margin: 0 auto;
-  gap: 18px;
+  gap: var(--workspace-gap);
   padding: 24px clamp(16px, 2.4vw, 36px) 56px;
   min-width: 0;
 }
@@ -549,10 +550,18 @@ button:is(.primary-btn, .secondary-btn, .ghost-btn):disabled {
    Task command bar (sticky primary action)
    -------------------------------------------------------------------------- */
 
-.task-command-bar {
+.task-command-dock {
   position: sticky;
   z-index: 30;
   top: 0;
+  padding: var(--layout-pad-sm);
+  margin: calc(-1 * var(--layout-pad-sm));
+  padding-bottom: var(--workspace-gap);
+  margin-bottom: calc(-1 * var(--workspace-gap));
+  background: var(--surface-canvas);
+}
+
+.task-command-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px 8px;
@@ -2587,7 +2596,7 @@ textarea {
 
   .workspace {
     padding: 16px 16px 40px;
-    gap: 14px;
+    --workspace-gap: var(--layout-gap-4);
   }
 
   .workbench-main {
@@ -2812,4 +2821,63 @@ textarea {
     transition-duration: 0s !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* The typeset editor and the chapter each own their scroll position. */
+.app-shell:has(.typeset-shell) {
+  height: var(--typeset-viewport, 100dvh);
+}
+.typeset-shell { scroll-behavior: auto; scroll-padding-bottom: var(--layout-pad-sm); }
+.typeset-shell .workspace { padding-bottom: var(--workspace-gap); }
+.typeset-shell:has(.fullscreen) { overflow: hidden; }
+.typeset-shell .task-command-bar:has(.show-preview) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.app-shell:has(.typeset-split.fullscreen) :is(.app-header, .task-command-dock, .page-title, .update-toast) {
+  visibility: hidden;
+}
+@media (max-width: 900px) {
+  .app-shell:not(.typeset-short) .typeset-shell .task-command-bar:has(.show-preview) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .app-shell:not(.typeset-short) .typeset-shell .task-command-status:has(+ .show-preview) { grid-column: span 2; }
+  .typeset-shell .task-command-actions { grid-column: 1 / -1; }
+}
+.typeset-short .typeset-shell .workspace { --workspace-gap: var(--layout-gap-2); }
+.typeset-short .typeset-shell .task-command-bar {
+  padding: var(--layout-gap-1);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.typeset-short .typeset-shell .task-command-bar:has(.show-preview) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.typeset-short .typeset-shell .task-command-actions { grid-column: auto; }
+.typeset-short .task-command-bar .task-action { padding-inline: var(--layout-pad-sm); }
+.typeset-short .typeset-shell .show-preview { width: auto; }
+.typeset-short .typeset-shell .task-command-copy p {
+  white-space: nowrap;
+}
+@media (min-width: 620px) and (max-width: 900px) {
+  .typeset-short .typeset-shell .task-command-bar:has(.show-preview) {
+    grid-template-columns: minmax(0, 1.25fr) repeat(4, minmax(0, 1fr));
+  }
+  .typeset-short .typeset-shell .show-preview + .task-command-actions { grid-column: span 3; }
+}
+@media (max-width: 619px) {
+  .typeset-short .typeset-shell .task-command-status { display: none; }
+  .typeset-short .typeset-shell .task-command-bar { grid-template-columns: minmax(0, 1fr); }
+  .typeset-short .typeset-shell .task-command-bar:has(.show-preview) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .typeset-short .typeset-shell .show-preview + .task-command-actions { grid-column: span 3; }
+  .typeset-short .task-command-bar .task-action .app-icon:not(.command-run-spinner) { display: none; }
+  .typeset-short .task-command-bar .task-action { padding-inline: 0; }
+}
+@media (max-width: 359px) {
+  .typeset-short .typeset-shell .task-command-bar:has(.show-preview) {
+    grid-template-columns: var(--control-height) minmax(0, 1fr);
+  }
+  .typeset-short .typeset-shell .show-preview + .task-command-actions { grid-column: auto; }
+  .typeset-short .show-preview span { display: none; }
+  .typeset-short .typeset-shell .show-preview .app-icon { display: block; }
 }

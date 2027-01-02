@@ -152,21 +152,7 @@ mod tests {
     use super::{rewrite_unicode_cmap, sfnt_data, unicode_cmap};
     use std::collections::BTreeMap;
 
-    fn true_type_fixture() -> Vec<u8> {
-        let hex = include_str!("../../tests/data/ttf-parser-demo.ttf.hex")
-            .bytes()
-            .filter(|byte| !byte.is_ascii_whitespace())
-            .collect::<Vec<_>>();
-        assert_eq!(hex.len() % 2, 0, "TrueType fixture hex must be even");
-        hex.as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| {
-                let pair = std::str::from_utf8(pair).expect("ASCII hex fixture");
-                u8::from_str_radix(pair, 16).expect("valid TrueType fixture hex")
-            })
-            .collect()
-    }
+    use super::super::true_type_fixture;
 
     #[test]
     fn rejects_non_font_bytes() {

@@ -5,13 +5,14 @@ mod export_tests;
 mod fonts;
 mod import;
 pub(crate) mod media;
+mod metadata;
 mod navigation;
 mod options;
 pub(crate) mod preview;
 mod typography;
 
 use super::{
-    epub::{escape, EpubWorkspace},
+    epub::{escape, EpubWorkspace, XHTML_PROLOG},
     task::{EpubTask, TaskOutcome, TaskUpdate},
 };
 use crate::{EngineConfig, TaskOptions, TaskType};
@@ -224,7 +225,7 @@ impl Package<'_> {
             self.spine += &format!(r#"<itemref idref="{file}"/>"#);
         }
         let page = format!(
-            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>{}</title><link rel="stylesheet" href="book.css" type="text/css"/></head><body>{html}</body></html>"#,
+            r#"{XHTML_PROLOG}<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>{}</title><link rel="stylesheet" href="book.css" type="text/css"/></head><body>{html}</body></html>"#,
             self.language,
             escape(title)
         );
@@ -267,7 +268,10 @@ fn build(
     let styles = typography::Typography::new(o, &fonts.css(), &mut pkg)?;
     let mut images = vec![];
     let mut bgs = vec![];
-    let mut cover = false;
+    let cover = crate::epub::cover::CoverPage {
+        href: "cover.xhtml",
+    };
+    let mut cover_id = None;
     let background_count = book
         .chapters
         .len()
@@ -302,14 +306,16 @@ fn build(
         };
         let file = format!("img{i}.{ext}");
         let props = if a.role == "cover" {
-            if cover {
+            if cover_id.is_some() {
                 return Err("每本书只能有一个封面".into());
             }
-            cover = true;
+            cover_id = Some(file.clone());
             pkg.page(
-                "cover.xhtml",
+                cover.href,
                 "封面",
-                &format!(r#"<div class="full"><img src="{file}" alt="封面"/></div>"#),
+                &format!(
+                    r#"<div class="full" epub:type="cover"><img src="{file}" alt="封面"/></div>"#
+                ),
             )?;
             r#"properties="cover-image""#
         } else {
@@ -330,7 +336,8 @@ fn build(
         }
     }
     pkg.matter("frontmatter", "书前说明", &book.front_matter)?;
-    navigation::pages(&mut pkg, book, &bgs, o)?;
+    let cover_page = cover_id.as_ref().map(|_| &cover);
+    navigation::pages(&mut pkg, book, &bgs, o, cover_page)?;
     let layout = ChapterLayout {
         options: o,
         images: &images,
@@ -340,40 +347,17 @@ fn build(
         layout.write(&mut pkg, chapter, index, previous)?;
     }
     pkg.matter("backmatter", "书后说明", &book.back_matter)?;
-    let now = chrono::Utc::now();
-    let id = if book.isbn.is_empty() {
-        format!(
-            "urn:epub-tool:{}",
-            now.timestamp_nanos_opt().unwrap_or_default()
-        )
-    } else {
-        format!("urn:isbn:{}", escape(&book.isbn))
-    };
-    let mut meta = format!(
-        r#"<dc:identifier id="uid">{id}</dc:identifier><dc:language>{primary}</dc:language><meta property="dcterms:modified">{}</meta>"#,
-        now.format("%Y-%m-%dT%H:%M:%SZ")
-    );
+    let metadata::Metadata {
+        uid: id,
+        xml: mut meta,
+        prefix,
+    } = metadata::write(book, chrono::Utc::now())?;
+    meta += &format!("<dc:language>{primary}</dc:language>");
+    if let Some(id) = cover_id {
+        meta += &format!(r#"<meta name="cover" content="{id}"/>"#);
+    }
     for language in languages {
         meta += &format!("<dc:language>{language}</dc:language>");
-    }
-    for (name, value) in [
-        ("title", &book.title),
-        ("creator", &book.author),
-        ("publisher", &book.publisher),
-        ("description", &book.description),
-        ("date", &book.date),
-    ] {
-        if !value.is_empty() {
-            meta += &format!("<dc:{name}>{}</dc:{name}>", escape(value))
-        }
-    }
-    for tag in book
-        .tags
-        .split([',', '，'])
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        meta += &format!("<dc:subject>{}</dc:subject>", escape(tag))
     }
     pkg.add(
         "toc.ncx",
@@ -381,8 +365,9 @@ fn build(
         navigation::ncx(book, &id, &primary).into_bytes(),
         "",
     )?;
+    let guide = cover_page.map(|page| page.guide()).unwrap_or_default();
     let opf = format!(
-        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{meta}</metadata><manifest>{}</manifest><spine toc="toc.ncx">{}</spine></package>"#,
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"{prefix}><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{meta}</metadata><manifest>{}</manifest><spine toc="toc.ncx">{}</spine>{guide}</package>"#,
         pkg.manifest, pkg.spine
     );
     pkg.ws.write_package(opf)

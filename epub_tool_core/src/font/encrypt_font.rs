@@ -68,7 +68,7 @@ impl EpubTask for EncryptFontTask {
 
         for member in plan.xhtml_members() {
             let source = text_member(workspace, member, "XHTML")?;
-            let rewritten = plan.rewrite_xhtml(member, &source, &replacements)?;
+            let rewritten = plan.rewrite_xhtml(member, &source, &replacements, None)?;
             workspace.insert_member(
                 member.clone(),
                 encode_epub_text(&rewritten, text_kind_for_path(member)),

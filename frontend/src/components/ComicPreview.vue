@@ -179,7 +179,7 @@ function key(event: KeyboardEvent) {
 .viewer { display: grid; min-width: 0; grid-template-rows: auto var(--view-height) auto; gap: var(--layout-gap-2); }
 .bar, .zoom { display: flex; align-items: center; gap: 4px; }
 .bar { min-width: 0; }
-.bar > :not(select) { flex-shrink: 0; }
+.bar > :not(.chapter-menu) { flex-shrink: 0; }
 .bar :deep(.chapter-menu) { margin-inline: auto; }
 .bar :deep(.chapter-menu) + .zoom { margin-left: 0; }
 .bar, .caption { font-size: 13px; color: var(--text-secondary); }

@@ -1,6 +1,6 @@
 //! Fixed-layout EPUB 3. Archive member names never become output paths.
 use super::{
-    epub::{escape, EpubWorkspace},
+    epub::{escape, EpubWorkspace, XHTML_PROLOG},
     task::{EpubTask, TaskOutcome, TaskUpdate},
     EngineConfig, TaskOptions, TaskType,
 };
@@ -216,8 +216,9 @@ impl Publication {
             };
             self.toc += &format!(r#"<li><a href="{href}">{}</a></li>"#, escape(label));
         }
+        let semantics = if n == 1 { r#" epub:type="cover""# } else { "" };
         let html = format!(
-            r#"<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="{}"><head><title>第 {n} 页</title><meta name="viewport" content="width={w}, height={h}"/></head><body style="margin:0"><img style="display:block" src="../{src}" width="{w}" height="{h}" alt="第 {n} 页"/></body></html>"#,
+            r#"{XHTML_PROLOG}<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>第 {n} 页</title><meta name="viewport" content="width={w}, height={h}"/></head><body{semantics} style="margin:0"><img style="display:block" src="../{src}" width="{w}" height="{h}" alt="第 {n} 页"/></body></html>"#,
             escape(&book.language)
         );
         ws.insert_member(src, bytes)?;
@@ -245,18 +246,23 @@ impl Publication {
                 meta += &format!("<dc:{key}>{}</dc:{key}>", escape(value.trim()))
             }
         }
+        let cover = crate::epub::cover::CoverPage {
+            href: "pages/1.xhtml",
+        };
+        let guide = cover.guide();
+        let landmarks = cover.landmarks();
         let opf = format!(
             r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="uid">{id}</dc:identifier>{meta}
-<meta property="dcterms:modified">{}</meta><meta property="rendition:layout">pre-paginated</meta><meta property="rendition:spread">{spread}</meta></metadata>
+<meta name="cover" content="i1"/><meta property="dcterms:modified">{}</meta><meta property="rendition:layout">pre-paginated</meta><meta property="rendition:spread">{spread}</meta></metadata>
 <manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>{}</manifest>
-<spine page-progression-direction="{direction}">{}</spine></package>"#,
+<spine page-progression-direction="{direction}">{}</spine>{guide}</package>"#,
             now.format("%Y-%m-%dT%H:%M:%SZ"),
             self.manifest,
             self.spine
         );
         let nav = format!(
-            r#"<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>目录</title></head><body><nav epub:type="toc"><h1>目录</h1><ol>{}</ol></nav></body></html>"#,
+            r#"{XHTML_PROLOG}<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{}"><head><title>目录</title></head><body><nav epub:type="toc"><h1>目录</h1><ol>{}</ol></nav>{landmarks}</body></html>"#,
             escape(&b.language),
             self.toc
         );

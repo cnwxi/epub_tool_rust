@@ -110,6 +110,7 @@ fn mixed_trial_copies_selected_images_without_reopening_sources() {
     );
     assert!(xml(&mixed, "book.opf")
         .contains(r#"href="img0.png" media-type="image/png" properties="cover-image""#));
+    assert!(xml(&mixed, "book.opf").contains(r#"<meta name="cover" content="img0.png"/>"#));
     assert!(xml(&mixed, "cover.xhtml").contains("img0.png"));
 }
 
@@ -182,7 +183,7 @@ fn image(role: &str) -> Artwork {
 
 fn xml(ws: &EpubWorkspace, name: &str) -> String {
     let text = String::from_utf8(ws.read_member(name).unwrap()).unwrap();
-    roxmltree::Document::parse(&text).unwrap();
+    roxmltree::Document::parse(text.strip_prefix(XHTML_PROLOG).unwrap_or(&text)).unwrap();
     text
 }
 

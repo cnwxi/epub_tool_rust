@@ -1,6 +1,9 @@
 //! Package primitives shared by reflowable and fixed-layout books.
 use super::EpubWorkspace;
 
+pub(crate) const XHTML_PROLOG: &str =
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE html>\n";
+
 pub(crate) fn escape(text: &str) -> String {
     text.chars()
         .filter(|c| {
