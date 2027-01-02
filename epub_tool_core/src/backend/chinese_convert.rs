@@ -1,5 +1,8 @@
 use crate::{
-    backend::{epub::EpubWorkspace, EpubTask, TaskOutcome, TaskUpdate},
+    backend::{
+        epub::{extension_of, EpubWorkspace},
+        EpubTask, TaskOutcome, TaskUpdate,
+    },
     encoding::{decode_epub_text, encode_epub_text, text_kind_for_path},
     task::{ChineseConversionDirection, TaskOptions, TaskType},
     EngineConfig,
@@ -289,11 +292,6 @@ fn convert_xml(data: &[u8], path: &str, converter: &OpenccConverter) -> Result<V
         output.push_str(remaining);
     }
     Ok(encode_epub_text(&output, kind))
-}
-
-fn extension_of(path: &str) -> String {
-    path.rsplit_once('.')
-        .map_or_else(String::new, |(_, extension)| extension.to_ascii_lowercase())
 }
 
 #[cfg(test)]

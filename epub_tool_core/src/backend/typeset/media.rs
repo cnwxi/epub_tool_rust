@@ -1,8 +1,5 @@
 use super::{Artwork, Chapter, EpubWorkspace};
-use crate::backend::epub::{
-    cover::cover_member,
-    workspace::{media_type_for, resolve_reference},
-};
+use crate::backend::epub::{cover::cover_member, media_type_for, resolve_reference};
 use regex::Regex;
 use std::{
     collections::{BTreeMap, HashSet},
@@ -63,7 +60,7 @@ pub fn list_epub_images(
     input: &Path,
     temp: Option<&Path>,
 ) -> Result<Vec<(String, String)>, String> {
-    let ws = EpubWorkspace::open_for_typesetting(input)?;
+    let ws = EpubWorkspace::open_lazy(input)?;
     let xml = ws.read_opf_xml()?;
     let opf = roxmltree::Document::parse(&xml).map_err(|e| e.to_string())?;
     let declared: HashSet<_> = opf
@@ -99,7 +96,7 @@ pub fn list_epub_images(
 }
 
 pub fn preview_epub_image(input: &Path, key: &str, large: bool) -> Result<Vec<u8>, String> {
-    let ws = EpubWorkspace::open_for_typesetting(input)?;
+    let ws = EpubWorkspace::open_lazy(input)?;
     let name = ws.source_image_member(key)?;
     if ws.member_size(&name).unwrap_or_default() > 20 * 1024 * 1024 {
         return Err("图片超过 20 MB，无法预览".into());
@@ -161,7 +158,7 @@ impl Media {
                 .is_some_and(|s| s.eq_ignore_ascii_case("epub"))
             && !manual.iter().any(|a| a.role == "cover");
         if selected || (cover && input.is_file()) {
-            let ws = EpubWorkspace::open_for_typesetting(input)
+            let ws = EpubWorkspace::open_lazy(input)
                 .map_err(|e| format!("无法读取原书图片，请恢复源 EPUB：{e}"))?;
             let mut paths = BTreeMap::<String, std::path::PathBuf>::new();
             let mut stage = |name: String| -> Result<_, String> {

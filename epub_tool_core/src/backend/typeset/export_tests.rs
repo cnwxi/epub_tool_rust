@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn retries_reuse_unillustrated_pages_and_rebuild_image_references() {
-    use crate::backend::epub::workspace::MemberStorage;
+    use crate::backend::epub::MemberStorage;
     let book = Book {
         title: "测试".into(),
         chapters: vec![
@@ -64,7 +64,7 @@ fn retries_reuse_unillustrated_pages_and_rebuild_image_references() {
 
 #[test]
 fn mixed_trial_copies_selected_images_without_reopening_sources() {
-    use crate::backend::epub::workspace::MemberStorage;
+    use crate::backend::epub::MemberStorage;
     let book = Book {
         title: "测试".into(),
         chapters: vec![Chapter {
@@ -115,7 +115,7 @@ fn mixed_trial_copies_selected_images_without_reopening_sources() {
 
 #[test]
 fn retries_stream_assets_and_spool_large_pages() {
-    use crate::backend::epub::workspace::MemberStorage;
+    use crate::backend::epub::MemberStorage;
     let mut ws = export(TypesetOptions::default(), &[image("header")]);
     let size = 3 * 1024 * 1024 + 17;
     ws.stage_asset("test.ttf".into(), &mut std::io::repeat(42), size)

@@ -12,13 +12,13 @@ use std::{
 };
 
 use super::{
-    encrypt_font::FontEncryptionPlan,
     font_cmap::{sfnt_data_owned, unicode_cmap},
     font_obfuscation::split_obfuscation_text,
+    plan::FontEncryptionPlan,
 };
 use crate::{
     backend::{
-        epub::{workspace::relative_member_path, EpubWorkspace},
+        epub::{relative_member_path, EpubWorkspace},
         EpubTask, TaskOutcome, TaskUpdate,
     },
     encoding::{decode_epub_text, encode_epub_text, text_kind_for_path, TextKind},

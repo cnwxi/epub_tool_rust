@@ -1,4 +1,4 @@
-use super::encrypt_font::FontEncryptionPlan;
+use super::plan::FontEncryptionPlan;
 use crate::backend::epub::EpubWorkspace;
 use std::path::Path;
 

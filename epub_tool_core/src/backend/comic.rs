@@ -1,41 +1,16 @@
 //! Fixed-layout EPUB 3. Archive member names never become output paths.
 use super::{
-    epub::EpubWorkspace, typeset::escape, EngineConfig, EpubTask, TaskOptions, TaskOutcome,
-    TaskType, TaskUpdate,
+    epub::{escape, EpubWorkspace},
+    EngineConfig, EpubTask, TaskOptions, TaskOutcome, TaskType, TaskUpdate,
 };
+use crate::book::{ComicBook, ComicPage};
 use image::{metadata::Orientation, DynamicImage, ImageDecoder, ImageFormat, ImageReader};
-use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
     io::{Cursor, Read},
     path::{Path, PathBuf},
 };
 use zip::ZipArchive;
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ComicPage {
-    pub path: String,
-    /// Empty for loose images, otherwise the exact name in the source ZIP.
-    pub member: String,
-    pub chapter: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct ComicBook {
-    pub pages: Vec<ComicPage>,
-    pub title: String,
-    pub author: String,
-    pub language: String,
-    pub publisher: String,
-    pub description: String,
-    pub rtl: bool,
-    pub spread: bool,
-    pub split_wide: bool,
-    /// Zero keeps original bytes when possible. Values 1..=100 request JPEG.
-    pub jpeg_quality: u32,
-    /// Zero keeps the source width. The limit applies after splitting.
-    pub max_width: u32,
-}
 
 fn image_path(path: &Path) -> bool {
     matches!(
@@ -284,9 +259,8 @@ impl Publication {
             escape(&b.language),
             self.toc
         );
-        ws.insert_member("META-INF/container.xml".into(),br#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_vec())?;
         ws.insert_member("nav.xhtml".into(), nav.into_bytes())?;
-        ws.insert_member("book.opf".into(), opf.into_bytes())
+        ws.write_package(opf)
     }
 }
 

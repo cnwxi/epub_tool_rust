@@ -1,7 +1,7 @@
 //! Shared EPUB rewrite primitives. Parsing remains conservative and reports
 //! unsupported EPUB structures explicitly.
 
-use super::workspace::{resolve_reference, EpubWorkspace};
+use crate::backend::epub::{resolve_reference, EpubWorkspace};
 use crate::encoding::{decode_epub_text, TextKind};
 use percent_encoding::percent_decode_str;
 use regex::Regex;

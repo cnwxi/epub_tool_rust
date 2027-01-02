@@ -1,6 +1,7 @@
-use super::image_processing::rewrite_references;
 use crate::backend::{
-    epub::workspace::{media_type_for, resolve_reference, EpubWorkspace},
+    epub::{
+        media_type_for, relative_member_path, resolve_reference, rewrite_references, EpubWorkspace,
+    },
     EpubTask, TaskOutcome, TaskUpdate,
 };
 use crate::encoding::{decode_epub_text, encode_epub_text, TextKind};
@@ -11,31 +12,9 @@ use std::{fs, io::Cursor, path::Path, sync::LazyLock};
 
 pub struct EditMetadataTask;
 
-pub(crate) fn read_epub_cover(input: &Path, max_bytes: u64) -> Result<crate::CoverPreview, String> {
-    let workspace = EpubWorkspace::open_for_typesetting(input)?;
-    let opf = workspace.read_opf_xml()?;
-    let doc = roxmltree::Document::parse(&opf).map_err(|e| e.to_string())?;
-    let Some(member) = crate::backend::epub::cover::cover_member(&workspace, &doc)? else {
-        return Ok(crate::CoverPreview::Missing);
-    };
-    let Some(size) = workspace.member_size(&member) else {
-        return Ok(crate::CoverPreview::Missing);
-    };
-    if size > max_bytes {
-        return Ok(crate::CoverPreview::TooLarge);
-    }
-    workspace
-        .read_member(&member)
-        .map(crate::CoverPreview::Image)
-}
-
 impl EpubTask for EditMetadataTask {
     fn task_type(&self) -> TaskType {
         TaskType::EditMetadata
-    }
-
-    fn output_suffix(&self, _options: &TaskOptions) -> Result<String, String> {
-        Ok("_edit_metadata.epub".into())
     }
 
     fn supports_options(&self, options: &TaskOptions) -> bool {
@@ -76,7 +55,7 @@ impl EpubTask for EditMetadataTask {
                 && (book.metadata_xml.is_empty() || book.opf_xml != book.original_opf_xml)
         });
         let opf = match metadata.as_ref() {
-            Some(book) => crate::backend::metadata::update(&original_xml, book)?,
+            Some(book) => crate::backend::epub::metadata::update(&original_xml, book)?,
             None => original_xml.clone(),
         };
         let sync_uid = metadata.as_ref().is_some_and(|book| {
@@ -260,7 +239,7 @@ fn update_ncx_uid(ncx: &str, identifier: &str) -> Result<String, String> {
     Ok(output)
 }
 
-fn metadata_for(input: &Path, options: &TaskOptions) -> Option<crate::typeset::Book> {
+fn metadata_for(input: &Path, options: &TaskOptions) -> Option<crate::book::Book> {
     let mapping = &options.edit_metadata()?.metadata_by_file;
     let input_text = input.to_string_lossy();
     mapping.get(input_text.as_ref()).cloned().or_else(|| {
@@ -498,23 +477,7 @@ fn parent_path(path: &str) -> Option<String> {
 
 fn relative_from_opf(opf_path: &str, target: &str) -> String {
     let opf_dir = parent_path(opf_path).unwrap_or_default();
-    relative_path(&opf_dir, target)
-}
-
-fn relative_path(from_directory: &str, target: &str) -> String {
-    let from: Vec<&str> = from_directory
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect();
-    let target: Vec<&str> = target.split('/').filter(|part| !part.is_empty()).collect();
-    let common = from
-        .iter()
-        .zip(&target)
-        .take_while(|(left, right)| left == right)
-        .count();
-    let mut relative = vec![".."; from.len().saturating_sub(common)];
-    relative.extend_from_slice(&target[common..]);
-    relative.join("/")
+    relative_member_path(&opf_dir, target)
 }
 
 fn unique_path(preferred: &str, workspace: &EpubWorkspace, current: Option<&str>) -> String {

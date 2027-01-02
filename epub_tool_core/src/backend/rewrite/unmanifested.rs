@@ -1,10 +1,8 @@
 //! Classify opaque ZIP members without treating them as publication resources.
 //! Only static references are inspected; no script or stylesheet is executed.
 
-use super::{
-    task_base::{ParsedBook, ResourceType},
-    workspace::{resolve_reference, EpubWorkspace},
-};
+use super::manifest::{ParsedBook, ResourceType};
+use crate::backend::epub::{resolve_reference, EpubWorkspace};
 use crate::encoding::{decode_epub_text, text_kind_for_path, TextKind};
 use cssparser::{Parser, ParserInput, Token as CssToken};
 use html5ever::tokenizer::{

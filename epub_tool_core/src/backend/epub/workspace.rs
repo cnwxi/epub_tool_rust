@@ -1,5 +1,5 @@
+use super::paths::normalize_member_path;
 use crate::encoding::{decode_epub_text, encode_epub_text, TextKind};
-use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, CONTROLS};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -19,15 +19,6 @@ const MAX_RESIDENT_MEMBER: u64 = 2 * 1024 * 1024;
 const MEMBER_COPY_BUFFER: usize = 64 * 1024;
 static NEXT_WORKSPACE_ID: AtomicU64 = AtomicU64::new(0);
 static NEXT_OUTPUT_ID: AtomicU64 = AtomicU64::new(0);
-const URL_PATH_ENCODE_SET: &AsciiSet = &CONTROLS
-    .add(b' ')
-    .add(b'"')
-    .add(b'<')
-    .add(b'>')
-    .add(b'`')
-    .add(b'#')
-    .add(b'?');
-
 /// Storage backing one EPUB member.
 ///
 /// CSS, HTML and small structured XML stay in memory because nearly every task
@@ -106,9 +97,8 @@ impl EpubWorkspace {
         Self::open_archive(input_path, temp_dir, true, log)
     }
 
-    /// Typesetting consumes each spine document once. Keep the source compressed
-    /// while building the editable chapter list, including small XHTML and CSS.
-    pub(crate) fn open_for_typesetting(input_path: &Path) -> Result<Self, String> {
+    /// Read individual members on demand, even for small XHTML and CSS files.
+    pub(crate) fn open_lazy(input_path: &Path) -> Result<Self, String> {
         Self::open_archive(input_path, None, false, |_| {})
     }
 
@@ -657,77 +647,6 @@ fn decode_zip_member_name(raw_name: &[u8], fallback_name: &str) -> Result<String
     normalize_member_path(name)
 }
 
-pub fn normalize_member_path(value: &str) -> Result<String, String> {
-    let path = value.replace('\\', "/");
-    if path.is_empty() || path.starts_with('/') {
-        return Err(format!("EPUB 包含不安全路径: {value}"));
-    }
-    let mut normalized = Vec::new();
-    for part in path.split('/') {
-        if part.is_empty() || part == "." {
-            continue;
-        }
-        if part == ".." {
-            if normalized.pop().is_none() {
-                return Err(format!("EPUB 包含不安全路径: {value}"));
-            }
-            continue;
-        }
-        normalized.push(part);
-    }
-    if normalized.is_empty() {
-        return Err(format!("EPUB 包含不安全路径: {value}"));
-    }
-    Ok(normalized.join("/"))
-}
-
-pub fn resolve_reference(document_path: &str, reference: &str) -> Result<Option<String>, String> {
-    let (path, _) = split_reference_suffix(reference);
-    if path.is_empty() || is_external_reference(path) {
-        return Ok(None);
-    }
-    let decoded = percent_decode_str(path)
-        .decode_utf8()
-        .map_err(|_| format!("EPUB 引用不是有效 UTF-8: {reference}"))?;
-    let base = document_path
-        .rsplit_once('/')
-        .map_or("", |(directory, _)| directory);
-    let combined = if base.is_empty() {
-        decoded.into_owned()
-    } else {
-        format!("{base}/{decoded}")
-    };
-    normalize_member_path(&combined).map(Some)
-}
-
-pub fn rewrite_reference(reference: &str, document_path: &str, target_path: &str) -> String {
-    let (_, suffix) = split_reference_suffix(reference);
-    let base = document_path
-        .rsplit_once('/')
-        .map_or("", |(directory, _)| directory);
-    let relative = relative_member_path(base, target_path);
-    format!(
-        "{}{}",
-        utf8_percent_encode(&relative, URL_PATH_ENCODE_SET),
-        suffix
-    )
-}
-
-pub fn media_type_for(path: &str) -> &'static str {
-    match path
-        .rsplit_once('.')
-        .map(|(_, extension)| extension.to_ascii_lowercase())
-    {
-        Some(extension) if extension == "jpg" || extension == "jpeg" => "image/jpeg",
-        Some(extension) if extension == "png" => "image/png",
-        Some(extension) if extension == "webp" => "image/webp",
-        Some(extension) if extension == "bmp" => "image/bmp",
-        Some(extension) if extension == "gif" => "image/gif",
-        Some(extension) if extension == "svg" => "image/svg+xml",
-        _ => "application/octet-stream",
-    }
-}
-
 fn find_opf_path(
     container: &[u8],
     contains_member: impl Fn(&str) -> bool,
@@ -791,43 +710,6 @@ fn add_tool_metadata(opf: &str) -> Result<String, String> {
     Err("content.opf 缺少 package 节点，无法写入工具元数据".to_string())
 }
 
-fn split_reference_suffix(reference: &str) -> (&str, &str) {
-    let suffix_index = reference
-        .char_indices()
-        .find_map(|(index, character)| matches!(character, '?' | '#').then_some(index));
-    suffix_index.map_or((reference, ""), |index| reference.split_at(index))
-}
-
-fn is_external_reference(path: &str) -> bool {
-    path.starts_with('/')
-        || path.starts_with("//")
-        || path.contains("://")
-        || path.starts_with("data:")
-}
-
-pub(crate) fn relative_member_path(from_directory: &str, target_path: &str) -> String {
-    let from: Vec<&str> = from_directory
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect();
-    let target: Vec<&str> = target_path
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect();
-    let common = from
-        .iter()
-        .zip(&target)
-        .take_while(|(left, right)| left == right)
-        .count();
-    let mut result = vec![".."; from.len().saturating_sub(common)];
-    result.extend_from_slice(&target[common..]);
-    if result.is_empty() {
-        ".".to_string()
-    } else {
-        result.join("/")
-    }
-}
-
 fn create_temporary_output(parent: &Path) -> Result<(PathBuf, File), String> {
     loop {
         let id = NEXT_OUTPUT_ID.fetch_add(1, Ordering::Relaxed);
@@ -845,9 +727,10 @@ fn create_temporary_output(parent: &Path) -> Result<(PathBuf, File), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        add_tool_metadata, decode_zip_member_name, normalize_member_path, relative_member_path,
-        resolve_reference, EpubWorkspace, MemberStorage, MAX_RESIDENT_MEMBER,
+        add_tool_metadata, decode_zip_member_name, normalize_member_path, EpubWorkspace,
+        MemberStorage, MAX_RESIDENT_MEMBER,
     };
+    use crate::backend::epub::paths::{relative_member_path, resolve_reference};
     use std::{
         fs,
         io::{Cursor, Read, Write},
@@ -1083,7 +966,7 @@ mod tests {
 
         let workspace = EpubWorkspace::load(&epub_path, Some(&path), |_| {}).unwrap();
         {
-            let lazy = EpubWorkspace::open_for_typesetting(&epub_path).unwrap();
+            let lazy = EpubWorkspace::open_lazy(&epub_path).unwrap();
             assert_eq!(lazy.opf_path, workspace.opf_path);
             for name in [
                 "OEBPS/text/ch1.xhtml",

@@ -9,9 +9,12 @@ mod navigation;
 mod preview;
 mod typography;
 
-use super::{epub::EpubWorkspace, EpubTask, TaskOutcome, TaskUpdate};
+use super::{
+    epub::{escape, EpubWorkspace},
+    EpubTask, TaskOutcome, TaskUpdate,
+};
 use crate::{typeset::*, EngineConfig, TaskOptions, TaskType};
-pub use import::read_book;
+pub(super) use import::import_book;
 pub use media::{list_epub_images, preview_epub_image};
 pub use preview::preview_chapter;
 use std::path::Path;
@@ -44,7 +47,7 @@ impl EpubTask for TypesetTask {
             }
             b
         } else {
-            loaded = read_book(ReadBookRequest {
+            loaded = import_book(ReadBookRequest {
                 path: input.to_string_lossy().into_owned(),
                 pattern: o.pattern.clone(),
                 ..Default::default()
@@ -185,17 +188,6 @@ impl EpubTask for TypesetTask {
     }
 }
 
-pub(super) fn escape(text: &str) -> String {
-    text.chars()
-        .filter(|c| {
-            matches!(c, '\n' | '\t' | '\r') || (*c >= ' ' && *c < '\u{fffe}') || *c > '\u{ffff}'
-        })
-        .collect::<String>()
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
 struct Package<'a> {
     ws: &'a mut EpubWorkspace,
     language: &'a str,
@@ -323,7 +315,7 @@ fn build(
         } else {
             ""
         };
-        let mime = super::epub::workspace::media_type_for(&file);
+        let mime = super::epub::media_type_for(&file);
         if let Some(data) = data {
             stage_artwork(pkg.ws, &file, data)?;
         }
@@ -393,8 +385,7 @@ fn build(
         r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">{meta}</metadata><manifest>{}</manifest><spine toc="toc.ncx">{}</spine></package>"#,
         pkg.manifest, pkg.spine
     );
-    pkg.ws.insert_member("book.opf".into(), opf.into_bytes())?;
-    pkg.ws.insert_member("META-INF/container.xml".into(),br#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_vec())
+    pkg.ws.write_package(opf)
 }
 
 fn stage_artwork(ws: &mut EpubWorkspace, name: &str, data: art::ImageData) -> Result<(), String> {

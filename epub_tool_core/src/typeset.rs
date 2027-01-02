@@ -1,51 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct Chapter {
-    pub title: String,
-    pub text: String,
-    pub volume: String,
-    #[serde(default)]
-    pub toc_parent: bool,
-}
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct MetadataEntry {
-    pub key: String,
-    pub value: String,
-    pub attributes: String,
-    pub locked: bool,
-    pub removed: bool,
-}
+pub use crate::book::{Book, Chapter, MetadataEntry, ReadBookRequest};
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct Book {
-    pub title: String,
-    pub author: String,
-    pub description: String,
-    pub publisher: String,
-    pub isbn: String,
-    pub date: String,
-    pub tags: String,
-    pub chapters: Vec<Chapter>,
-    #[serde(default)]
-    pub front_matter: String,
-    #[serde(default)]
-    pub back_matter: String,
-    #[serde(default)]
-    pub languages: Vec<String>,
-    #[serde(default)]
-    pub metadata_entries: Vec<MetadataEntry>,
-    #[serde(default)]
-    pub metadata_xml: String,
-    #[serde(default)]
-    pub duokan_enabled: bool,
-    #[serde(default)]
-    pub duokan_book_id: String,
-    #[serde(default)]
-    pub opf_xml: String,
-    #[serde(default)]
-    pub original_opf_xml: String,
-}
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct BookEdit {
     #[serde(default)]
@@ -140,17 +96,6 @@ impl TypesetOptions {
     pub(crate) fn edited_book(&self, input: &std::path::Path) -> Option<&Book> {
         self.edit_for(input)?.book.as_ref()
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct ReadBookRequest {
-    pub path: String,
-    pub pattern: String,
-    pub book: Option<Book>,
-    pub find: String,
-    pub replacement: String,
-    pub regex: bool,
-    pub action: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]

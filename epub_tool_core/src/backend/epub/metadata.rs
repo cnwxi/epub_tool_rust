@@ -1,5 +1,5 @@
 //! Keep OPF order and identity: multiple properties can refine different targets.
-use crate::typeset::{Book, MetadataEntry};
+use crate::book::{Book, MetadataEntry};
 use roxmltree::{Document, Node};
 
 const DC: &str = "http://purl.org/dc/elements/1.1/";
@@ -39,7 +39,7 @@ fn entry(node: Node<'_, '_>) -> MetadataEntry {
     }
 }
 
-pub(crate) fn read(doc: &Document<'_>) -> Book {
+fn read(doc: &Document<'_>) -> Book {
     let Some(meta) = doc
         .root_element()
         .children()
@@ -86,6 +86,13 @@ fn validate_package(doc: &Document<'_>) -> Result<(), String> {
         return Err("OPF 必须包含 package 根节点和唯一的 metadata 子节点".into());
     }
     Ok(())
+}
+
+pub(crate) fn read_source(path: &std::path::Path) -> Result<Book, String> {
+    let ws = super::EpubWorkspace::open_lazy(path)?;
+    let mut book = parse_opf(ws.read_opf_xml()?)?;
+    book.original_opf_xml = book.opf_xml.clone();
+    Ok(book)
 }
 
 pub(crate) fn parse_opf(xml: String) -> Result<Book, String> {

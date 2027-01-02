@@ -1,9 +1,12 @@
+//! Shared EPUB storage, package documents and resource references.
 pub(crate) mod cover;
-mod rewrite_engine;
-mod rewrite_task;
-mod task_base;
-mod unmanifested;
-pub(crate) mod workspace;
+pub(crate) mod metadata;
+mod package;
+mod paths;
+mod references;
+mod workspace;
 
-pub(crate) use rewrite_task::RewriteTask;
-pub(crate) use workspace::EpubWorkspace;
+pub(crate) use package::escape;
+pub(crate) use paths::{extension_of, media_type_for, relative_member_path, resolve_reference};
+pub(crate) use references::rewrite_references;
+pub(crate) use workspace::{EpubWorkspace, MemberStorage};

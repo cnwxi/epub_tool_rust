@@ -5,10 +5,10 @@
 //! has no dependency on Tauri, Android, protobuf, or UI types.
 
 mod backend;
+mod book;
 mod encoding;
 pub mod task;
 pub mod typeset;
-pub use backend::typeset::{list_epub_images, preview_chapter, preview_epub_image, read_book};
 
 /// Result of checking an EPUB cover for preview.
 pub enum CoverPreview {
@@ -17,25 +17,24 @@ pub enum CoverPreview {
     Image(Vec<u8>),
 }
 
-/// Reads the cover image bytes referenced by an EPUB package document if it is within the limit.
-pub fn read_epub_cover(input: &Path, max_bytes: u64) -> Result<CoverPreview, String> {
-    backend::image::read_epub_cover(input, max_bytes)
-}
-
 use std::{
     error::Error,
     fmt,
     path::{Path, PathBuf},
 };
 
-pub use backend::comic::{comic_pages, comic_preview, ComicBook, ComicPage};
+pub use backend::comic::{comic_pages, comic_preview};
+pub use backend::epub::cover::read_epub_cover;
+pub use backend::read_book;
+pub use backend::typeset::{list_epub_images, preview_chapter, preview_epub_image};
+pub use book::{ComicBook, ComicPage};
 pub use task::{
     ChineseConversionDirection, EditMetadataOptions, FileIssue, FontTaskOptions, ImageTaskOptions,
     OcrCharPolicy, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskSummary, TaskType,
 };
 
 #[cfg(feature = "font")]
-pub use backend::font::decrypt_font::OcrModelVerification;
+pub use backend::font::OcrModelVerification;
 
 /// Per-request engine configuration supplied by the embedding application.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,10 +157,10 @@ pub fn run(
 
 #[cfg(feature = "font")]
 pub fn list_font_targets(input: &Path) -> Result<Vec<String>, EngineError> {
-    backend::font::font_targets::list_font_targets(input).map_err(EngineError::from)
+    backend::font::list_font_targets(input).map_err(EngineError::from)
 }
 
 #[cfg(feature = "font")]
 pub fn verify_ocr_model_dir(model_dir: &Path) -> Result<OcrModelVerification, EngineError> {
-    backend::font::decrypt_font::verify_ocr_model_dir(model_dir).map_err(EngineError::from)
+    backend::font::verify_ocr_model_dir(model_dir).map_err(EngineError::from)
 }

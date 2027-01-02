@@ -1,7 +1,4 @@
-use super::{
-    workspace::{media_type_for, resolve_reference},
-    EpubWorkspace,
-};
+use super::{media_type_for, resolve_reference, EpubWorkspace};
 use crate::encoding::{decode_epub_text, TextKind};
 
 pub(crate) fn image_href(node: &dom_query::NodeRef<'_>) -> Option<String> {
@@ -82,4 +79,26 @@ pub(crate) fn cover_member(
         }
     }
     Ok(None)
+}
+
+/// Read the cover only if its uncompressed size fits the caller’s limit.
+pub fn read_epub_cover(
+    input: &std::path::Path,
+    max_bytes: u64,
+) -> Result<crate::CoverPreview, String> {
+    let workspace = EpubWorkspace::open_lazy(input)?;
+    let opf = workspace.read_opf_xml()?;
+    let doc = roxmltree::Document::parse(&opf).map_err(|e| e.to_string())?;
+    let Some(member) = cover_member(&workspace, &doc)? else {
+        return Ok(crate::CoverPreview::Missing);
+    };
+    let Some(size) = workspace.member_size(&member) else {
+        return Ok(crate::CoverPreview::Missing);
+    };
+    if size > max_bytes {
+        return Ok(crate::CoverPreview::TooLarge);
+    }
+    workspace
+        .read_member(&member)
+        .map(crate::CoverPreview::Image)
 }

@@ -92,7 +92,7 @@ pub struct EditMetadataOptions {
     #[serde(default)]
     pub cover_path_by_file: BTreeMap<String, String>,
     #[serde(default)]
-    pub metadata_by_file: BTreeMap<String, crate::typeset::Book>,
+    pub metadata_by_file: BTreeMap<String, crate::book::Book>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
