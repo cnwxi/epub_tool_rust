@@ -153,7 +153,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn true_type_fixture() -> Vec<u8> {
-        let hex = include_str!("../../../tests/data/ttf-parser-demo.ttf.hex")
+        let hex = include_str!("../../tests/data/ttf-parser-demo.ttf.hex")
             .bytes()
             .filter(|byte| !byte.is_ascii_whitespace())
             .collect::<Vec<_>>();

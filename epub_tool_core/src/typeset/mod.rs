@@ -4,22 +4,22 @@ mod edges;
 mod export_tests;
 mod fonts;
 mod import;
-mod media;
+pub(crate) mod media;
 mod navigation;
-mod preview;
+mod options;
+pub(crate) mod preview;
 mod typography;
 
 use super::{
     epub::{escape, EpubWorkspace},
-    EpubTask, TaskOutcome, TaskUpdate,
+    task::{EpubTask, TaskOutcome, TaskUpdate},
 };
-use crate::{typeset::*, EngineConfig, TaskOptions, TaskType};
+use crate::{EngineConfig, TaskOptions, TaskType};
 pub(super) use import::import_book;
-pub use media::{list_epub_images, preview_epub_image};
-pub use preview::preview_chapter;
+pub use options::*;
 use std::path::Path;
 
-pub struct TypesetTask;
+pub(crate) struct TypesetTask;
 impl EpubTask for TypesetTask {
     fn task_type(&self) -> TaskType {
         TaskType::Typeset

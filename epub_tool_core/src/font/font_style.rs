@@ -1,8 +1,8 @@
 //! Shared Stylo-backed computed font styles for EPUB XHTML.
 
 use crate::{
-    backend::epub::EpubWorkspace,
     encoding::{decode_epub_text, encode_epub_text, TextKind},
+    epub::EpubWorkspace,
 };
 use blitz_dom::{node::SpecialElementData, DocumentConfig, StyleThreading};
 use blitz_html::HtmlDocument;

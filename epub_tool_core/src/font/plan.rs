@@ -6,8 +6,8 @@ use super::{
         EpubStylesheetProvider, FontFace, FontFaceResolver, FontRequest,
     },
 };
-use crate::backend::epub::EpubWorkspace;
 use crate::encoding::{decode_epub_text, text_kind_for_path, TextKind};
+use crate::epub::EpubWorkspace;
 use crate::task::{FontTaskOptions, TaskOptions};
 use regex::Regex;
 use std::{
@@ -687,15 +687,15 @@ fn is_non_rendered_text_element(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{transform_xhtml, FontEncryptionPlan};
-    use crate::backend::epub::EpubWorkspace;
-    use crate::backend::font::font_style::{compute_font_map, parse_font_faces, FontFaceResolver};
+    use crate::epub::EpubWorkspace;
+    use crate::font::font_style::{compute_font_map, parse_font_faces, FontFaceResolver};
     use crate::task::{FontTaskOptions, TaskOptions};
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
 
     #[test]
     fn typeset_uses_visible_decoded_text_and_font_coverage() {
-        use crate::backend::font::font_cmap::{rewrite_unicode_cmap, unicode_cmap};
+        use crate::font::font_cmap::{rewrite_unicode_cmap, unicode_cmap};
         use std::collections::HashSet;
         let font = blitz_dom::BULLET_FONT;
         let cmap = unicode_cmap(font).unwrap();
@@ -715,7 +715,7 @@ mod tests {
             "#.to_vec()),
             ("c1.xhtml".into(),r#"<html><head><link rel="stylesheet" href="book.css"/></head><body><p>甲&amp;&#x4e59;丙</p><p class="hidden">丁</p><div>戊</div></body></html>"#.as_bytes().to_vec())
         ]),"book.opf".into());
-        let (used, missing) = crate::backend::font::typeset_usage(&workspace).unwrap();
+        let (used, missing) = crate::font::typeset_usage(&workspace).unwrap();
         assert_eq!(used["first.otf"], HashSet::from(['甲', '&']));
         assert_eq!(used["second.otf"], HashSet::from(['乙']));
         assert_eq!(missing, HashSet::from(['丙']));

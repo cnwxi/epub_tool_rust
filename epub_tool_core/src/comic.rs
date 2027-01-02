@@ -1,7 +1,8 @@
 //! Fixed-layout EPUB 3. Archive member names never become output paths.
 use super::{
     epub::{escape, EpubWorkspace},
-    EngineConfig, EpubTask, TaskOptions, TaskOutcome, TaskType, TaskUpdate,
+    task::{EpubTask, TaskOutcome, TaskUpdate},
+    EngineConfig, TaskOptions, TaskType,
 };
 use crate::book::{ComicBook, ComicPage};
 use image::{metadata::Orientation, DynamicImage, ImageDecoder, ImageFormat, ImageReader};

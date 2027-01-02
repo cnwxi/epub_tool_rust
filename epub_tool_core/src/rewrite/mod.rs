@@ -5,8 +5,8 @@ mod manifest;
 mod unmanifested;
 
 use crate::{
-    backend::{epub::EpubWorkspace, EpubTask, TaskOutcome, TaskUpdate},
-    task::{TaskOptions, TaskType},
+    epub::EpubWorkspace,
+    task::{EpubTask, TaskOptions, TaskOutcome, TaskType, TaskUpdate},
     EngineConfig,
 };
 use engine::{rewrite, supports_rewrite, RewriteOutcome};

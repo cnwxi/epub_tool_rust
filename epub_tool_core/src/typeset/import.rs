@@ -1,10 +1,10 @@
 use super::media::{plate, MARKER};
 use crate::{
-    backend::epub::{
+    encoding::{decode_epub_text, TextKind},
+    epub::{
         cover::{cover_member, guide_cover, image_href},
         media_type_for, resolve_reference, EpubWorkspace,
     },
-    encoding::{decode_epub_text, TextKind},
     typeset::*,
 };
 use dom_query::Document;

@@ -1,4 +1,4 @@
-//! Shared book data used by import, editing, previews and export.
+//! Shared book data and routing for metadata and full-book imports.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -82,4 +82,24 @@ pub struct ComicBook {
     pub jpeg_quality: u32,
     /// Zero keeps the source width. The limit applies after splitting.
     pub max_width: u32,
+}
+
+/// Route metadata requests directly to the OPF reader, without importing the spine.
+pub fn read_book(req: ReadBookRequest) -> Result<Book, String> {
+    use crate::{epub::metadata, typeset};
+    use std::path::Path;
+    match req.action.as_str() {
+        "metadata" => metadata::read_source(Path::new(&req.path)),
+        "parse_opf" => {
+            let book = req.book.ok_or("缺少 OPF 编辑内容")?;
+            let mut parsed = metadata::parse_opf(book.opf_xml)?;
+            parsed.original_opf_xml = book.original_opf_xml;
+            Ok(parsed)
+        }
+        "preview_opf" => {
+            let book = req.book.ok_or("缺少 OPF 编辑内容")?;
+            metadata::parse_opf(metadata::preview(&book, &book.opf_xml)?)
+        }
+        _ => typeset::import_book(req),
+    }
 }

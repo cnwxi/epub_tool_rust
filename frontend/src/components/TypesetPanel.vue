@@ -5,14 +5,14 @@ import SettingSlider from "./SettingSlider.vue";
 import TypesetSection from "./TypesetSection.vue";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
-import viewIcon from "../../../epub_tool_core/src/backend/typeset/icons/查看.png?inline";
-import boatIcon from "../../../epub_tool_core/src/backend/typeset/icons/船.png?inline";
-import bookIcon from "../../../epub_tool_core/src/backend/typeset/icons/书.png?inline";
-import treeIcon from "../../../epub_tool_core/src/backend/typeset/icons/树.png?inline";
-import leafIcon from "../../../epub_tool_core/src/backend/typeset/icons/树叶.png?inline";
-import dataIcon from "../../../epub_tool_core/src/backend/typeset/icons/数据.png?inline";
-import birdIcon from "../../../epub_tool_core/src/backend/typeset/icons/小鸟.png?inline";
-import musicIcon from "../../../epub_tool_core/src/backend/typeset/icons/音符.png?inline";
+import viewIcon from "../../../epub_tool_core/assets/typeset-icons/查看.png?inline";
+import boatIcon from "../../../epub_tool_core/assets/typeset-icons/船.png?inline";
+import bookIcon from "../../../epub_tool_core/assets/typeset-icons/书.png?inline";
+import treeIcon from "../../../epub_tool_core/assets/typeset-icons/树.png?inline";
+import leafIcon from "../../../epub_tool_core/assets/typeset-icons/树叶.png?inline";
+import dataIcon from "../../../epub_tool_core/assets/typeset-icons/数据.png?inline";
+import birdIcon from "../../../epub_tool_core/assets/typeset-icons/小鸟.png?inline";
+import musicIcon from "../../../epub_tool_core/assets/typeset-icons/音符.png?inline";
 
 const props = defineProps<{
   studio: ReturnType<typeof useTypeset>;

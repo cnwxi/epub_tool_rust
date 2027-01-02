@@ -2,8 +2,8 @@
 //! Only static references are inspected; no script or stylesheet is executed.
 
 use super::manifest::{ParsedBook, ResourceType};
-use crate::backend::epub::{resolve_reference, EpubWorkspace};
 use crate::encoding::{decode_epub_text, text_kind_for_path, TextKind};
+use crate::epub::{resolve_reference, EpubWorkspace};
 use cssparser::{Parser, ParserInput, Token as CssToken};
 use html5ever::tokenizer::{
     states::RawKind, BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer,

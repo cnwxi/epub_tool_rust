@@ -1,5 +1,5 @@
 use super::plan::FontEncryptionPlan;
-use crate::backend::epub::EpubWorkspace;
+use crate::epub::EpubWorkspace;
 use std::path::Path;
 
 /// Lists packaged font families from the same document-scoped Stylo results
@@ -18,7 +18,7 @@ fn list_workspace_font_targets(workspace: &EpubWorkspace) -> Result<Vec<String>,
 #[cfg(test)]
 mod tests {
     use super::{list_workspace_font_targets, FontEncryptionPlan};
-    use crate::backend::epub::EpubWorkspace;
+    use crate::epub::EpubWorkspace;
     use std::collections::BTreeMap;
 
     fn workspace(members: impl IntoIterator<Item = (&'static str, &'static str)>) -> EpubWorkspace {

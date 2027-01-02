@@ -1,8 +1,8 @@
 //! Shared EPUB rewrite primitives. Parsing remains conservative and reports
 //! unsupported EPUB structures explicitly.
 
-use crate::backend::epub::{resolve_reference, EpubWorkspace};
 use crate::encoding::{decode_epub_text, TextKind};
+use crate::epub::{resolve_reference, EpubWorkspace};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use std::{collections::BTreeMap, sync::LazyLock};
@@ -171,9 +171,8 @@ pub fn basename(value: &str) -> &str {
 }
 
 pub fn replace_tag_block(source: &str, tag: &str, replacement: &str) -> Result<String, String> {
-    let pattern =
-        crate::backend::util::cached_regex(&format!(r"(?is)<{tag}\b[^>]*>.*?</{tag}\s*>"))
-            .map_err(|error| format!("创建 OPF 正则失败: {error}"))?;
+    let pattern = crate::util::cached_regex(&format!(r"(?is)<{tag}\b[^>]*>.*?</{tag}\s*>"))
+        .map_err(|error| format!("创建 OPF 正则失败: {error}"))?;
     if !pattern.is_match(source) {
         return Err(format!("OPF 缺少 <{tag}> 区块"));
     }
@@ -237,8 +236,7 @@ pub fn parse_attributes(tag: &str) -> Result<BTreeMap<String, String>, String> {
 
 fn extract_tag_block<'a>(source: &'a str, tag: &str) -> Option<&'a str> {
     let pattern =
-        crate::backend::util::cached_regex(&format!(r"(?is)<{tag}\b[^>]*>(.*?)</{tag}\s*>"))
-            .ok()?;
+        crate::util::cached_regex(&format!(r"(?is)<{tag}\b[^>]*>(.*?)</{tag}\s*>")).ok()?;
     pattern
         .captures(source)?
         .get(1)
@@ -246,7 +244,7 @@ fn extract_tag_block<'a>(source: &'a str, tag: &str) -> Option<&'a str> {
 }
 
 fn find_open_tag(source: &str, tag: &str) -> Option<String> {
-    let pattern = crate::backend::util::cached_regex(&format!(r"(?is)<{tag}\b[^>]*>")).ok()?;
+    let pattern = crate::util::cached_regex(&format!(r"(?is)<{tag}\b[^>]*>")).ok()?;
     pattern
         .find(source)
         .map(|matched| matched.as_str().to_string())

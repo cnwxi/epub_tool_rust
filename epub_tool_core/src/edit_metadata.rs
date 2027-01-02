@@ -1,11 +1,11 @@
-use crate::backend::{
+use crate::encoding::{decode_epub_text, encode_epub_text, TextKind};
+use crate::task::{TaskOptions, TaskType};
+use crate::{
     epub::{
         media_type_for, relative_member_path, resolve_reference, rewrite_references, EpubWorkspace,
     },
-    EpubTask, TaskOutcome, TaskUpdate,
+    task::{EpubTask, TaskOutcome, TaskUpdate},
 };
-use crate::encoding::{decode_epub_text, encode_epub_text, TextKind};
-use crate::task::{TaskOptions, TaskType};
 use image::{ImageFormat, ImageReader};
 use regex::Regex;
 use std::{fs, io::Cursor, path::Path, sync::LazyLock};
@@ -55,7 +55,7 @@ impl EpubTask for EditMetadataTask {
                 && (book.metadata_xml.is_empty() || book.opf_xml != book.original_opf_xml)
         });
         let opf = match metadata.as_ref() {
-            Some(book) => crate::backend::epub::metadata::update(&original_xml, book)?,
+            Some(book) => crate::epub::metadata::update(&original_xml, book)?,
             None => original_xml.clone(),
         };
         let sync_uid = metadata.as_ref().is_some_and(|book| {
@@ -443,7 +443,7 @@ fn next_cover_id(opf: &str) -> String {
 }
 
 fn attribute(tag: &str, name: &str) -> Option<String> {
-    let pattern = crate::backend::util::cached_regex(&format!(
+    let pattern = crate::util::cached_regex(&format!(
         r#"(?is)\b{}\s*=\s*[\"']([^\"']*)[\"']"#,
         regex::escape(name)
     ))
@@ -454,7 +454,7 @@ fn attribute(tag: &str, name: &str) -> Option<String> {
 }
 
 fn set_attribute(tag: &str, name: &str, value: &str) -> String {
-    let pattern = crate::backend::util::cached_regex(&format!(
+    let pattern = crate::util::cached_regex(&format!(
         r#"(?is)(\b{}\s*=\s*[\"'])([^\"']*)([\"'])"#,
         regex::escape(name)
     ))

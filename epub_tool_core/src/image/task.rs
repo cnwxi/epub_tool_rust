@@ -1,9 +1,7 @@
 use super::encode::{encode_image, encode_quantized_png, encode_webp, has_transparency};
 use crate::{
-    backend::{
-        epub::{extension_of, rewrite_references, EpubWorkspace},
-        EpubTask, TaskOutcome, TaskUpdate,
-    },
+    epub::{extension_of, rewrite_references, EpubWorkspace},
+    task::{EpubTask, TaskOutcome, TaskUpdate},
     EngineConfig, TaskOptions, TaskType,
 };
 use image::{ImageFormat, ImageReader};
@@ -235,7 +233,7 @@ fn converted_path(source: &str, extension: &str, existing: &BTreeSet<String>) ->
 #[cfg(test)]
 mod tests {
     use super::{convert_image, EpubTask, ImageTask, TaskOutcome};
-    use crate::backend::epub::EpubWorkspace;
+    use crate::epub::EpubWorkspace;
     use crate::task::{ImageTaskOptions, TaskOptions};
     use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
     use std::{collections::BTreeMap, io::Cursor};

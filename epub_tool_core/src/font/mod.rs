@@ -17,8 +17,6 @@ pub(crate) type TypesetUsage = (HashMap<String, HashSet<char>>, HashSet<char>);
 
 /// Font member paths mapped to assigned characters, and characters not
 /// covered by any applicable embedded face in a requested font stack.
-pub(crate) fn typeset_usage(
-    ws: &crate::backend::epub::EpubWorkspace,
-) -> Result<TypesetUsage, String> {
+pub(crate) fn typeset_usage(ws: &crate::epub::EpubWorkspace) -> Result<TypesetUsage, String> {
     plan::FontEncryptionPlan::typeset_usage(ws)
 }

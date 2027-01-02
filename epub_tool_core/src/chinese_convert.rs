@@ -1,10 +1,7 @@
 use crate::{
-    backend::{
-        epub::{extension_of, EpubWorkspace},
-        EpubTask, TaskOutcome, TaskUpdate,
-    },
     encoding::{decode_epub_text, encode_epub_text, text_kind_for_path},
-    task::{ChineseConversionDirection, TaskOptions, TaskType},
+    epub::{extension_of, EpubWorkspace},
+    task::{ChineseConversionDirection, EpubTask, TaskOptions, TaskOutcome, TaskType, TaskUpdate},
     EngineConfig,
 };
 use regex::{Captures, Regex};
@@ -297,7 +294,7 @@ fn convert_xml(data: &[u8], path: &str, converter: &OpenccConverter) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::{convert_xml, converter, ChineseConvertTask};
-    use crate::backend::EpubTask;
+    use crate::task::EpubTask;
     use crate::task::{ChineseConversionDirection, TaskOptions};
     use std::path::PathBuf;
 

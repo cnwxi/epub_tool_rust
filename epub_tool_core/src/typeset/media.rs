@@ -1,5 +1,5 @@
 use super::{Artwork, Chapter, EpubWorkspace};
-use crate::backend::epub::{cover::cover_member, media_type_for, resolve_reference};
+use crate::epub::{cover::cover_member, media_type_for, resolve_reference};
 use regex::Regex;
 use std::{
     collections::{BTreeMap, HashSet},

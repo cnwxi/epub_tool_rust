@@ -7,8 +7,8 @@ use super::{
     },
     unmanifested::OpaqueMembers,
 };
-use crate::backend::epub::{resolve_reference, EpubWorkspace, MemberStorage};
 use crate::encoding::{decode_epub_text, encode_epub_text, text_kind_for_path, TextKind};
+use crate::epub::{resolve_reference, EpubWorkspace, MemberStorage};
 use regex::{Captures, Regex};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -528,7 +528,7 @@ fn rewrite_attribute(
     name: &str,
     mut replacement: impl FnMut(&str) -> Option<String>,
 ) -> String {
-    let pattern = crate::backend::util::cached_regex(&format!(
+    let pattern = crate::util::cached_regex(&format!(
         r#"(?is)(<[^>]*\b{name}\s*=\s*[\"'])([^\"']*)([\"'][^>]*>)"#
     ))
     .expect("valid attribute regex");
@@ -619,8 +619,8 @@ mod tests {
         decrypted_filename, encrypted_filename, rewrite, rewrite_container_rootfile, RewriteMode,
         RewriteOutcome,
     };
-    use crate::backend::epub::{EpubWorkspace, MemberStorage};
-    use crate::backend::rewrite::manifest::ManifestItem;
+    use crate::epub::{EpubWorkspace, MemberStorage};
+    use crate::rewrite::manifest::ManifestItem;
     use std::collections::BTreeMap;
 
     const MAX_RESIDENT_MEMBER: usize = 2 * 1024 * 1024;
@@ -680,7 +680,7 @@ mod tests {
             media_type: "image/jpeg".to_string(),
             properties: String::new(),
             source_path: String::new(),
-            resource_type: crate::backend::rewrite::manifest::ResourceType::Image,
+            resource_type: crate::rewrite::manifest::ResourceType::Image,
         };
         assert!(
             encrypted_filename(&item, &BTreeMap::new(), "Images/a.jpg", ".jpg", false)

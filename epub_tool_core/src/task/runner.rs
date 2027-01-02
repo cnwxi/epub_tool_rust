@@ -1,6 +1,7 @@
 //! Batch execution, progress reporting, publication and logging.
-use super::{epub, task_for, EpubTask, TaskOutcome, TaskUpdate};
+use super::{registry::task_for, EpubTask, TaskOutcome, TaskUpdate};
 use crate::{
+    epub,
     task::{FileIssue, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskSummary, TaskType},
     EngineConfig,
 };

@@ -150,4 +150,4 @@ span.r0 {
 - **改了通用规则，个别位置没变。** 更具体的选择器可能优先，例如 `p.opening` 比 `p` 更具体。下沉首字的缩进还可能由占位元素产生，优先调整「保留首行缩进」。章头图宽度写在图片自身的 `style` 中，直接改图片宽度设置更方便。
 - **预览正常，阅读器里不同。** 检查阅读器是否启用了自定义字体、行距或强制主题。目录、封面和独立图片页也要打开导出的 EPUB 检查。需要核对最终规则时，用解压工具打开导出的副本，查看 `book.css` 末尾和对应的 XHTML。
 
-更多导入、编辑和导出说明见[书籍简排](TYPESET.md)。模板依据[基础样式](../../../epub_tool_core/src/backend/typeset/book.css)、[样式生成逻辑](../../../epub_tool_core/src/backend/typeset/typography.rs)和[界面默认设置](../../../frontend/src/composables/useTypeset.ts)整理，合并了重复声明。首字放大、嵌入字体和文字规则等可选样式按实际设置生成。
+更多导入、编辑和导出说明见[书籍简排](TYPESET.md)。模板依据[基础样式](../../../epub_tool_core/src/typeset/book.css)、[样式生成逻辑](../../../epub_tool_core/src/typeset/typography.rs)和[界面默认设置](../../../frontend/src/composables/useTypeset.ts)整理，合并了重复声明。首字放大、嵌入字体和文字规则等可选样式按实际设置生成。

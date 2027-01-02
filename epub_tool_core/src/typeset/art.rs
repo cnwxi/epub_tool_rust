@@ -390,7 +390,7 @@ pub fn icon(name: &str) -> Result<&'static [u8], String> {
     macro_rules! icons {
         ($($name:literal),*) => {
             match name {
-                $($name => Ok(include_bytes!(concat!("icons/", $name, ".png")))),*,
+                $($name => Ok(include_bytes!(concat!("../../assets/typeset-icons/", $name, ".png")))),*,
                 _ => Err("未知脚注图标".into())
             }
         }
@@ -492,11 +492,7 @@ mod tests {
     fn preserves_gradient_during_compression() {
         let a = Artwork {
             role: "header".into(),
-            path: concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/src/backend/typeset/icons/书.png"
-            )
-            .into(),
+            path: concat!(env!("CARGO_MANIFEST_DIR"), "/assets/typeset-icons/书.png").into(),
             ..Default::default()
         };
         let o = TypesetOptions {

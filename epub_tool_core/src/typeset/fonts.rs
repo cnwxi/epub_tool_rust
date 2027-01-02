@@ -151,7 +151,7 @@ impl Fonts {
         let original_css = self.css();
         let original_manifest = self.manifest();
         #[cfg(feature = "font")]
-        let (mut usage, missing) = crate::backend::font::typeset_usage(ws)?;
+        let (mut usage, missing) = crate::font::typeset_usage(ws)?;
         #[cfg(feature = "font")]
         if !missing.is_empty() {
             let mut missing: Vec<_> = missing.into_iter().collect();

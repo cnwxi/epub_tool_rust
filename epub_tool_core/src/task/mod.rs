@@ -3,6 +3,12 @@
 //! Protobuf and Tauri are transport concerns. The task engine receives these
 //! strongly typed values so malformed options cannot reach task code.
 
+mod registry;
+mod runner;
+
+pub(crate) use registry::{EpubTask, TaskOutcome, TaskUpdate};
+pub(crate) use runner::{run, supports};
+
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 

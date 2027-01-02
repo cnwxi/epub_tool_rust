@@ -4,11 +4,19 @@
 //! receive structured progress through [`TaskReporter`]. The crate deliberately
 //! has no dependency on Tauri, Android, protobuf, or UI types.
 
-mod backend;
 mod book;
+mod chinese_convert;
+mod comic;
+mod edit_metadata;
 mod encoding;
+mod epub;
+#[cfg(feature = "font")]
+mod font;
+mod image;
+mod rewrite;
 pub mod task;
 pub mod typeset;
+mod util;
 
 /// Result of checking an EPUB cover for preview.
 pub enum CoverPreview {
@@ -23,18 +31,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub use backend::comic::{comic_pages, comic_preview};
-pub use backend::epub::cover::read_epub_cover;
-pub use backend::read_book;
-pub use backend::typeset::{list_epub_images, preview_chapter, preview_epub_image};
-pub use book::{ComicBook, ComicPage};
+pub use book::{read_book, ComicBook, ComicPage};
+pub use comic::{comic_pages, comic_preview};
+pub use epub::cover::read_epub_cover;
 pub use task::{
     ChineseConversionDirection, EditMetadataOptions, FileIssue, FontTaskOptions, ImageTaskOptions,
     OcrCharPolicy, TaskEvent, TaskOptions, TaskResult, TaskSpec, TaskSummary, TaskType,
 };
+pub use typeset::{
+    media::{list_epub_images, preview_epub_image},
+    preview::preview_chapter,
+};
 
 #[cfg(feature = "font")]
-pub use backend::font::OcrModelVerification;
+pub use font::OcrModelVerification;
 
 /// Per-request engine configuration supplied by the embedding application.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,7 +153,7 @@ where
 
 /// Returns whether the compiled engine supports the task contract.
 pub fn supports(spec: &TaskSpec) -> bool {
-    backend::supports(spec)
+    task::supports(spec)
 }
 
 /// Runs one typed EPUB task through the shared engine.
@@ -152,15 +162,15 @@ pub fn run(
     config: EngineConfig,
     mut reporter: impl TaskReporter,
 ) -> Result<TaskResult, EngineError> {
-    backend::run(&spec, &config, &mut reporter)
+    task::run(&spec, &config, &mut reporter)
 }
 
 #[cfg(feature = "font")]
 pub fn list_font_targets(input: &Path) -> Result<Vec<String>, EngineError> {
-    backend::font::list_font_targets(input).map_err(EngineError::from)
+    font::list_font_targets(input).map_err(EngineError::from)
 }
 
 #[cfg(feature = "font")]
 pub fn verify_ocr_model_dir(model_dir: &Path) -> Result<OcrModelVerification, EngineError> {
-    backend::font::verify_ocr_model_dir(model_dir).map_err(EngineError::from)
+    font::verify_ocr_model_dir(model_dir).map_err(EngineError::from)
 }

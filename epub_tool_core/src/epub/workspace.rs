@@ -730,7 +730,7 @@ mod tests {
         add_tool_metadata, decode_zip_member_name, normalize_member_path, EpubWorkspace,
         MemberStorage, MAX_RESIDENT_MEMBER,
     };
-    use crate::backend::epub::paths::{relative_member_path, resolve_reference};
+    use crate::epub::paths::{relative_member_path, resolve_reference};
     use std::{
         fs,
         io::{Cursor, Read, Write},

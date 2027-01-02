@@ -4,9 +4,12 @@ use super::{
     font_cmap::{rewrite_unicode_cmap, unicode_cmap},
     font_obfuscation::{build_obfuscation_mapping, html_entity_mapping, split_obfuscation_text},
 };
-use crate::backend::{epub::EpubWorkspace, EpubTask, TaskOutcome, TaskUpdate};
 use crate::encoding::{encode_epub_text, text_kind_for_path};
 use crate::task::{TaskOptions, TaskType};
+use crate::{
+    epub::EpubWorkspace,
+    task::{EpubTask, TaskOutcome, TaskUpdate},
+};
 use rand::Rng;
 use std::{collections::BTreeMap, path::Path};
 

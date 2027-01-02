@@ -17,12 +17,9 @@ use super::{
     plan::FontEncryptionPlan,
 };
 use crate::{
-    backend::{
-        epub::{relative_member_path, EpubWorkspace},
-        EpubTask, TaskOutcome, TaskUpdate,
-    },
     encoding::{decode_epub_text, encode_epub_text, text_kind_for_path, TextKind},
-    task::{OcrCharPolicy, TaskOptions, TaskType},
+    epub::{relative_member_path, EpubWorkspace},
+    task::{EpubTask, OcrCharPolicy, TaskOptions, TaskOutcome, TaskType, TaskUpdate},
     EngineConfig,
 };
 use icu_properties::{props::GeneralCategory, CodePointMapData};
@@ -1588,15 +1585,15 @@ mod tests {
         parse_ocr_model_config, preprocess_ocr_image, should_report_ocr_progress,
         take_fonts_for_ocr, token_candidate_order, top_k_token_candidates, OcrTokenCandidate,
     };
-    use crate::backend::epub::EpubWorkspace;
-    use crate::backend::font::font_cmap::unicode_cmap;
+    use crate::epub::EpubWorkspace;
+    use crate::font::font_cmap::unicode_cmap;
     use crate::task::OcrCharPolicy;
     use image::{DynamicImage, Rgb, RgbImage};
     use std::collections::BTreeMap;
     use std::collections::BTreeSet;
 
     fn true_type_fixture() -> Vec<u8> {
-        let hex = include_str!("../../../tests/data/ttf-parser-demo.ttf.hex")
+        let hex = include_str!("../../tests/data/ttf-parser-demo.ttf.hex")
             .bytes()
             .filter(|byte| !byte.is_ascii_whitespace())
             .collect::<Vec<_>>();
@@ -1711,9 +1708,8 @@ mod tests {
 
     #[test]
     fn parses_bundled_paddleocr_config() {
-        let config =
-            parse_ocr_model_config(include_str!("../../../tests/fixtures/ocr/inference.yml"))
-                .expect("bundled config");
+        let config = parse_ocr_model_config(include_str!("../../tests/fixtures/ocr/inference.yml"))
+            .expect("bundled config");
         assert_eq!(config.image_shape, [3, 48, 320]);
         assert_eq!(config.image_mode, "BGR");
         assert_eq!(config.characters.first().map(String::as_str), Some("blank"));

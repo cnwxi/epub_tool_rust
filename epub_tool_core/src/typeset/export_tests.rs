@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn retries_reuse_unillustrated_pages_and_rebuild_image_references() {
-    use crate::backend::epub::MemberStorage;
+    use crate::epub::MemberStorage;
     let book = Book {
         title: "测试".into(),
         chapters: vec![
@@ -64,7 +64,7 @@ fn retries_reuse_unillustrated_pages_and_rebuild_image_references() {
 
 #[test]
 fn mixed_trial_copies_selected_images_without_reopening_sources() {
-    use crate::backend::epub::MemberStorage;
+    use crate::epub::MemberStorage;
     let book = Book {
         title: "测试".into(),
         chapters: vec![Chapter {
@@ -115,7 +115,7 @@ fn mixed_trial_copies_selected_images_without_reopening_sources() {
 
 #[test]
 fn retries_stream_assets_and_spool_large_pages() {
-    use crate::backend::epub::MemberStorage;
+    use crate::epub::MemberStorage;
     let mut ws = export(TypesetOptions::default(), &[image("header")]);
     let size = 3 * 1024 * 1024 + 17;
     ws.stage_asset("test.ttf".into(), &mut std::io::repeat(42), size)
@@ -175,11 +175,7 @@ fn export(o: TypesetOptions, artwork: &[Artwork]) -> EpubWorkspace {
 fn image(role: &str) -> Artwork {
     Artwork {
         role: role.into(),
-        path: concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/src/backend/typeset/icons/书.png"
-        )
-        .into(),
+        path: concat!(env!("CARGO_MANIFEST_DIR"), "/assets/typeset-icons/书.png").into(),
         ..Default::default()
     }
 }
@@ -415,7 +411,7 @@ fn chapter_preview_matches_export_styles_and_rotating_artwork() {
             ..Default::default()
         });
     }
-    let preview = preview_chapter(
+    let preview = crate::preview_chapter(
         ChapterPreviewRequest {
             source_path: String::new(),
             index: 3,
