@@ -1,3 +1,4 @@
+import { useDraftSave } from "./useDraftSave";
 import { initializeVolumes } from "./typesetVolumes";
 import { onScopeDispose, reactive, toRaw } from "vue";
 import type { Artwork, Book } from "./useTypeset";
@@ -50,11 +51,9 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
     .catch(() => { state.error = "无法打开本机草稿库，编辑内容仅在当前会话保留。"; })
     .finally(() => { state.ready = true; });
 
-  let timer: number | undefined;
   let pending: { path: string; draft: Draft } | undefined;
   let writing = 0;
-  async function flush() {
-    window.clearTimeout(timer);
+  const { schedule, flush } = useDraftSave(async () => {
     if (!pending) return;
     const { path, draft } = pending;
     pending = undefined;
@@ -79,7 +78,7 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
       writing--;
       state.pending = !!pending || writing > 0;
     }
-  }
+  }, 350);
   function save(path: string, book: Book | undefined, index: number) {
     if (pending && pending.path !== path) void flush();
     positions.set(path, index);
@@ -87,8 +86,7 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
     const images = imagesByPath.get(path)?.map(image => ({ ...image }));
     pending = { path, draft: { removeCover: removedCovers.has(path), book: toRaw(book), index, images } };
     state.pending = true;
-    window.clearTimeout(timer);
-    timer = window.setTimeout(flush, 350);
+    schedule();
   }
   function rememberPosition(path: string, book: Book, index: number) {
     // A deleted draft stays open in the editor. Navigation alone must not recreate it.
@@ -96,15 +94,7 @@ export function useTypesetDrafts(books: Map<string, Book>, imagesByPath: Map<str
     if (pending?.path === path) pending.draft.index = index;
     else if (state.paths.includes(path)) save(path, book, index);
   }
-  function onVisibility() {
-    if (document.hidden) void flush();
-  }
-  window.addEventListener("pagehide", flush);
-  document.addEventListener("visibilitychange", onVisibility);
   onScopeDispose(() => {
-    window.removeEventListener("pagehide", flush);
-    document.removeEventListener("visibilitychange", onVisibility);
-    void flush();
     void database.then(db => db.close(), () => {});
   });
   async function restore(path: string) {

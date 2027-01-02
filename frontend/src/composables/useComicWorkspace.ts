@@ -1,3 +1,4 @@
+import { useDraftSave } from "./useDraftSave";
 import { onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
 import type { QueuedFile } from "../types";
 import { readComicDraft, type ComicBook } from "./comic";
@@ -14,7 +15,6 @@ export function useComicWorkspace(
   const error = ref("");
   const past = shallowRef<Snapshot[]>([]);
   const future = shallowRef<Snapshot[]>([]);
-  let timer = 0;
   let restoring = false;
   let lastInput: Element | null = null;
   function endEdit() {
@@ -34,9 +34,7 @@ export function useComicWorkspace(
     }
   }
 
-  function save() {
-    clearTimeout(timer);
-    timer = 0;
+  const { schedule, saveNow: save } = useDraftSave(() => {
     if (!native) return;
     try {
       const books = queue.value.map(({ path, comic }) => ({ path, comic }));
@@ -48,22 +46,10 @@ export function useComicWorkspace(
       status.value = "";
       error.value = "漫画草稿保存失败，退出后可能丢失更改。请检查本机存储空间。";
     }
-  }
-  function flush() {
-    if (timer) save();
-  }
-  function background() {
-    if (document.hidden) flush();
-  }
+  }, 250);
+
   document.addEventListener("focusout", endEdit);
-  window.addEventListener("pagehide", flush);
-  document.addEventListener("visibilitychange", background);
-  onBeforeUnmount(() => {
-    flush();
-    document.removeEventListener("focusout", endEdit);
-    window.removeEventListener("pagehide", flush);
-    document.removeEventListener("visibilitychange", background);
-  });
+  onBeforeUnmount(() => document.removeEventListener("focusout", endEdit));
 
   // Page paths and archive members never change. Share page identities (including
   // browser File handles) and copy only their mutable chapter names.
@@ -96,8 +82,7 @@ export function useComicWorkspace(
     previous = snapshot();
     if (native) {
       status.value = "草稿保存中…";
-      clearTimeout(timer);
-      timer = window.setTimeout(save, 250);
+      schedule();
     }
   }, { deep: true });
 

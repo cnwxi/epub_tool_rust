@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch, type Ref } from "vue";
 import { getVersion } from "@tauri-apps/api/app";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 
+import { filterQueue } from "./composables/taskQueue";
 import { useComicWorkspace } from "./composables/useComicWorkspace";
 import ComicPanel from "./components/ComicPanel.vue";
 import { previewFiles, comicExtensions, looseImage, newComic, validComic, type ComicPage, type ComicBook } from "./composables/comic";
@@ -637,41 +638,21 @@ const outputLabel = (task: TaskType) => {
 const outputDir = computed(() => activeTask.value ? outputLocation(activeTask.value) : "");
 const outputDirLabel = computed(() => activeTask.value ? outputLabel(activeTask.value) : "");
 watch(activeTask, () => { outputError.value = ""; });
-const files = computed<QueuedFile[]>({
-  get: () => (activeTask.value ? taskFilesByType.value[activeTask.value] : []),
-  set: (value) => {
-    if (activeTask.value) {
-      taskFilesByType.value[activeTask.value] = value;
-    }
-  },
-});
-const selectedFilePath = computed<string>({
-  get: () => (activeTask.value ? selectedFilePathByType.value[activeTask.value] : ""),
-  set: (value) => {
-    if (activeTask.value) {
-      selectedFilePathByType.value[activeTask.value] = value;
-    }
-  },
-});
-const logs = computed<TaskEvent[]>({
-  get: () => (activeTask.value ? taskLogsByType.value[activeTask.value] : []),
-  set: (value) => {
-    if (activeTask.value) {
-      taskLogsByType.value[activeTask.value] = value;
-    }
-  },
-});
-const result = computed<TaskResult | null>({
-  get: () =>
-    normalizeTaskResult(
-      activeTask.value ? taskResultByType.value[activeTask.value] : null,
-    ),
-  set: (value) => {
-    if (activeTask.value) {
-      taskResultByType.value[activeTask.value] = value;
-    }
-  },
-});
+function activeTaskField<T>(byTask: Ref<Record<TaskType, T>>, empty: () => T) {
+  return computed<T>({
+    get: () => activeTask.value ? byTask.value[activeTask.value] : empty(),
+    set: value => {
+      if (activeTask.value) byTask.value[activeTask.value] = value;
+    },
+  });
+}
+
+const files = activeTaskField(taskFilesByType, () => []);
+const selectedFilePath = activeTaskField(selectedFilePathByType, () => "");
+const logs = activeTaskField(taskLogsByType, () => []);
+const result = computed(() => normalizeTaskResult(
+  activeTask.value ? taskResultByType.value[activeTask.value] : null,
+));
 const customOutputDirectories = computed(() =>
   TASK_TYPES.filter((task) => supportsTask(task) && outputLocation(task)).map((taskType) => ({
     taskType,
@@ -888,44 +869,10 @@ const ensureSelectedFile = (preferredPath?: string) => {
   selectedFilePath.value = files.value[0]?.path ?? "";
 };
 
-const pickNeighborPath = (snapshot: QueuedFile[], currentPath: string): string => {
-  const currentIndex = snapshot.findIndex((item) => item.path === currentPath);
-  if (currentIndex === -1) {
-    return snapshot[0]?.path ?? "";
-  }
-
-  return snapshot[currentIndex + 1]?.path ?? snapshot[currentIndex - 1]?.path ?? "";
-};
-
-const syncTaskQueueWithFinishedFile = (
-  taskType: TaskType,
-  finishedPath: string,
-  keepInQueue: boolean,
-) => {
-  if (keepInQueue) {
-    return;
-  }
-
-  const snapshot = [...taskFilesByType.value[taskType]];
-  const currentSelectedPath = selectedFilePathByType.value[taskType];
-  const nextSelectedPath =
-    currentSelectedPath === finishedPath
-      ? pickNeighborPath(snapshot, finishedPath)
-      : currentSelectedPath;
-
-  taskFilesByType.value[taskType] = snapshot.filter((item) => item.path !== finishedPath);
-
-  if (
-    !taskFilesByType.value[taskType].some(
-      (item) => item.path === selectedFilePathByType.value[taskType],
-    )
-  ) {
-    selectedFilePathByType.value[taskType] = nextSelectedPath;
-  }
-};
-
-const selectFile = (path: string) => {
-  ensureSelectedFile(path);
+const filterTaskQueue = (task: TaskType, keep: (file: QueuedFile) => boolean) => {
+  const queue = filterQueue(taskFilesByType.value[task], selectedFilePathByType.value[task], keep);
+  taskFilesByType.value[task] = queue.files;
+  selectedFilePathByType.value[task] = queue.selected;
 };
 
 const toErrorMessage = (error: unknown, fallback: string): string => {
@@ -1078,31 +1025,21 @@ function createQueuedFile(path: string, comic?: ComicBook): QueuedFile {
 }
 
 const queuePaths = (paths: string[], comic?: ComicBook) => {
-  const hadSelectedFile = files.value.some(
-    (item) => item.path === selectedFilePath.value,
-  );
-  let firstQueuedPath = "";
+  const queued = new Set(files.value.map(file => file.path));
+  const hadSelectedFile = queued.has(selectedFilePath.value);
   const addedPaths: string[] = [];
   const valid = paths
     .map((path) => path.trim())
     .filter((path) => comic || path.toLowerCase().endsWith(".epub") || (activeTask.value === "typeset" && /\.txt$/i.test(path)));
 
   for (const path of valid) {
-    if (files.value.some((item) => item.path === path)) {
-      continue;
-    }
+    if (queued.has(path)) continue;
+    queued.add(path);
     files.value.push(createQueuedFile(path, comic));
     addedPaths.push(path);
-    if (!firstQueuedPath) {
-      firstQueuedPath = path;
-    }
   }
 
-  if (hadSelectedFile) {
-    ensureSelectedFile();
-  } else {
-    ensureSelectedFile(firstQueuedPath);
-  }
+  ensureSelectedFile(hadSelectedFile ? undefined : addedPaths[0]);
 
   const targetTaskType = activeTask.value;
   if (targetTaskType && isFontTargetTask(targetTaskType) && addedPaths.length > 0) {
@@ -1302,23 +1239,10 @@ const releaseCoverPreview = (file: QueuedFile) => {
 };
 
 const removeFile = (path: string) => {
-  const snapshot = [...files.value];
-  const removedFile = snapshot.find((item) => item.path === path);
-  if (removedFile) {
-    releaseCoverPreview(removedFile);
-  }
-  const nextSelectedPath =
-    selectedFilePath.value === path
-      ? pickNeighborPath(snapshot, path)
-      : selectedFilePath.value;
-  files.value = files.value.filter((item) => item.path !== path);
-  if (snapshot.some((item) => item.path === selectedFilePath.value && item.path === path)) {
-    ensureSelectedFile(nextSelectedPath);
-    scheduleCachePrune();
-    return;
-  }
-
-  ensureSelectedFile();
+  if (!activeTask.value) return;
+  const removed = files.value.find(file => file.path === path);
+  if (removed) releaseCoverPreview(removed);
+  filterTaskQueue(activeTask.value, file => file.path !== path);
   scheduleCachePrune();
 };
 
@@ -1329,13 +1253,15 @@ const clearFiles = () => {
   scheduleCachePrune();
 };
 
+const queueBrowserFiles = (selected: File[]) => {
+  if (activeTask.value === "create_comic_epub") previewComicFiles(selected);
+  else queuePaths(selected.map(file => file.name));
+};
+
 const handleBrowserFiles = (event: Event) => {
   const input = event.target as HTMLInputElement;
-  if (!input.files) {
-    return;
-  }
-  if (activeTask.value === "create_comic_epub") previewComicFiles(Array.from(input.files));
-  else queuePaths(Array.from(input.files).map((file) => file.name));
+  if (!input.files) return;
+  queueBrowserFiles(Array.from(input.files));
   input.value = "";
 };
 
@@ -1344,8 +1270,7 @@ const handleDropZoneFiles = (droppedFiles: File[]) => {
     return;
   }
 
-  if (activeTask.value === "create_comic_epub") return previewComicFiles(droppedFiles);
-  queuePaths(droppedFiles.map((file) => file.name));
+  queueBrowserFiles(droppedFiles);
 };
 
 const syncFontFamilies = (
@@ -1738,26 +1663,6 @@ const rememberTask = (taskType: TaskType, taskResult: TaskResult) => {
   scheduleCachePrune();
 };
 
-const syncQueueWithResult = (taskType: TaskType, taskResult: TaskResult) => {
-  const snapshot = [...taskFilesByType.value[taskType]];
-  const nextSelectedPath = pickNeighborPath(snapshot, selectedFilePathByType.value[taskType]);
-  const blockedPaths = new Set(taskResult.errors.map((item) => item.inputFile));
-
-  taskFilesByType.value[taskType] = snapshot.filter((item) => blockedPaths.has(item.path));
-  if (
-    !taskFilesByType.value[taskType].some(
-      (item) => item.path === selectedFilePathByType.value[taskType],
-    )
-  ) {
-    selectedFilePathByType.value[taskType] = nextSelectedPath;
-    return;
-  }
-
-  if (!taskFilesByType.value[taskType].some((item) => item.path === nextSelectedPath)) {
-    return;
-  }
-};
-
 const createRunningTaskResult = (total: number): TaskResult => ({
   ok: false,
   status: "running",
@@ -1813,7 +1718,7 @@ const applyTaskEventBatch = (context: TaskRunContext, events: TaskEvent[]) => {
   let nextProgressFileName = taskProgressFileName.value;
   let nextResult = taskResultByType.value[taskType];
   let mutableResult: TaskResult | null = null;
-  const finishedFiles: Array<{ path: string; keepInQueue: boolean }> = [];
+  const completedPaths = new Set<string>();
 
   const currentResult = (): TaskResult => {
     if (mutableResult) {
@@ -1870,10 +1775,7 @@ const applyTaskEventBatch = (context: TaskRunContext, events: TaskEvent[]) => {
           message: event.message,
         });
       }
-      finishedFiles.push({
-        path: event.currentFile,
-        keepInQueue: event.status === "error",
-      });
+      if (event.status !== "error") completedPaths.add(event.currentFile);
     }
 
     if (event.result) {
@@ -1888,9 +1790,7 @@ const applyTaskEventBatch = (context: TaskRunContext, events: TaskEvent[]) => {
   taskProgressTotal.value = nextProgressTotal;
   taskProgressFileName.value = nextProgressFileName;
   taskResultByType.value[taskType] = nextResult;
-  for (const finishedFile of finishedFiles) {
-    syncTaskQueueWithFinishedFile(taskType, finishedFile.path, finishedFile.keepInQueue);
-  }
+  if (completedPaths.size) filterTaskQueue(taskType, file => !completedPaths.has(file.path));
 };
 
 const flushTaskEvents = () => {
@@ -2020,7 +1920,8 @@ const runSelectedTask = async () => {
       throw new Error("任务响应缺少 taskResult。");
     }
     taskResultByType.value[taskType] = taskResult;
-    syncQueueWithResult(taskType, taskResult);
+    const failedPaths = new Set(taskResult.errors.map(error => error.inputFile));
+    filterTaskQueue(taskType, file => failedPaths.has(file.path));
     // Apply automatic queue removal before the editor starts recording changes again.
     if (taskType === "create_comic_epub") await nextTick();
     rememberTask(taskType, taskResult);
@@ -2431,7 +2332,7 @@ onBeforeUnmount(() => {
                     </div>
                     <div v-for="file in files" :key="file.path" class="file-row"
                       :class="{ active: file.path === selectedFilePath }">
-                      <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="selectFile(file.path)">
+                      <button class="file-select" :aria-pressed="file.path === selectedFilePath" type="button" @click="ensureSelectedFile(file.path)">
                         <span class="file-row-head">
                           <strong>{{ file.comic?.title || file.name }}</strong>
                           <span v-if="file.comic && !validComic(file.comic)" class="status-tag error">请检查书名和语言</span>
