@@ -1,5 +1,6 @@
 //! Shared Stylo-backed computed font styles for EPUB XHTML.
 
+use super::tag_end;
 use crate::{
     encoding::{decode_epub_text, encode_epub_text, TextKind},
     epub::EpubWorkspace,
@@ -823,22 +824,6 @@ fn find_start_tag(source: &str, target: &str) -> Result<Option<usize>, String> {
         cursor = end + 1;
     }
     Ok(None)
-}
-
-fn tag_end(source: &str, start: usize) -> Result<usize, String> {
-    let bytes = source.as_bytes();
-    let mut index = start + 1;
-    let mut quote = None;
-    while index < bytes.len() {
-        match (quote, bytes[index]) {
-            (Some(current), byte) if byte == current => quote = None,
-            (None, b'\'' | b'"') => quote = Some(bytes[index]),
-            (None, b'>') => return Ok(index),
-            _ => {}
-        }
-        index += 1;
-    }
-    Err("XHTML 标签未闭合".to_string())
 }
 
 #[cfg(test)]

@@ -162,11 +162,11 @@ impl EpubTask for DecryptFontTask {
             let failure_markup = failure_markup_by_directory
                 .entry(directory.clone())
                 .or_insert_with(|| ocr_failure_markup(&ocr_plan.failures, &directory));
-            let rewritten = plan.rewrite_xhtml_with_ocr_failures(
+            let rewritten = plan.rewrite_xhtml(
                 member,
                 &source,
                 &ocr_plan.replacements,
-                failure_markup,
+                Some(failure_markup),
             )?;
             workspace.insert_member(
                 member.clone(),
@@ -426,8 +426,6 @@ pub struct OcrImageTensor {
 #[derive(Debug, Clone, PartialEq)]
 pub struct OcrCtcPrediction {
     pub shape: Vec<usize>,
-    pub token_ids: Vec<usize>,
-    pub scores: Vec<f32>,
     pub top_k: Vec<Vec<OcrTokenCandidate>>,
 }
 
@@ -902,8 +900,6 @@ impl OnnxGlyphOcrBackend {
     pub fn recognize_tensor(&mut self, tensor: &OcrImageTensor) -> Result<OcrTextResult, String> {
         let prediction = run_onnx_ctc_session(&mut self.session, tensor)?;
         Ok(decode_ctc_argmax(
-            &prediction.token_ids,
-            &prediction.scores,
             &prediction.top_k,
             &self.config.characters,
         ))
@@ -1192,24 +1188,11 @@ fn run_onnx_ctc_session(
     if values.len() != steps * vocab {
         return Err(format!("ONNX OCR 输出长度与形状不一致: {}", values.len()));
     }
-    let mut token_ids = Vec::with_capacity(steps);
-    let mut scores = Vec::with_capacity(steps);
-    let mut top_k = Vec::with_capacity(steps);
-    for timestep in values.chunks_exact(vocab) {
-        let ranked = top_k_token_candidates(timestep, OCR_TOP_K);
-        let selected = ranked
-            .first()
-            .ok_or_else(|| "ONNX OCR 输出 timestep 为空".to_string())?;
-        token_ids.push(selected.token_id);
-        scores.push(selected.score);
-        top_k.push(ranked);
-    }
-    Ok(OcrCtcPrediction {
-        shape,
-        token_ids,
-        scores,
-        top_k,
-    })
+    let top_k = values
+        .chunks_exact(vocab)
+        .map(|scores| top_k_token_candidates(scores, OCR_TOP_K))
+        .collect();
+    Ok(OcrCtcPrediction { shape, top_k })
 }
 
 fn top_k_token_candidates(scores: &[f32], limit: usize) -> Vec<OcrTokenCandidate> {
@@ -1246,74 +1229,29 @@ fn token_candidate_order(
         .then_with(|| left.token_id.cmp(&right.token_id))
 }
 
-fn decode_ctc_argmax(
-    token_ids: &[usize],
-    scores: &[f32],
-    top_k: &[Vec<OcrTokenCandidate>],
-    characters: &[String],
-) -> OcrTextResult {
+fn decode_ctc_argmax(top_k: &[Vec<OcrTokenCandidate>], characters: &[String]) -> OcrTextResult {
     let mut text = String::new();
-    let mut selected_scores = Vec::new();
+    let mut score_sum = 0.0;
+    let mut count = 0usize;
     let mut previous = None;
-    for (&token_id, &score) in token_ids.iter().zip(scores) {
-        if token_id == 0 || previous == Some(token_id) {
-            previous = Some(token_id);
+    // Each step is ranked by descending score, with token ID breaking ties.
+    for &OcrTokenCandidate { token_id, score } in top_k.iter().filter_map(|step| step.first()) {
+        let repeated = previous.replace(token_id) == Some(token_id);
+        if token_id == 0 || repeated {
             continue;
         }
-        previous = Some(token_id);
         if let Some(character) = characters.get(token_id) {
             text.push_str(character);
-            selected_scores.push(score);
+            score_sum += score;
+            count += 1;
         }
     }
-    let confidence = if selected_scores.is_empty() {
+    let confidence = if count == 0 {
         0.0
     } else {
-        selected_scores.iter().sum::<f32>() / selected_scores.len() as f32
+        score_sum / count as f32
     };
     let candidates = collect_ocr_candidates(&text, confidence, top_k, characters);
-    OcrTextResult {
-        text,
-        confidence,
-        candidates,
-    }
-}
-
-/// Decodes the first batch item of a CTC recognition output.
-///
-/// `prediction` is indexed as `[time_step][token_id]`, where token zero is
-/// the CTC blank. Repeated non-blank tokens are collapsed, blank tokens reset
-/// repetition, and confidence is the mean selected-token score.
-#[cfg(test)]
-pub fn decode_ctc_prediction(prediction: &[Vec<f32>], characters: &[String]) -> OcrTextResult {
-    let mut text = String::new();
-    let mut scores = Vec::new();
-    let mut previous = None;
-    let mut top_k = Vec::with_capacity(prediction.len());
-    for timestep in prediction {
-        let ranked = top_k_token_candidates(timestep, OCR_TOP_K);
-        let Some(selected) = ranked.first() else {
-            continue;
-        };
-        let token_id = selected.token_id;
-        let score = selected.score;
-        top_k.push(ranked);
-        if token_id == 0 || previous == Some(token_id) {
-            previous = Some(token_id);
-            continue;
-        }
-        previous = Some(token_id);
-        if let Some(character) = characters.get(token_id) {
-            text.push_str(character);
-            scores.push(score);
-        }
-    }
-    let confidence = if scores.is_empty() {
-        0.0
-    } else {
-        scores.iter().sum::<f32>() / scores.len() as f32
-    };
-    let candidates = collect_ocr_candidates(&text, confidence, &top_k, characters);
     OcrTextResult {
         text,
         confidence,
@@ -1578,12 +1516,12 @@ pub fn format_ocr_failure_placeholder(character: char, status_code: &str) -> Str
 #[cfg(test)]
 mod tests {
     use super::{
-        clean_decrypted_css_font_references, clean_decrypted_opf_font_manifest,
-        decode_ctc_prediction, filter_text_by_cmap, format_ocr_failure_placeholder,
-        format_ocr_progress, is_ocr_obfuscation_hint_char, is_period_like_image,
-        normalize_ocr_text, ocr_candidate_text, ocr_task_progress, opf_target_hrefs,
-        parse_ocr_model_config, preprocess_ocr_image, should_report_ocr_progress,
-        take_fonts_for_ocr, token_candidate_order, top_k_token_candidates, OcrTokenCandidate,
+        clean_decrypted_css_font_references, clean_decrypted_opf_font_manifest, decode_ctc_argmax,
+        filter_text_by_cmap, format_ocr_failure_placeholder, format_ocr_progress,
+        is_ocr_obfuscation_hint_char, is_period_like_image, normalize_ocr_text, ocr_candidate_text,
+        ocr_task_progress, opf_target_hrefs, parse_ocr_model_config, preprocess_ocr_image,
+        should_report_ocr_progress, take_fonts_for_ocr, token_candidate_order,
+        top_k_token_candidates, OcrTokenCandidate, OCR_TOP_K,
     };
     use crate::epub::EpubWorkspace;
     use crate::font::font_cmap::unicode_cmap;
@@ -1592,21 +1530,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::collections::BTreeSet;
 
-    fn true_type_fixture() -> Vec<u8> {
-        let hex = include_str!("../../tests/data/ttf-parser-demo.ttf.hex")
-            .bytes()
-            .filter(|byte| !byte.is_ascii_whitespace())
-            .collect::<Vec<_>>();
-        assert_eq!(hex.len() % 2, 0, "TrueType fixture hex must be even");
-        hex.as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| {
-                let pair = std::str::from_utf8(pair).expect("ASCII hex fixture");
-                u8::from_str_radix(pair, 16).expect("valid TrueType fixture hex")
-            })
-            .collect()
-    }
+    use super::super::true_type_fixture;
 
     #[test]
     fn normalizes_period_aliases_only_for_obfuscated_hints() {
@@ -1653,14 +1577,18 @@ mod tests {
             "好".to_string(),
             " ".to_string(),
         ];
-        let prediction = vec![
-            vec![0.0, 0.9, 0.0, 0.0],
-            vec![0.0, 0.8, 0.0, 0.0],
-            vec![0.7, 0.0, 0.0, 0.0],
-            vec![0.0, 0.0, 0.95, 0.0],
-            vec![0.6, 0.0, 0.0, 0.0],
+        let prediction = [
+            [0.0, 0.9, 0.0, 0.0],
+            [0.0, 0.8, 0.0, 0.0],
+            [0.7, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.95, 0.0],
+            [0.6, 0.0, 0.0, 0.0],
         ];
-        let result = decode_ctc_prediction(&prediction, &characters);
+        let top_k = prediction
+            .iter()
+            .map(|step| top_k_token_candidates(step, OCR_TOP_K))
+            .collect::<Vec<_>>();
+        let result = decode_ctc_argmax(&top_k, &characters);
         assert_eq!(result.text, "你好");
         assert!((result.confidence - 0.925).abs() < f32::EPSILON);
         assert!(result
@@ -1675,6 +1603,20 @@ mod tests {
             .candidates
             .iter()
             .any(|candidate| candidate.text == "好"));
+    }
+
+    #[test]
+    fn ctc_blank_resets_repetition_and_has_no_confidence() {
+        let characters = [String::new(), "甲".into()];
+        let blank = top_k_token_candidates(&[1.0, 0.0], OCR_TOP_K);
+        let first = top_k_token_candidates(&[0.0, 0.75], OCR_TOP_K);
+        let last = top_k_token_candidates(&[0.0, 1.0], OCR_TOP_K);
+        let empty = decode_ctc_argmax(std::slice::from_ref(&blank), &characters);
+        assert!(empty.text.is_empty());
+        assert_eq!(empty.confidence, 0.0);
+        let result = decode_ctc_argmax(&[first, blank, last], &characters);
+        assert_eq!(result.text, "甲甲");
+        assert_eq!(result.confidence, 0.875);
     }
 
     #[test]
