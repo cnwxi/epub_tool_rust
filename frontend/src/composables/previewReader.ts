@@ -7,7 +7,7 @@ const targets = {
   "脚注": ".chapter > aside.note",
 };
 
-type Position = { progress: number; group?: string; index?: number; offset?: number };
+type Position = { progress: number; group?: string; index?: number; offset?: number; text?: string };
 
 export function createReader(frame: HTMLIFrameElement, exit: () => void) {
   const doc = frame.contentDocument!;
@@ -67,9 +67,26 @@ export function createReader(frame: HTMLIFrameElement, exit: () => void) {
   });
   return {
     targets: [...groups.keys()],
-    position: () => position,
+    position(): Position {
+      if (position.group !== "正文" || position.index === undefined) return position;
+      const text = groups.get("正文")?.[position.index]?.textContent;
+      return { ...position, text: text || undefined };
+    },
     resume(previous: Position) {
       position = previous;
+      // Match only when replacing the document, never during scroll or resize.
+      const paragraphs = groups.get("正文");
+      if (previous.group === "正文" && previous.text && previous.index !== undefined && paragraphs) {
+        const index = previous.index;
+        if (paragraphs[index]?.textContent !== previous.text) {
+          let nearest: number | undefined;
+          paragraphs.forEach((item, i) => {
+            if (item.textContent === previous.text &&
+                (nearest === undefined || Math.abs(i - index) < Math.abs(nearest - index))) nearest = i;
+          });
+          if (nearest !== undefined) position = { ...previous, index: nearest };
+        }
+      }
       restore(position);
     },
     jump(group: string) {

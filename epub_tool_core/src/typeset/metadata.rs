@@ -40,19 +40,24 @@ fn identifier_scheme<'a>(node: Node<'a, '_>) -> Option<&'a str> {
 }
 
 fn isbn<'a>(node: Node<'a, '_>) -> Option<&'a str> {
-    let scheme = identifier_scheme(node).or_else(|| {
-        let id = node.attribute("id")?;
-        node.parent()?
-            .children()
-            .find(|n| {
-                n.has_tag_name("meta")
-                    && n.attribute("property") == Some("identifier-type")
-                    && n.attribute("refines").and_then(|s| s.strip_prefix('#')) == Some(id)
-            })
-            .map(value)
-    });
-    if let Some(scheme) = scheme {
-        return (scheme.eq_ignore_ascii_case("isbn") || matches!(scheme, "02" | "15"))
+    let scheme = identifier_scheme(node)
+        .map(|code| (code, None))
+        .or_else(|| {
+            let id = node.attribute("id")?;
+            node.parent()?
+                .children()
+                .find(|n| {
+                    n.has_tag_name("meta")
+                        && n.attribute("property") == Some("identifier-type")
+                        && n.attribute("refines").and_then(|s| s.strip_prefix('#')) == Some(id)
+                })
+                .map(|kind| (value(kind), kind.attribute("scheme")))
+        });
+    if let Some((code, list)) = scheme {
+        // Local code lists can assign a different meaning to 02 or 15.
+        let numeric_isbn =
+            matches!(list, None | Some("onix:codelist5")) && matches!(code, "02" | "15");
+        return (code.eq_ignore_ascii_case("isbn") || numeric_isbn)
             .then(|| isbn_value(value(node), true))
             .flatten();
     }
@@ -174,6 +179,33 @@ fn render(meta: Node<'_, '_>, primary: Option<&str>, old: &Book, book: &Book) ->
         .find(|n| primary.is_some() && n.attribute("id") == primary)
         .or_else(|| identifiers().find(keep_id));
     let date = publication_date(meta);
+    // Resolve the collection tree before writing so forward references work.
+    // Only descendants of a book-level collection can survive.
+    let mut collections = HashMap::new();
+    let mut children = HashMap::<_, Vec<_>>::new();
+    let mut pending = Vec::new();
+    for (i, node) in nodes().enumerate().filter(|(_, n)| {
+        n.has_tag_name("meta")
+            && n.attribute("property") == Some("belongs-to-collection")
+            && !value(*n).is_empty()
+    }) {
+        match node.attribute("refines") {
+            None => pending.push((i, node)),
+            Some(target) => {
+                if let Some(parent) = target.strip_prefix('#') {
+                    children.entry(parent).or_default().push((i, node));
+                }
+            }
+        }
+    }
+    while let Some((i, node)) = pending.pop() {
+        if let Some(id) = node.attribute("id") {
+            collections.insert(id, format!("bib{i}"));
+            if let Some(nested) = children.remove(id) {
+                pending.extend(nested);
+            }
+        }
+    }
     let edits = [
         ("title", &old.title, &book.title),
         ("creator", &old.author, &book.author),
@@ -191,9 +223,7 @@ fn render(meta: Node<'_, '_>, primary: Option<&str>, old: &Book, book: &Book) ->
             {
                 xml += &format!(r#"<meta name="{key}" content="{}"/>"#, escape(content));
             }
-            if n.attribute("property") != Some("belongs-to-collection")
-                || n.has_attribute("refines")
-            {
+            if n.attribute("property") != Some("belongs-to-collection") {
                 continue;
             }
         } else if !matches!(
@@ -212,6 +242,15 @@ fn render(meta: Node<'_, '_>, primary: Option<&str>, old: &Book, book: &Book) ->
             continue;
         }
         let mut attrs = String::new();
+        if name == "meta" {
+            if let Some(target) = n.attribute("refines") {
+                let Some(parent) = target.strip_prefix('#').and_then(|id| collections.get(id))
+                else {
+                    continue;
+                };
+                attrs += &format!(r##" refines="#{parent}""##);
+            }
+        }
         let id = if Some(n) == unique {
             uid = escape(text);
             "uid".to_owned()
@@ -394,6 +433,59 @@ mod tests {
             );
             assert_eq!(read(&Document::parse(&output).unwrap()).isbn, expected);
         }
+    }
+
+    #[test]
+    fn custom_identifier_codes_survive_isbn_edits() {
+        for (local, onix) in [("15", "02"), ("02", "15")] {
+            let source = format!(
+                r##"<package prefix="custom: https://example.org/" unique-identifier="main"><metadata>
+                <identifier id="main">local-123</identifier>
+                <meta refines="#main" property="identifier-type" scheme="custom:codes">{local}</meta>
+                <identifier id="isbn">old</identifier>
+                <meta refines="#isbn" property="identifier-type" scheme="onix:codelist5">{onix}</meta>
+            </metadata></package>"##
+            );
+            let mut book = read(&Document::parse(&source).unwrap());
+            assert_eq!(book.isbn, "old");
+            for replacement in ["new", ""] {
+                book.isbn = replacement.into();
+                let out = write(&book, chrono::Utc::now()).unwrap();
+                assert_eq!(out.uid, "local-123");
+                assert!(out.xml.contains(
+                    r##"refines="#uid" property="identifier-type" scheme="custom:codes""##
+                ));
+                assert!(!out.xml.contains("old"));
+                assert_eq!(out.xml.contains("urn:isbn:new"), !replacement.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn nested_collections_keep_forward_references_and_positions() {
+        let source = r##"<package><metadata>
+            <meta property="group-position" refines="#child">3</meta>
+            <meta property="belongs-to-collection" id="child" refines="#parent">子系列</meta>
+            <meta property="belongs-to-collection" id="parent">系列</meta>
+            <meta property="belongs-to-collection" refines="#missing">孤立</meta>
+            <meta property="belongs-to-collection" id="loop" refines="#loop">循环</meta>
+        </metadata></package>"##;
+        let book = read(&Document::parse(source).unwrap());
+        let out = write(&book, chrono::Utc::now()).unwrap();
+        let xml = format!(r#"<metadata xmlns:dc="{DC}">{}</metadata>"#, out.xml);
+        let doc = Document::parse(&xml).unwrap();
+        let find = |text| {
+            doc.descendants()
+                .find(|n| n.is_element() && n.text() == Some(text))
+                .unwrap()
+        };
+        for (child, parent) in [("3", "子系列"), ("子系列", "系列")] {
+            assert_eq!(
+                find(child).attribute("refines").unwrap().strip_prefix('#'),
+                find(parent).attribute("id")
+            );
+        }
+        assert!(!xml.contains("孤立") && !xml.contains("循环"));
     }
 
     #[test]

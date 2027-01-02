@@ -40,13 +40,14 @@ test("分隔条不会挤走编辑区，损坏的显示偏好不会隐藏预览",
 });
 
 // Supply layout measurements just as an iframe would, without requiring a browser in CI.
-function chapter(lines, lineHeight, scrollTop = 0) {
+function chapter(lines, lineHeight, scrollTop = 0, texts = []) {
   const root = {
     scrollHeight: lines * lineHeight, clientHeight: 100,
     get scrollTop() { return scrollTop; },
     set scrollTop(value) { scrollTop = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)); },
   };
   const paragraphs = Array.from({ length: lines }, (_, i) => ({
+    textContent: texts[i],
     getBoundingClientRect() {
       const top = i * lineHeight - root.scrollTop;
       return { top, height: lineHeight, bottom: top + lineHeight };
@@ -94,4 +95,22 @@ test("预览重排保留段落和段内相对位置，段落消失时按阅读�
   assert.equal(Math.round(shorter.root.scrollTop), 82);
   after.reader.resume(chapter(30, 40).reader.position());
   assert.equal(after.root.scrollTop, 0);
+});
+
+test("前文增删后跟随原段落，重复文本优先选择最近位置", (t) => {
+  const original = globalThis.ResizeObserver;
+  t.after(() => { globalThis.ResizeObserver = original; });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  const lines = Array.from({ length: 30 }, (_, i) => String(i));
+  const before = chapter(lines.length, 40, 410, lines);
+  for (const [texts, expected] of [
+    [["甲", "乙", "丙", ...lines], 530],
+    [lines.slice(4), 250],
+    [["10", ...lines], 450],
+    [lines.map(line => line === "10" ? "已修改" : line), 410],
+  ]) {
+    const after = chapter(texts.length, 40, 0, texts);
+    after.reader.resume(before.reader.position());
+    assert.equal(after.root.scrollTop, expected);
+  }
 });
