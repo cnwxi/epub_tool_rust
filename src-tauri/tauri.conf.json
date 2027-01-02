@@ -23,7 +23,7 @@
         "title": "Epub Tool NewUI",
         "width": 1200,
         "height": 800,
-        "minWidth": 900,
+        "minWidth": 480,
         "minHeight": 640,
         "resizable": true,
         "transparent": true,
