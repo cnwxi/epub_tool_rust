@@ -40,6 +40,12 @@ export function isImagePage(text: string) {
     /^\{\{图页:\d+-[0-9a-f]{8}\}\}$/.test(line.trim()));
 }
 
+export function canMergePrevious(chapters: Chapter[], index: number) {
+  const previous = chapters[index - 1];
+  const current = chapters[index];
+  return !!previous && !!current && !isImagePage(previous.text) && !isImagePage(current.text);
+}
+
 export function restoreVolumeEdits(result: Book, original: Book | undefined, action: string) {
   if (!original) return initializeVolumes(result);
   result.autoVolume = original.autoVolume;
@@ -50,7 +56,7 @@ export function restoreVolumeEdits(result: Book, original: Book | undefined, act
   original.chapters.forEach((chapter, i) => {
     const previous = original.chapters[i - 1];
     if (paths && previous && paths[i] === paths[i - 1] && chapter.title === previous.title &&
-        !isImagePage(chapter.text) && !isImagePage(previous.text)) return;
+        canMergePrevious(original.chapters, i)) return;
     const edited = result.chapters[next++];
     edited.volume = chapter.volume;
     if (chapter.endVolume) edited.endVolume = true;

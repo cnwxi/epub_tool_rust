@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 
-import { filterQueue } from "./composables/taskQueue";
+import { filterQueue, importBookPaths } from "./composables/taskQueue";
 import { useComicWorkspace } from "./composables/useComicWorkspace";
 import ComicPanel from "./components/ComicPanel.vue";
 import { previewFiles, comicExtensions, looseImage, newComic, validComic, type ComicPage, type ComicBook } from "./composables/comic";
@@ -1024,27 +1024,28 @@ function createQueuedFile(path: string, comic?: ComicBook): QueuedFile {
   };
 }
 
-const queuePaths = (paths: string[], comic?: ComicBook) => {
-  const queued = new Set(files.value.map(file => file.path));
-  const hadSelectedFile = queued.has(selectedFilePath.value);
+const queuePaths = (task: TaskType, paths: string[], comic?: ComicBook) => {
+  if ((task === "create_comic_epub") !== !!comic) return;
+  const queue = taskFilesByType.value[task];
+  const queued = new Set(queue.map(file => file.path));
+  const hadSelectedFile = queued.has(selectedFilePathByType.value[task]);
   const addedPaths: string[] = [];
   const valid = paths
     .map((path) => path.trim())
-    .filter((path) => comic || path.toLowerCase().endsWith(".epub") || (activeTask.value === "typeset" && /\.txt$/i.test(path)));
+    .filter((path) => comic || path.toLowerCase().endsWith(".epub") || (task === "typeset" && /\.txt$/i.test(path)));
 
   for (const path of valid) {
     if (queued.has(path)) continue;
     queued.add(path);
-    files.value.push(createQueuedFile(path, comic));
+    queue.push(createQueuedFile(path, comic));
     addedPaths.push(path);
   }
 
-  ensureSelectedFile(hadSelectedFile ? undefined : addedPaths[0]);
+  if (!hadSelectedFile) selectedFilePathByType.value[task] = addedPaths[0] ?? queue[0]?.path ?? "";
 
-  const targetTaskType = activeTask.value;
-  if (targetTaskType && isFontTargetTask(targetTaskType) && addedPaths.length > 0) {
+  if (isFontTargetTask(task) && addedPaths.length > 0) {
     void loadFontFamilies({
-      taskType: targetTaskType,
+      taskType: task,
       filePaths: addedPaths,
       silent: true,
     });
@@ -1060,7 +1061,7 @@ const previewComicFiles = (files: File[]) => {
   comicError.value = "浏览器模式仅预览散图，处理压缩包和生成 EPUB 请使用应用。";
   if (pages.length) {
     const book = newComic(pages[0].path, pages);
-    queuePaths([pages[0].path], book);
+    queuePaths("create_comic_epub", [pages[0].path], book);
   }
 };
 
@@ -1071,13 +1072,12 @@ const importComics = async (sources: string[], appendTo?: ComicBook) => {
   const errors: string[] = [];
   const loose: ComicPage[] = [];
   const add = (path: string, book: ComicBook) => {
-    if (activeTask.value !== "create_comic_epub") return;
     if (appendTo) {
       for (const page of book.pages) appendTo.pages.push(page);
-    } else if (files.value.some(f => f.path === path)) {
+    } else if (taskFilesByType.value.create_comic_epub.some(f => f.path === path)) {
       errors.push("已在队列中，请使用「追加素材」添加到本书。");
     } else {
-      queuePaths([path], book);
+      queuePaths("create_comic_epub", [path], book);
     }
   };
   try {
@@ -1129,23 +1129,15 @@ const mergeComics = () => {
   files.value = [target];
 };
 
-const resolveAndQueuePaths = async (paths: string[]) => {
+const resolveAndQueuePaths = async (paths: string[], task = activeTask.value) => {
   const normalized = paths.map((path) => path.trim()).filter(Boolean);
-  if (normalized.length === 0) {
-    return;
-  }
-
-  if (activeTask.value === "create_comic_epub") return importComics(normalized);
-  if (isTauriRuntime()) {
-    const resolved = await resolveInputSources(normalized, activeTask.value === "typeset");
-    queuePaths(resolved);
-    return;
-  }
-
-  queuePaths(normalized);
+  if (!task || !normalized.length) return;
+  if (task === "create_comic_epub") return importComics(normalized);
+  await importBookPaths(task, includeTxt => resolveInputSources(normalized, includeTxt), queuePaths);
 };
 
 const pickFiles = async () => {
+  const task = activeTask.value;
   if (!isTauriRuntime()) {
     browserFileInput.value?.click();
     return;
@@ -1160,11 +1152,12 @@ const pickFiles = async () => {
     return;
   }
 
-  await resolveAndQueuePaths(Array.isArray(selected) ? selected : [selected]);
+  await resolveAndQueuePaths(Array.isArray(selected) ? selected : [selected], task);
 };
 
 const scanInputDirectory = async () => {
-  if (!isTauriRuntime()) {
+  const task = activeTask.value;
+  if (!task || !isTauriRuntime()) {
     return;
   }
 
@@ -1174,9 +1167,8 @@ const scanInputDirectory = async () => {
   });
 
   if (typeof selected === "string") {
-    if (activeTask.value === "create_comic_epub") return importComics([selected]);
-    const found = await collectEpubFiles(selected, activeTask.value === "typeset");
-    queuePaths(found);
+    if (task === "create_comic_epub") return importComics([selected]);
+    await importBookPaths(task, includeTxt => collectEpubFiles(selected, includeTxt), queuePaths);
   }
 };
 
@@ -1255,7 +1247,7 @@ const clearFiles = () => {
 
 const queueBrowserFiles = (selected: File[]) => {
   if (activeTask.value === "create_comic_epub") previewComicFiles(selected);
-  else queuePaths(selected.map(file => file.name));
+  else if (activeTask.value) queuePaths(activeTask.value, selected.map(file => file.name));
 };
 
 const handleBrowserFiles = (event: Event) => {
@@ -2401,7 +2393,7 @@ onBeforeUnmount(() => {
 
                   <TypesetBookPanel v-if="activeTask === 'typeset'" :studio="studio" :path="selectedFile?.path"
                     :mobile="isMobile" :running="taskRunning"
-                    @restore="path => { queuePaths([path]); ensureSelectedFile(path); }" />
+                    @restore="path => { queuePaths('typeset', [path]); ensureSelectedFile(path); }" />
 
                   <TypesetPanel v-if="activeTask === 'typeset'" :studio="studio" :mobile="isMobile"
                     :running="taskRunning" />

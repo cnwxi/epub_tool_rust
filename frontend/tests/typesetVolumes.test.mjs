@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  initializeVolumes, isImagePage, restoreVolumeEdits, volumePaths, wireBook,
+  canMergePrevious, initializeVolumes, isImagePage, restoreVolumeEdits, volumePaths, wireBook,
 } from "../src/composables/typesetVolumes.ts";
 
 function read(...volumes) {
@@ -74,4 +74,14 @@ test("纯图片页允许多张图，图文混排仍可编辑", () => {
   assert.equal(isImagePage(marker + "\n" + marker), true);
   assert.equal(isImagePage("正文\n" + marker), false);
   assert.equal(isImagePage(""), false);
+});
+
+test("并入上一章只允许相邻的两个文字章节", () => {
+  const text = { text: "正文" };
+  const page = { text: "{{图页:3-0123abcd}}\n{{图页:4-0123abcd}}" };
+  assert.equal(canMergePrevious([text], 0), false);
+  assert.equal(canMergePrevious([text, page], 1), false);
+  assert.equal(canMergePrevious([page, text], 1), false);
+  assert.equal(canMergePrevious([page, page], 1), false);
+  assert.equal(canMergePrevious([text, text], 1), true);
 });

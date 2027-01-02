@@ -36,6 +36,8 @@ impl Default for EngineStatus {
 }
 
 pub trait EngineRuntime: Send + Sync {
+    fn list_epub_images(&self, path: PathBuf) -> Result<Vec<(String, String)>, String>;
+    fn preview_epub_image(&self, path: PathBuf, key: &str, large: bool) -> Result<Vec<u8>, String>;
     fn comic_pages(&self, path: PathBuf) -> Result<Vec<epub_tool_core::ComicPage>, String>;
     fn comic_preview(&self, page: epub_tool_core::ComicPage) -> Result<Vec<u8>, String>;
     fn read_book(
@@ -74,6 +76,12 @@ impl InProcessRuntime {
         }
     }
 
+    fn lock_execution(&self) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+        self.execution
+            .lock()
+            .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())
+    }
+
     fn config(&self, log_path: PathBuf) -> EngineConfig {
         let mut config = EngineConfig::new(log_path);
         if let Some(directory) = &self.resources.opencc_dir {
@@ -98,24 +106,28 @@ impl InProcessRuntime {
 }
 
 impl EngineRuntime for InProcessRuntime {
+    fn list_epub_images(&self, path: PathBuf) -> Result<Vec<(String, String)>, String> {
+        let _execution = self.lock_execution()?;
+        epub_tool_core::list_epub_images(&path, self.resources.temp_dir.as_deref())
+    }
+
+    fn preview_epub_image(&self, path: PathBuf, key: &str, large: bool) -> Result<Vec<u8>, String> {
+        let _execution = self.lock_execution()?;
+        epub_tool_core::preview_epub_image(&path, key, large)
+    }
+
     fn comic_pages(&self, path: PathBuf) -> Result<Vec<epub_tool_core::ComicPage>, String> {
         epub_tool_core::comic_pages(&path)
     }
     fn comic_preview(&self, page: epub_tool_core::ComicPage) -> Result<Vec<u8>, String> {
-        let _execution = self
-            .execution
-            .lock()
-            .map_err(|_| "进程内 Rust 引擎执行锁已损坏")?;
+        let _execution = self.lock_execution()?;
         epub_tool_core::comic_preview(&page)
     }
     fn read_book(
         &self,
         request: epub_tool_core::typeset::ReadBookRequest,
     ) -> Result<epub_tool_core::typeset::Book, String> {
-        let _execution = self
-            .execution
-            .lock()
-            .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())?;
+        let _execution = self.lock_execution()?;
         epub_tool_core::read_book(request)
     }
 
@@ -123,10 +135,7 @@ impl EngineRuntime for InProcessRuntime {
         &self,
         request: epub_tool_core::typeset::ChapterPreviewRequest,
     ) -> Result<epub_tool_core::typeset::ChapterPreview, String> {
-        let _execution = self
-            .execution
-            .lock()
-            .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())?;
+        let _execution = self.lock_execution()?;
         epub_tool_core::preview_chapter(request, self.resources.temp_dir.as_deref())
     }
 
@@ -135,10 +144,7 @@ impl EngineRuntime for InProcessRuntime {
         request: ExecutionRequest,
         emit: &mut dyn FnMut(TaskEvent) -> Result<(), String>,
     ) -> Result<TaskResult, String> {
-        let _execution = self
-            .execution
-            .lock()
-            .map_err(|_| "进程内 Rust 引擎执行锁已损坏".to_string())?;
+        let _execution = self.lock_execution()?;
         self.update_status("busy", "进程内 Rust 处理引擎正在执行请求", None);
         let config = self.config(request.log_path);
         let reporter = EventReporter {
@@ -238,6 +244,14 @@ mod tests {
             panic!("missing comic cover")
         };
         assert_eq!(cover.as_slice(), original.as_slice());
+        let images = runtime.list_epub_images(output.clone()).unwrap();
+        assert_eq!(images.len(), 1);
+        for large in [false, true] {
+            let bytes = runtime
+                .preview_epub_image(output.clone(), &images[0].0, large)
+                .unwrap();
+            assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

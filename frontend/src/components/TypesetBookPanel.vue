@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { chapterRules, type Artwork, type Book, type ImagePlacement, type useTypeset } from "../composables/useTypeset";
 import type { ChapterPreviewRequestJson, EngineRequestJson } from "../generated/epub_tool/v2/engine_pb";
-import { isImagePage, restoreVolumeEdits, volumePaths, wireBook, wireChapter } from "../composables/typesetVolumes";
+import { canMergePrevious, isImagePage, restoreVolumeEdits, volumePaths, wireBook, wireChapter } from "../composables/typesetVolumes";
 import TypesetSection from "./TypesetSection.vue";
 import SettingToggle from "./SettingToggle.vue";
 import SettingSelect from "./SettingSelect.vue";
@@ -78,6 +78,7 @@ const index = ref(drafts.positions.get(props.path || "") ?? 0),
   replacement = ref(""),
   regex = ref(false);
 const chapter = computed(() => book.value?.chapters[index.value]);
+const canMerge = computed(() => !!book.value && canMergePrevious(book.value.chapters, index.value));
 const imagePage = computed(() => isImagePage(chapter.value?.text ?? ""));
 const volumes = computed(() => book.value ? volumePaths(book.value) : []);
 const currentVolume = computed(() => volumes.value[index.value] ?? "");
@@ -207,7 +208,10 @@ function insert() {
 function remove(merge = false) {
   if (!book.value || !chapter.value) return;
   const chapters = book.value.chapters;
-  if (merge) chapters[index.value - 1].text += "\n" + chapter.value.text;
+  if (merge) {
+    if (!canMerge.value) return;
+    chapters[index.value - 1].text += "\n" + chapter.value.text;
+  }
   chapters.splice(index.value, 1);
   index.value = Math.max(0, index.value - 1);
 }
@@ -514,7 +518,7 @@ async function addIllustration(fromLibrary = false) {
                 <button class="secondary-btn" @click="insert">插入章</button
                 ><button
                   class="secondary-btn"
-                  :disabled="!index"
+                  :disabled="!canMerge"
                   @click="remove(true)"
                 >
                   并入上一章</button
